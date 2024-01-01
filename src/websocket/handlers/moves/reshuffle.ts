@@ -50,41 +50,9 @@ export const drawCards = (
     return { success: false, drawnCards: [] };
   }
 
-  // console.log(
-  //   'Deck Before splice:',
-  //   gameState.deck,
-  // );
-  // console.log(
-  //   'Player hand Before draw:',
-  //   gameState.players[playerId].hand,
-  // );
-
-  // console.log('====================================');
-  // console.log(drawActions, gameState.deck.slice(0,drawActions.length));
-  // console.log('====================================');
-
-  console.log(
-    '======BEFORE',
-    gameState.players['zy3OEw5wQNhGMLuxGZ3ekkYvY7X2'].hand,
-    gameState.deck,
-  );
-
   if (gameState.deck.length <= drawActions.length + 6) {
-    // console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
-    // console.log('======BEFORE',gameState.deck);
-
     handleDeckReshuffle(gameState, drawActions);
-    // console.log('======AFTER',gameState.deck);
   }
-  
-  //  else {
-  //   if (
-  //     !validateDrawActions(gameState.deck, drawActions)
-  //   ) {
-  //     console.warn('Invalid draw: drawn cards do not match top of deck');
-  //     return { success: false, drawnCards: [] };
-  //   }
-  // }
 
   // Draw from the start of the deck
   const drawnCards = gameState.deck.splice(-drawActions.length).reverse();

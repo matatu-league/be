@@ -32,7 +32,7 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
 
         case WebSocketMessageType.MOVE:
           // Use enhanced move handler that processes AI turns
-          await handleMove({ ws, data });
+            await handleMove({ ws, data });
 
           break;
 
@@ -64,9 +64,6 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
           break;
 
         case WebSocketMessageType.ONLINE_USERS:
-          console.log('====================================');
-          console.log('====ONLINE_USERS===');
-          console.log('====================================');
           await handleOnlineUsersRequest(ws);
           break;
 
@@ -83,6 +80,8 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
       console.error('Error handling message:', error);
 
       if (error instanceof Error) {
+        console.log('err0r.message=======', error.message);
+
         ws.send(JSON.stringify({ type: 'ERROR', message: error.message }));
       } else {
         ws.send(

@@ -41,6 +41,9 @@ const playCard = (
     (c) => !(c.v === card.v && c.s === card.s),
   );
 
+  console.log('==========PLAYED CARD=========', card, gameState.players[playerId].hand);
+  
+
   // Add the played card to playedCards and update currentCard
   gameState.playedCards.push(card);
   gameState.currentCard = card;
