@@ -5,13 +5,11 @@ const messageTypes_1 = require("../../types/messageTypes");
 const broadcastOnlineUsers_1 = require("./broadcastOnlineUsers");
 const state_1 = require("../state");
 const wsUtil_1 = require("../wsUtil");
-// Implementation
 const handleIdentify = async ({ ws, data, }) => {
     const { uid, username, balance, stake, avatar } = data;
     console.log('====stake====', stake);
     const playerData = { ws, username, balance, stake, avatar, uid };
     const gameId = state_1.playerGameMap.get(uid);
-    // Reconnection case
     if (state_1.playerGameMap.has(uid) && gameId) {
         const oldGameState = state_1.gameStates.get(gameId);
         const { ...gameState } = oldGameState;
@@ -20,7 +18,6 @@ const handleIdentify = async ({ ws, data, }) => {
             const isExpired = gameState.turnExpiresAt && now > gameState.turnExpiresAt;
             const isInvalidReadyState = gameState.ready && gameState.ready.size !== 2;
             if (isExpired) {
-                // Clean up the expired/invalid game
                 console.log(`Cleaning up ${isExpired ? 'expired' : 'invalid'} game ${gameId}`);
                 ws.uid = uid;
                 state_1.clients.set(uid, {
@@ -29,18 +26,17 @@ const handleIdentify = async ({ ws, data, }) => {
                     balance,
                     avatar,
                     uid,
+                    stake: undefined
                 });
                 ws.send(JSON.stringify({
                     type: messageTypes_1.WebSocketMessageType.IDENTIFY,
                 }));
-                // Cleanup game state
                 state_1.gameStates.delete(gameId);
                 await (0, broadcastOnlineUsers_1.broadcastOnlineUsers)();
                 return;
             }
             else {
-                // Game is valid, proceed with reconnection
-                const { moveTimeout, waitTimeout, newGameState } = gameState;
+                const { moveTimeout, waitTimeout, ...newGameState } = gameState;
                 (0, wsUtil_1.sendToClient)({
                     ws,
                     message: {
@@ -54,10 +50,8 @@ const handleIdentify = async ({ ws, data, }) => {
                 return;
             }
         }
-        // Cleanup stale mapping if game no longer exists
         state_1.playerGameMap.delete(uid);
     }
-    // New connection or cleaned up invalid game
     ws.uid = uid;
     state_1.clients.set(uid, {
         ws,
@@ -74,3 +68,4 @@ const handleIdentify = async ({ ws, data, }) => {
     await (0, broadcastOnlineUsers_1.broadcastOnlineUsers)();
 };
 exports.handleIdentify = handleIdentify;
+//# sourceMappingURL=handleIdentify.js.map

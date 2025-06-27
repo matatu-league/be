@@ -11,7 +11,7 @@ export interface IdentifyData extends PlayerData {
 }
 
 interface HandleIdentifyProps {
-  ws: WebSocket & { uid: string };
+  ws: WebSocket & { uid: string } | any;
   data: IdentifyData;
 }
 
@@ -52,6 +52,7 @@ export const handleIdentify = async ({
           balance,
           avatar,
           uid,
+          stake: undefined
         });
 
         ws.send(
@@ -66,7 +67,7 @@ export const handleIdentify = async ({
         return;
       } else {
         // Game is valid, proceed with reconnection
-        const { moveTimeout, waitTimeout, newGameState } = gameState;
+        const { moveTimeout, waitTimeout, ...newGameState } = gameState;
         sendToClient({
           ws,
           message: {

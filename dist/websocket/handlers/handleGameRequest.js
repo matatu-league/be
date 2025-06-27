@@ -11,7 +11,6 @@ const state_1 = require("../state");
 const wsUtil_1 = require("../wsUtil");
 const handleGameRequest = async ({ ws, data }) => {
     const { user, opponent, stake, isBattle } = data;
-    // Check if either player is already in a game
     if (state_1.playerGameMap.has(user.uid) || state_1.playerGameMap.has(opponent.uid)) {
         ws.send(JSON.stringify({
             type: 'ERROR',
@@ -70,3 +69,4 @@ const handleGameRequest = async ({ ws, data }) => {
     console.log(`Game request sent (ID: ${requestId})`);
 };
 exports.handleGameRequest = handleGameRequest;
+//# sourceMappingURL=handleGameRequest.js.map

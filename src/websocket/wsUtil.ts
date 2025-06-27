@@ -8,8 +8,8 @@ import {
   UpdateStakePayload,
 } from './types';
 import { endGame } from './handlers/endGame';
-import User from '../models/User';
 import Prize from '../models/Prize';
+
 
 interface GameRequest {
   from: string;

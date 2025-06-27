@@ -9,7 +9,6 @@ const messageTypes_1 = require("../../types/messageTypes");
 const state_1 = require("../state");
 const handleNearbyPlayers_1 = require("./handleNearbyPlayers");
 const wsUtil_1 = require("../wsUtil");
-// Implementation
 const endGame = async ({ gameId, winner, loser, reason, additionalData = {}, }) => {
     const gameState = state_1.gameStates.get(gameId);
     console.log('GAME_OVER 0000');
@@ -17,12 +16,10 @@ const endGame = async ({ gameId, winner, loser, reason, additionalData = {}, }) 
         return;
     state_1.playerGameMap.delete(winner);
     state_1.playerGameMap.delete(loser);
-    // Clear timeout if exists
     if (gameState.moveTimeout) {
         clearTimeout(gameState.moveTimeout);
         gameState.moveTimeout = null;
     }
-    // Clear timeout if exists
     if (gameState.waitTimeout) {
         clearTimeout(gameState.waitTimeout);
         gameState.waitTimeout = null;
@@ -31,7 +28,6 @@ const endGame = async ({ gameId, winner, loser, reason, additionalData = {}, }) 
     (0, handleNearbyPlayers_1.handleNearbyPlayers)(winner);
     (0, handleNearbyPlayers_1.handleNearbyPlayers)(loser);
     let loserStake = null;
-    // Update balances
     try {
         const [winnerUser, loserUser] = await Promise.all([
             User_1.default.findOne({ uid: winner }),
@@ -59,7 +55,6 @@ const endGame = async ({ gameId, winner, loser, reason, additionalData = {}, }) 
     catch (err) {
         console.error('Failed to update balances:', err);
     }
-    // Notify players
     const gameOverData = {
         winner,
         loser,
@@ -72,19 +67,16 @@ const endGame = async ({ gameId, winner, loser, reason, additionalData = {}, }) 
     allPlayers.forEach((playerId) => {
         let client = state_1.clients.get(playerId);
         if (client) {
-            // client.balance = user.balance;
             client.stake = gameState.stake;
-            // console.log('client=====',gameState.stake, client)
             client.ws.send(JSON.stringify({
                 type: messageTypes_1.WebSocketMessageType.GAME_OVER,
                 data: gameOverData,
             }));
         }
     });
-    // await broadcastOnlineUsers();
-    // Clean up game state
     setTimeout(() => {
         state_1.gameStates.delete(gameId);
     }, 5000);
 };
 exports.endGame = endGame;
+//# sourceMappingURL=endGame.js.map

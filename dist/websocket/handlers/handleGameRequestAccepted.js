@@ -6,7 +6,6 @@ const messageTypes_1 = require("../../types/messageTypes");
 const cardUtils_1 = require("../../utils/cardUtils");
 const state_1 = require("../state");
 const wsUtil_1 = require("../wsUtil");
-// Implementation
 const handleGameRequestAccepted = async ({ ws, data, }) => {
     const { requestId } = data;
     const request = state_1.pendingRequests.get(requestId);
@@ -22,7 +21,6 @@ const handleGameRequestAccepted = async ({ ws, data, }) => {
     }
     state_1.pendingRequests.delete(requestId);
     const { user, opponent, isBattle } = request;
-    // Double check players aren't in other games (race condition)
     if (state_1.playerGameMap.has(user.uid) || state_1.playerGameMap.has(opponent.uid)) {
         ws.send(JSON.stringify({
             type: 'ERROR',
@@ -39,18 +37,6 @@ const handleGameRequestAccepted = async ({ ws, data, }) => {
             return;
         }
     }
-    //
-    // else {
-    //   if (opponent.balance < opponent.stake.amount + opponent.stake.charge) {
-    //     ws.send(
-    //       JSON.stringify({
-    //         type: 'ERROR',
-    //         message: 'opponent low balance',
-    //       }),
-    //     );
-    //     return;
-    //   }
-    // }
     const fromPlayer = state_1.clients.get(user.uid);
     const toPlayer = state_1.clients.get(opponent.uid);
     if (!fromPlayer || !toPlayer) {
@@ -94,7 +80,6 @@ const handleGameRequestAccepted = async ({ ws, data, }) => {
         },
     };
     console.log(JSON.stringify(gameState));
-    // Update player-game mappings
     state_1.playerGameMap.set(user.uid, gameId);
     state_1.playerGameMap.set(opponent.uid, gameId);
     state_1.gameStates.set(gameId, gameState);
@@ -109,3 +94,4 @@ const handleGameRequestAccepted = async ({ ws, data, }) => {
     await (0, battle_controller_1.updateBattleStatusByRequestId)(requestId, 'ONGOING');
 };
 exports.handleGameRequestAccepted = handleGameRequestAccepted;
+//# sourceMappingURL=handleGameRequestAccepted.js.map

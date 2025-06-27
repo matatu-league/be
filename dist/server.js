@@ -17,12 +17,9 @@ dotenv_1.default.config();
 const app = (0, express_1.default)();
 const server = (0, http_1.createServer)(app);
 const wss = new ws_1.WebSocketServer({ server });
-// Middleware
 app.use((0, cors_1.default)());
 app.use(express_1.default.json());
-// Store active connections with user mapping
-const activeConnections = new Map(); // userId -> WebSocket
-// Middleware to make WebSocket functions available in routes
+const activeConnections = new Map();
 app.use((req, res, next) => {
     req.sendToUser = (userId, message) => {
         const ws = activeConnections.get(userId);
@@ -39,14 +36,12 @@ app.use((req, res, next) => {
     };
     next();
 });
-// WebSocket connection handler
 wss.on('connection', (ws) => {
     (0, wsHandler_1.handleWebSocketConnection)(ws);
     ws.on('message', (message) => {
         try {
             const data = JSON.parse(message);
             if (data.type === 'IDENTIFY' && data.data.uid) {
-                // Map user ID to WebSocket connection
                 activeConnections.set(data.data.uid, ws);
                 ws.userId = data.data.uid;
             }
@@ -61,13 +56,12 @@ wss.on('connection', (ws) => {
         }
     });
 });
-// MongoDB Connection
 app.use('/api', index_1.default);
 const seedDefaultPrize = async () => {
     try {
         const existing = await Prize_1.default.find({});
         if (!existing.length) {
-            await Prize_1.default.create({}); // Uses default values from schema
+            await Prize_1.default.create({});
             console.log('✅ Default Prize data seeded.');
         }
         else {
@@ -78,12 +72,10 @@ const seedDefaultPrize = async () => {
         console.error('❌ Seeding error:', err);
     }
 };
-// Connect to MongoDB and then start the server
 mongoose_1.default
     .connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/matatu')
     .then(async () => {
     console.log('✅ Connected to MongoDB');
-    // Run seeder only after successful connection
     await seedDefaultPrize();
 })
     .catch((err) => {
@@ -94,3 +86,4 @@ const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
 });
+//# sourceMappingURL=server.js.map

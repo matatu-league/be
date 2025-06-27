@@ -1,7 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.handleWebSocketConnection = void 0;
-// WebSocketHandler
 const messageTypes_1 = require("../types/messageTypes");
 const handleGameRequest_1 = require("./handlers/handleGameRequest");
 const handleGameRequestAccepted_1 = require("./handlers/handleGameRequestAccepted");
@@ -37,7 +36,6 @@ const handleWebSocketConnection = (ws) => {
                     break;
                 case messageTypes_1.WebSocketMessageType.GAME_REQUEST:
                     await (0, handleGameRequest_1.handleGameRequest)({ ws, data });
-                    // await handleNearbyPlayers(ws, data);
                     break;
                 case messageTypes_1.WebSocketMessageType.PLAYER_READY:
                     await (0, handlePlayerReady_1.handlePlayerReady)({ ws, data });
@@ -66,3 +64,4 @@ const handleWebSocketConnection = (ws) => {
     });
 };
 exports.handleWebSocketConnection = handleWebSocketConnection;
+//# sourceMappingURL=wsHandler.js.map

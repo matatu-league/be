@@ -3,10 +3,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.broadcastOnlineUsers = void 0;
 const messageTypes_1 = require("../../types/messageTypes");
 const state_1 = require("../state");
-// Implementation
 const broadcastOnlineUsers = async () => {
     const onlineUsers = Array.from(state_1.clients.entries())
-        .filter(([uid]) => uid) // Only include entries with valid UIDs
+        .filter(([uid]) => uid)
         .map(([uid, { username, avatar, balance, stake }]) => ({
         uid,
         username,
@@ -21,7 +20,6 @@ const broadcastOnlineUsers = async () => {
         type: messageTypes_1.WebSocketMessageType.ONLINE_USERS,
         data: onlineUsers,
     });
-    // Send to all connected clients
     for (const [, { ws }] of state_1.clients) {
         if (ws.readyState === ws.OPEN) {
             ws.send(message);
@@ -29,3 +27,4 @@ const broadcastOnlineUsers = async () => {
     }
 };
 exports.broadcastOnlineUsers = broadcastOnlineUsers;
+//# sourceMappingURL=broadcastOnlineUsers.js.map

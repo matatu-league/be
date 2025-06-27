@@ -10,3 +10,4 @@ var Suit;
     Suit["Red"] = "R";
     Suit["Black"] = "B";
 })(Suit || (exports.Suit = Suit = {}));
+//# sourceMappingURL=types.js.map

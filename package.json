@@ -26,8 +26,10 @@
   "scripts": {
     "start": "node dist/server.js",
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
-    "rules": "ts-node-dev --respawn --transpile-only testActions.ts",
-    "build": "tsc",
+    "build": "tsc && cp -r src/public dist/public || true",
+    "build:watch": "tsc -w",
+    "clean": "rimraf dist/*",
+    "prestart": "npm run build",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",

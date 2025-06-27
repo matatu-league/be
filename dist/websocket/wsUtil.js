@@ -58,7 +58,6 @@ const startTimeout = (gameId) => {
     const gameState = state_1.gameStates.get(gameId);
     if (!gameState)
         return;
-    // Always clear existing move timeout
     if (gameState.moveTimeout) {
         clearTimeout(gameState.moveTimeout);
     }
@@ -73,21 +72,20 @@ const startTimeout = (gameId) => {
             reason: 'TIMEOUT',
         });
     }, state_1.PLAY_TIMEOUT_DURATION);
-    // Also clear waitTimeout if it exists (you might want to extract this separately)
     if (gameState.waitTimeout) {
         clearTimeout(gameState.waitTimeout);
         gameState.waitTimeout = null;
     }
-    state_1.gameStates.set(gameId, gameState); // Update state
+    state_1.gameStates.set(gameId, gameState);
 };
 exports.startTimeout = startTimeout;
 const validateNewStake = async (balance) => {
-    const prizeConfig = await Prize_1.default.findOne(); // adjust query if needed
+    const prizeConfig = await Prize_1.default.findOne();
     if (!prizeConfig)
         return null;
     const levels = prizeConfig.levels;
-    // Sort from highest to lowest stake level
     const sortedLevels = [...levels].sort((a, b) => b.amount + b.charge - (a.amount + a.charge));
     return (sortedLevels.find((level) => balance >= level.amount + level.charge) || null);
 };
 exports.validateNewStake = validateNewStake;
+//# sourceMappingURL=wsUtil.js.map

@@ -12,7 +12,7 @@ import {
 import { generateId } from '../wsUtil';
 
 interface HandleGameRequestAcceptedProps {
-  ws: WebSocket;
+  ws: any;
   data: {
     requestId: string;
   };

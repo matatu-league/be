@@ -9,7 +9,7 @@ const handleUpdateStake = async ({ ws, data }) => {
     if (client) {
         client.stake = stake;
         console.log(`Updated stake for user ${uid} to ${stake}`);
-        await (0, broadcastOnlineUsers_1.broadcastOnlineUsers)(); // notify all clients
+        await (0, broadcastOnlineUsers_1.broadcastOnlineUsers)();
     }
     else {
         console.warn(`User ${uid} not found when trying to update stake.`);
@@ -20,3 +20,4 @@ const handleUpdateStake = async ({ ws, data }) => {
     }
 };
 exports.handleUpdateStake = handleUpdateStake;
+//# sourceMappingURL=handleUpdateStake.js.map

@@ -114,7 +114,7 @@ export interface WsRequestProps {
 
 export interface WsProps {
   ws: WebSocket;
-  data: MoveData | RequestData;
+  data: any;
 }
 
 export type UpdateStakePayload = {

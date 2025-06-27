@@ -23,8 +23,7 @@ const handleGameRequestDeclined = async (payload) => {
         }));
     }
     if (request.isBattle) {
-        await (0, pushNotifications_1.sendPushNotification)(request.user.uid, // sender of the challenge
-        'Ooops Battle Declined!', `${request.opponent.username} has declined your battle request.`, {
+        await (0, pushNotifications_1.sendPushNotification)(request.user.uid, 'Ooops Battle Declined!', `${request.opponent.username} has declined your battle request.`, {
             type: 'BATTLE_REQUEST_DECLINED',
             requestId,
             opponentId: request.opponent.uid,
@@ -33,3 +32,4 @@ const handleGameRequestDeclined = async (payload) => {
     }
 };
 exports.handleGameRequestDeclined = handleGameRequestDeclined;
+//# sourceMappingURL=handleGameRequestDeclined.js.map

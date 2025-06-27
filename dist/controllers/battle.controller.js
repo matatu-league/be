@@ -4,13 +4,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.resumeActiveBattles = exports.updateBattleStatusByRequestId = exports.deleteBattleByRequestId = exports.recordBattleRound = void 0;
-// battleController.ts
-// import { v4 as uuidv4 } from 'uuid';
 const BattleSession_1 = __importDefault(require("../models/BattleSession"));
 const messageTypes_1 = require("../types/messageTypes");
-// import { battleSessions } from '../state';
-// import { clients } from '../state';
-// import { WebSocketMessageType } from '../../types/messageTypes';
 const state_1 = require("../websocket/state");
 const recordBattleRound = async ({ battleId, winner, gameId, }) => {
     const battle = await BattleSession_1.default.findOne({ battleId });
@@ -33,7 +28,6 @@ const recordBattleRound = async ({ battleId, winner, gameId, }) => {
                 wins: Object.fromEntries(battle.wins),
             },
         });
-        // battleSessions.delete(battleId);
     }
     else {
         notifyPlayers(battle.players, {
@@ -44,7 +38,6 @@ const recordBattleRound = async ({ battleId, winner, gameId, }) => {
                 wins: Object.fromEntries(battle.wins),
             },
         });
-        // battleSessions.set(battleId, battle);
     }
     await battle.save();
 };
@@ -72,7 +65,6 @@ const updateBattleStatusByRequestId = async (requestId, newStatus) => {
             console.warn(`⚠️ No battle found for requestId ${requestId}`);
             return false;
         }
-        // Update in-memory store if applicable
         console.log(`✅ Battle status updated to '${newStatus}' for requestId ${requestId}`);
         return true;
     }
@@ -85,7 +77,6 @@ exports.updateBattleStatusByRequestId = updateBattleStatusByRequestId;
 const resumeActiveBattles = async () => {
     const activeBattles = await BattleSession_1.default.find({ status: 'ONGOING' });
     activeBattles.forEach((battle) => {
-        // battleSessions.set(battle.battleId, battle);
     });
 };
 exports.resumeActiveBattles = resumeActiveBattles;
@@ -97,3 +88,4 @@ function notifyPlayers(uids, message) {
         }
     });
 }
+//# sourceMappingURL=battle.controller.js.map

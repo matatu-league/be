@@ -22,3 +22,4 @@ const handleGameStart = async ({ ws, data, }) => {
     });
 };
 exports.handleGameStart = handleGameStart;
+//# sourceMappingURL=handleGameStart.js.map

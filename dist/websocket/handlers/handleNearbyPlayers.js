@@ -5,16 +5,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.handleNearbyPlayers = void 0;
 const User_1 = __importDefault(require("../../models/User"));
-// Implementation
 const handleNearbyPlayers = async (uid) => {
     const user = await User_1.default.findOne({ uid }).exec();
     if (!user) {
         return { type: 'ERROR', message: 'User not found' };
     }
-    // Get top players sorted by points
     const users = await User_1.default.find()
         .sort({ points: -1 })
-        .select('id username points') // Only fetch required fields
+        .select('id username points')
         .lean()
         .exec();
     const currentIndex = users.findIndex((u) => u._id.toString() === user._id.toString());
@@ -24,14 +22,13 @@ const handleNearbyPlayers = async (uid) => {
     const rank = {
         position: currentIndex + 1,
     };
-    // Build nearby list
     const nearby = [];
     if (currentIndex > 0) {
         nearby.push({
             userId: users[currentIndex - 1]._id.toString(),
             username: users[currentIndex - 1].username,
             points: users[currentIndex - 1].points,
-            position: currentIndex, // 1-based index
+            position: currentIndex,
         });
     }
     nearby.push({
@@ -57,3 +54,4 @@ const handleNearbyPlayers = async (uid) => {
     return nearby;
 };
 exports.handleNearbyPlayers = handleNearbyPlayers;
+//# sourceMappingURL=handleNearbyPlayers.js.map

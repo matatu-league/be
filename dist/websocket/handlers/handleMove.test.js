@@ -6,7 +6,6 @@ const endGame_1 = require("./endGame");
 const state_1 = require("./../state");
 const wsUtil_1 = require("./../wsUtil");
 const cardUtils_1 = require("./../../utils/cardUtils");
-// Mock dependencies
 jest.mock('./endGame');
 jest.mock('./../wsUtil');
 jest.mock('./../../utils/cardUtils');
@@ -99,7 +98,7 @@ describe('handleMove', () => {
     });
     describe('Draw Actions', () => {
         test('should successfully process valid draw action', async () => {
-            const drawnCards = [createMockCard(6, 'clubs')]; // Top card from deck
+            const drawnCards = [createMockCard(6, 'clubs')];
             await (0, handleMove_1.handleMove)({
                 ws: mockWs,
                 data: {
@@ -109,9 +108,7 @@ describe('handleMove', () => {
                     cards: [{ type: 'DRAW', v: 6, s: 'clubs' }],
                 },
             });
-            // Verify card was added to player's hand
             expect(mockGameState.players['player1']).toContainEqual(createMockCard(6, 'clubs'));
-            // Verify card was removed from deck
             expect(mockGameState.deck).toHaveLength(2);
             expect(mockGameState.deck).not.toContainEqual(createMockCard(6, 'clubs'));
         });
@@ -151,7 +148,7 @@ describe('handleMove', () => {
             }));
         });
         test('should return error when trying to draw more cards than available in deck', async () => {
-            mockGameState.deck = [createMockCard(1, 'hearts')]; // Only one card in deck
+            mockGameState.deck = [createMockCard(1, 'hearts')];
             await (0, handleMove_1.handleMove)({
                 ws: mockWs,
                 data: {
@@ -172,7 +169,7 @@ describe('handleMove', () => {
     });
     describe('Deck Reshuffling', () => {
         test('should trigger reshuffle when deck is low and notify players', async () => {
-            mockGameState.deck = [createMockCard(1, 'hearts')]; // Below minimum
+            mockGameState.deck = [createMockCard(1, 'hearts')];
             mockGameState.playedCards = [
                 createMockCard(2, 'spades'),
                 createMockCard(3, 'hearts'),
@@ -229,11 +226,8 @@ describe('handleMove', () => {
                     cards: [{ type: 'PLAY', v: 5, s: 'hearts' }],
                 },
             });
-            // Card should be removed from player's hand
             expect(mockGameState.players['player1']).not.toContainEqual(playCard);
-            // Card should be added to played cards
             expect(mockGameState.playedCards).toContainEqual(playCard);
-            // Current card should be updated
             expect(mockGameState.currentCard).toEqual(playCard);
         });
         test('should handle newSuit parameter for joker cards', async () => {
@@ -341,7 +335,6 @@ describe('handleMove', () => {
                     cards: [{ type: 'PLAY', v: 2, s: 'clubs' }],
                 },
             });
-            // Penalty count should be reset to 0 after processing
             expect(mockGameState.activePenaltyCount).toBe(0);
         });
     });
@@ -359,7 +352,7 @@ describe('handleMove', () => {
             });
             expect(endGame_1.endGame).toHaveBeenCalledWith({
                 gameId: 'test-game-id',
-                winner: 'player1', // Player with lower card total
+                winner: 'player1',
                 loser: 'player2',
                 reason: 'CUTTING_CARD',
                 additionalData: {
@@ -377,14 +370,12 @@ describe('handleMove', () => {
                     gameId: 'test-game-id',
                     from: 'player1',
                     to: 'player2',
-                    cards: [{ type: 'PLAY', v: 7, s: 'hearts' }], // Different suit
+                    cards: [{ type: 'PLAY', v: 7, s: 'hearts' }],
                 },
             });
             expect(endGame_1.endGame).not.toHaveBeenCalled();
         });
         test('should determine winner by lowest card total when cutting card played', async () => {
-            // Player1 has total value: 5 + 7 + 2 = 14 (after removing played card)
-            // Player2 has total value: 9 + 11 = 20
             mockGameState.cuttingCard = createMockCard(7, 'spades');
             await (0, handleMove_1.handleMove)({
                 ws: mockWs,
@@ -396,7 +387,7 @@ describe('handleMove', () => {
                 },
             });
             expect(endGame_1.endGame).toHaveBeenCalledWith(expect.objectContaining({
-                winner: 'player1', // Lower total
+                winner: 'player1',
                 loser: 'player2',
                 reason: 'CUTTING_CARD',
             }));
@@ -404,7 +395,7 @@ describe('handleMove', () => {
     });
     describe('Game End Conditions', () => {
         test('should end game when player runs out of cards', async () => {
-            mockGameState.players['player1'] = [createMockCard(5, 'hearts')]; // Only one card
+            mockGameState.players['player1'] = [createMockCard(5, 'hearts')];
             await (0, handleMove_1.handleMove)({
                 ws: mockWs,
                 data: {
@@ -437,7 +428,6 @@ describe('handleMove', () => {
                     cards: [{ type: 'PLAY', v: 5, s: 'hearts' }],
                 },
             });
-            // Should only call endGame once despite two checks
             expect(endGame_1.endGame).toHaveBeenCalledTimes(1);
         });
     });
@@ -456,7 +446,6 @@ describe('handleMove', () => {
                     ],
                 },
             });
-            // Should have same number of cards (drew 1, played 1)
             expect(mockGameState.players['player1']).toHaveLength(initialHandSize);
             expect(mockGameState.currentCard).toEqual(createMockCard(5, 'hearts'));
         });
@@ -545,7 +534,7 @@ describe('handleMove', () => {
                     cards: [{ type: 'DRAW', v: 1, s: 'hearts' }],
                 },
             });
-            const sentMessage = JSON.parse(mockWs.send.mock.calls[1][0]); // Second call (first is reshuffle notification)
+            const sentMessage = JSON.parse(mockWs.send.mock.calls[1][0]);
             expect(sentMessage.data.reshuffleInfo.occurred).toBe(true);
         });
         test('should exclude timeout properties from game state in notifications', async () => {
@@ -588,7 +577,6 @@ describe('handleMove', () => {
                     cards: [{ type: 'PLAY', v: undefined, s: 'hearts' }],
                 },
             });
-            // Should not crash and should continue processing
             expect(mockGameState.currentTurn).toBe('player2');
         });
         test('should handle missing game state properties', async () => {
@@ -654,7 +642,8 @@ describe('handleMove', () => {
                 },
             });
             const endTime = Date.now();
-            expect(endTime - startTime).toBeLessThan(100); // Should complete in under 100ms
+            expect(endTime - startTime).toBeLessThan(100);
         });
     });
 });
+//# sourceMappingURL=handleMove.test.js.map

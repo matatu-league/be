@@ -63,6 +63,6 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
     }
   });
   ws.on('close', () => {
-    handleDisconnect(ws);
+    handleDisconnect(ws as any);
   });
 };

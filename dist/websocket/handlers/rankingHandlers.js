@@ -7,7 +7,6 @@ exports.resetWeeklyRankings = exports.updateRankings = exports.getWeekStart = vo
 const luxon_1 = require("luxon");
 const User_1 = __importDefault(require("../../models/User"));
 const WeeklyRanking_1 = __importDefault(require("../../models/WeeklyRanking"));
-// Helper function to get the start of the current week
 const getWeekStart = (date = luxon_1.DateTime.now().setZone('Africa/Nairobi')) => {
     let dt;
     if (date instanceof Date) {
@@ -19,22 +18,19 @@ const getWeekStart = (date = luxon_1.DateTime.now().setZone('Africa/Nairobi')) =
     else {
         dt = date;
     }
-    const startOfWeek = dt.startOf('week'); // Sunday 00:00
+    const startOfWeek = dt.startOf('week');
     const sundayNight = startOfWeek.set({
         hour: 23,
         minute: 59,
         second: 59,
         millisecond: 999,
     });
-    return sundayNight.toJSDate(); // Convert to JavaScript Date before returning
+    return sundayNight.toJSDate();
 };
 exports.getWeekStart = getWeekStart;
-// Helper function to update rankings
 const updateRankings = async () => {
     const weekStart = (0, exports.getWeekStart)();
-    // Get all users sorted by points
     const users = await User_1.default.find().sort({ points: -1 }).exec();
-    // Bulk update weekly rankings
     const bulkOps = users.map((user, index) => ({
         updateOne: {
             filter: { weekStart, userId: user._id },
@@ -52,7 +48,6 @@ const updateRankings = async () => {
     if (bulkOps.length > 0) {
         await WeeklyRanking_1.default.bulkWrite(bulkOps);
     }
-    // Return rankings for potential broadcast
     return users.map((user, index) => ({
         userId: user._id.toString(),
         username: user.username,
@@ -61,11 +56,9 @@ const updateRankings = async () => {
     }));
 };
 exports.updateRankings = updateRankings;
-// Helper function to reset weekly rankings
 const resetWeeklyRankings = async () => {
     const weekStart = (0, exports.getWeekStart)();
     const previousWeekStart = new Date(weekStart.getTime() - 7 * 24 * 60 * 60 * 1000);
-    // Archive current rankings
     const rankings = await WeeklyRanking_1.default.find({
         weekStart: previousWeekStart,
     }).exec();
@@ -79,7 +72,6 @@ const resetWeeklyRankings = async () => {
         ranking.position = 0;
         await ranking.save();
     }));
-    // Reset rankings for all active users
     const users = await User_1.default.find().exec();
     await Promise.all(users.map((user) => WeeklyRanking_1.default.findOneAndUpdate({ weekStart, userId: user._id }, {
         weekStart,
@@ -91,3 +83,4 @@ const resetWeeklyRankings = async () => {
     await (0, exports.updateRankings)();
 };
 exports.resetWeeklyRankings = resetWeeklyRankings;
+//# sourceMappingURL=rankingHandlers.js.map

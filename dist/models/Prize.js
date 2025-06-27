@@ -6,7 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const mongoose_1 = __importDefault(require("mongoose"));
 const rewardItemSchema = new mongoose_1.default.Schema({
     range: {
-        type: String, // e.g., "1", "2-3"
+        type: String,
         required: true,
     },
     coins: {
@@ -58,3 +58,4 @@ const prizeSchema = new mongoose_1.default.Schema({
     },
 });
 exports.default = mongoose_1.default.model('Prize', prizeSchema);
+//# sourceMappingURL=Prize.js.map

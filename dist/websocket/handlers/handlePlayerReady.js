@@ -5,7 +5,6 @@ const messageTypes_1 = require("../../types/messageTypes");
 const state_1 = require("../state");
 const endGame_1 = require("./endGame");
 const wsUtil_1 = require("../wsUtil");
-// Implementation
 const handlePlayerReady = async ({ ws, data, }) => {
     const { gameId, uid } = data;
     const turnExpiresAt = Date.now() + state_1.PLAY_TIMEOUT_DURATION;
@@ -14,19 +13,15 @@ const handlePlayerReady = async ({ ws, data, }) => {
         ws.send(JSON.stringify({ type: 'ERROR', message: 'Invalid game or player' }));
         return;
     }
-    // Mark this player as ready
     gameState.ready.add(uid);
     const allReady = gameState.ready.size === 2;
-    // If both players are ready and game hasn't started
     if (allReady && gameState.status !== 'STARTED') {
         gameState.status = 'STARTED';
         gameState.turnExpiresAt = turnExpiresAt;
-        // Clear waiting timeout
         if (gameState.waitTimeout) {
             clearTimeout(gameState.waitTimeout);
             gameState.waitTimeout = null;
         }
-        // Set move timeout (for player not making a move)
         if (!gameState.moveTimeout) {
             gameState.moveTimeout = setTimeout(() => {
                 const currentTurnPlayer = gameState.currentTurn;
@@ -41,7 +36,6 @@ const handlePlayerReady = async ({ ws, data, }) => {
             }, state_1.PLAY_TIMEOUT_DURATION);
         }
         const { moveTimeout, waitTimeout, ...newGameState } = gameState;
-        // Notify both players the game is starting
         (0, wsUtil_1.broadcastToGame)({
             gameId,
             message: {
@@ -56,7 +50,6 @@ const handlePlayerReady = async ({ ws, data, }) => {
         });
         return;
     }
-    // If only one player is ready, set a wait timeout (only once)
     if (gameState.ready.size === 1 && !gameState.waitTimeout) {
         gameState.waitTimeout = setTimeout(() => {
             console.log(`Second player did not join in time for game ${gameId}`);
@@ -65,3 +58,4 @@ const handlePlayerReady = async ({ ws, data, }) => {
     }
 };
 exports.handlePlayerReady = handlePlayerReady;
+//# sourceMappingURL=handlePlayerReady.js.map
