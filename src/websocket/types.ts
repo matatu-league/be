@@ -5,6 +5,7 @@ interface GameStake {
   charge: number;
   amount: number;
   points: number;
+  lives?: number;
 }
 
 export interface PlayerInfo {

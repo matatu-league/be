@@ -54,6 +54,12 @@ export const endGame = async ({
     ]);
 
     if (winnerUser) {
+      // Deduct life if used
+      if (winnerUser.hasUsedLife) {
+        winnerUser.lives = Math.max(0, winnerUser.lives - 1);
+        winnerUser.hasUsedLife = false;
+      }
+
       winnerUser.balance += amount - charge;
       winnerUser.points += points;
       winnerUser.gamesPlayed += 1;
@@ -66,6 +72,12 @@ export const endGame = async ({
     }
 
     if (loserUser) {
+      // Deduct life if used
+      if (loserUser.hasUsedLife) {
+        loserUser.lives = Math.max(0, loserUser.lives - 1);
+        loserUser.hasUsedLife = false;
+      }
+
       loserUser.balance -= amount + charge;
       loserUser.points += points;
       loserUser.gamesPlayed += 1;
@@ -76,6 +88,7 @@ export const endGame = async ({
       loserUser.lastPlayed = new Date();
       await loserUser.save();
     }
+
   } catch (err) {
     console.error('Failed to update balances:', err);
   }

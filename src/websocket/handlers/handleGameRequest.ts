@@ -18,6 +18,43 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
+  // Determine if life can be used and mark it
+const isLifeValid = stake.amount === 200;
+const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
+const opponentCanUseLife = isLifeValid && stake.lives && opponent.lives > 1;
+
+if (opponentHasInsufficientBalance) {
+  if (opponentCanUseLife) {
+    opponent.hasUsedLife = true;
+  } else {
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: "Your opponent couldn't join this round",
+      }),
+    );
+    return;
+  }
+}
+
+const userHasInsufficientBalance = user.balance < requiredAmount;
+const userCanUseLife = isLifeValid && stake.lives && user.lives > 0;
+
+if (userHasInsufficientBalance) {
+  if (userCanUseLife) {
+    user.hasUsedLife = true;
+  } else {
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: "You don't have enough coins or lives to join this game",
+      }),
+    );
+    return;
+  }
+}
+
+  
   const toPlayer = clients.get(opponent.uid);
   const requestId = generateId();
 
@@ -30,6 +67,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       opponent,
       stake,
       isBattle,
+
       timestamp: Date.now(),
       timeout: expiryTimeout,
     });
@@ -63,8 +101,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }),
     );
   }
-
-  console.log('opponent.uid=========', opponent.uid);
 
   await sendPushNotification(
     opponent.uid,

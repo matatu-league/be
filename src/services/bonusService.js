@@ -11,29 +11,29 @@ export const processBonusUpdates = async (req) => {
 
   // Find users who are eligible for bonus coins
   const users = await User.find({
-    bonusCoins: { $lt: MAX_BONUS_COINS },
+    lives: { $lt: MAX_BONUS_COINS },
     lastBonusTime: { $lte: thresholdTime },
     fcmToken: { $exists: true, $ne: null },
   });
 
-  console.log('Eligible users:', users.map(u => u.uid));
+  console.log(
+    'Eligible users:',
+    users.map((u) => u.uid),
+  );
 
   for (const user of users) {
     let lastBonus = user.lastBonusTime ? user.lastBonusTime.getTime() : 0;
-    let bonusCoins = user.bonusCoins || 0;
+    let lives = user.lives || 0;
     let coinsAdded = 0;
 
-    while (
-      now - lastBonus >= BONUS_INTERVAL_MS &&
-      bonusCoins < MAX_BONUS_COINS
-    ) {
-      bonusCoins += 1;
+    while (now - lastBonus >= BONUS_INTERVAL_MS && lives < MAX_BONUS_COINS) {
+      lives += 1;
       coinsAdded += 1;
       lastBonus += BONUS_INTERVAL_MS;
     }
 
     if (coinsAdded > 0) {
-      user.bonusCoins = bonusCoins;
+      user.lives = lives;
       user.lastBonusTime = new Date(lastBonus);
       await user.save();
 
@@ -42,7 +42,7 @@ export const processBonusUpdates = async (req) => {
         req.sendToUser(user.uid, {
           type: 'BONUS_UPDATE',
           data: {
-            bonusCoins: user.bonusCoins,
+            lives: user.lives,
             lastBonusTime: user.lastBonusTime,
           },
         });
@@ -58,4 +58,3 @@ export const processBonusUpdates = async (req) => {
     }
   }
 };
-           

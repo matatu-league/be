@@ -17,7 +17,7 @@ const userSchema = new mongoose.Schema({
   avatar: { type: Number },
   phoneNumber: { type: String },
   fcmToken: { type: String, default: '' },
-  bonusCoins: { type: Number, default: 0 },
+  lives: { type: Number, default: 0 },
   lastBonusTime: { type: Date, default: Date.now },
   rank: { type: Object },
 });

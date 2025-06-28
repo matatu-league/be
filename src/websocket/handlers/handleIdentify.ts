@@ -52,7 +52,7 @@ export const handleIdentify = async ({
           balance,
           avatar,
           uid,
-          stake: undefined
+          stake: null
         });
 
         ws.send(
