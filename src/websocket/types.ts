@@ -5,7 +5,6 @@ interface GameStake {
   charge: number;
   amount: number;
   points: number;
-  lives?: number;
 }
 
 export interface PlayerInfo {
@@ -14,6 +13,8 @@ export interface PlayerInfo {
   avatar: string;
   balance: number;
   stake: GameStake;
+  lives: number;
+  hasUsedLife?: boolean;
 }
 
 export interface GameRequest {
@@ -39,10 +40,38 @@ export type CardType = {
   s: Suit;
 };
 
+export type ActionCardType = {
+  v?: number;
+  s?: Suit;
+  index?: number;
+  count?: number;
+  type: 'PLAY' | 'DRAW';
+};
+
+export interface PlayerState {
+  id: string;
+  uid: string;
+  hand: CardType[];
+  username: string;
+  avatar: string;
+  balance: number;
+  hasUsedLife: boolean;
+  ready: boolean;
+  stake: GameStake;
+  lives: number;
+  status:
+    | 'PLAYING'
+    | 'WAITING'
+    | 'SPECTATING'
+    | 'OFFLINE'
+    | 'WINNER'
+    | 'LOSER'
+    | 'DISCONNECTED';
+}
+
 export interface GameState {
   gameId: string;
-  players: Record<string, CardType[]>;
-  status: string;
+  players: Record<string, PlayerState>;
   userId: string;
   currentTurn: string;
   cuttingCard: CardType;
@@ -56,15 +85,21 @@ export interface GameState {
   waitTimeout?: NodeJS.Timeout | null;
   moveTimeout?: NodeJS.Timeout | null;
   stake: GameStake;
-  activePenaltyCount?: number;
+  activePenaltyCount: number;
   isBattle?: boolean;
-  meta: {
-    [uid: string]: {
-      username: string;
-      avatar: string;
-      balance: number;
-    };
-  };
+  actions: ActionCardType[];
+  status:
+    | 'ACTIVE'
+    | 'PLAYING'
+    | 'STARTED'
+    | 'RESHUFFLING'
+    | 'READY'
+    | 'SUSPENDED'
+    | 'WAITING'
+    | 'GAME_OVER'
+    | 'ENDED'
+    | 'TIMEOUT'
+    | 'DISCONNECTED';
 }
 
 export interface PlayerData {
@@ -78,8 +113,8 @@ export interface PlayerData {
 
 export interface MoveAction {
   type: 'DRAW' | 'PLAY';
-  v?: number;
-  s?: string;
+  v: number;
+  s: Suit;
   count?: number;
 }
 
@@ -88,7 +123,7 @@ export interface MoveData {
   from: string;
   to: string;
   cards: MoveAction[];
-  newSuit?: string;
+  newSuit?: Suit;
 }
 
 // {
@@ -118,12 +153,34 @@ export interface WsProps {
   data: any;
 }
 
+export interface WsMoveDataProps {
+  ws: WebSocket;
+  data: MoveData;
+}
+
+
+export interface IdentifyData extends PlayerData {
+  gameStates: GameStatesMap;
+}
+
+export interface HandleIdentifyProps {
+  ws: WebSocket & { uid: string } | any;
+  data: IdentifyData;
+}
+
+
+export interface ExtendedWebSocket extends WebSocket {
+  uid?: string;
+}
+
+
+// { gameId, from, to, cards, newSuit }
+
 export type UpdateStakePayload = {
   winnerUser?: PlayerInfo;
   loserUser?: PlayerInfo;
   stake: number;
 };
-
 
 export type ClientsMap = Map<string, PlayerData>;
 export type PendingRequestsMap = Map<string, GameRequest>;

@@ -50,7 +50,6 @@ const handleNearbyPlayers = async (uid) => {
     });
   }
 
-  // Update the current user's rank and position
   const updated = await User.findOneAndUpdate(
     { uid: user.uid },
     {
@@ -101,11 +100,17 @@ export const getUser = async (req, res) => {
 
   try {
     const user = await handleNearbyPlayers(uid);
+
+    console.log('===============user=====================');
+    console.log(user);
+    console.log('====================================');
+
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     res.json(user);
   } catch (err) {
-    res
+    console.log('===============user=====================', err.message);
+    return res
       .status(500)
       .json({ message: 'Error fetching user', error: err.message });
   }

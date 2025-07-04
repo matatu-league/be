@@ -1,32 +1,26 @@
+export const updateLives = (user) => {
+  try {
+    const BONUS_INTERVAL = 4 * 60 * 60 * 1000; // 4 hours in ms
 
-export const updateLives = async (user) => {
-  const now = Date.now();
-  let lastBonus = user.lastBonusTime ? user.lastBonusTime.getTime() : 0;
-  let lives = user.lives || 0;
+    const now = Date.now();
+    const lastBonusTime = user.lastBonusTime
+      ? new Date(user.lastBonusTime).getTime()
+      : 0;
 
-  // 1 coin per minute, max 4
-  const BONUS_INTERVAL = 1 * 60 * 1000; // 1 minute in ms
-  const MAX_BONUS = 4;
+    // Calculate next bonus time: lastBonusTime + 4 hours
+    const nextBonusTime = lastBonusTime + BONUS_INTERVAL;
+    
+    // Calculate time remaining until next bonus
+    const nextBonusIn = Math.max(0, nextBonusTime - now);
 
-  // Add coins if enough time has passed
-  while (now - lastBonus >= BONUS_INTERVAL && lives < MAX_BONUS) {
-    lives += 1;
-    lastBonus += BONUS_INTERVAL;
+    console.log('Next bonus time:',nextBonusTime);
+    return {
+      nextBonusIn, // ms until next bonus
+    };
+  } catch (error) {
+    console.error('Error calculating next bonus:', error.message);
+    return { nextBonusIn: null };
   }
-
-  if (lives !== user.lives) {
-    user.lives = lives;
-    user.lastBonusTime = new Date(lastBonus);
-    await user.save();
-  }
-
-  const nextBonusIn =
-    lives >= MAX_BONUS ? null : Math.max(0, BONUS_INTERVAL - (now - lastBonus)); // in ms
-
-  return {
-    lives: user.lives,
-    nextBonusIn: nextBonusIn ? Math.ceil(nextBonusIn / 1000) : null, // in seconds
-  };
 };
 
 export const getLivesStatus = async (req, res) => {

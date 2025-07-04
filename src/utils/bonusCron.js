@@ -15,7 +15,10 @@ export const startBonusCron = (activeConnections) => {
 
   // Run every 5 minutes
   cron.schedule('*/1 * * * *', async () => {
-    console.log('Checking for bonus updates...');
-    await processBonusUpdates(mockRequest);
+    try {
+      await processBonusUpdates(mockRequest);
+    } catch (error) {
+      console.log('Checking for bonus updates...', error.message);
+    }
   });
 };

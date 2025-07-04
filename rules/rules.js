@@ -1,8 +1,5 @@
 // src/rules.js
 
-// ============================================================================
-// CONSTANTS
-// ============================================================================
 
 const SUITS = {
   HEARTS: 'H',
@@ -39,9 +36,6 @@ const MASTER_CARD = {
   suit: SUITS.SPADES,
 };
 
-// ============================================================================
-// ENUMS
-// ============================================================================
 
 const NextActionType = {
   INVALID_MOVE: 'INVALID_MOVE',
@@ -54,9 +48,6 @@ const NextActionType = {
   TRANSFER_PENALTY: 'TRANSFER_PENALTY',
 };
 
-// ============================================================================
-// UTILITY FUNCTIONS
-// ============================================================================
 
 /**
  * Validates if a joker move is legal
@@ -84,9 +75,6 @@ function isValidJokerMove(card, prevCard, selectedSuit = null) {
   return false;
 }
 
-// ============================================================================
-// CARD TYPE CHECKERS
-// ============================================================================
 
 /**
  * Checks if a card is the master card (Ace of Spades)
@@ -146,10 +134,6 @@ function isBasicMatch(card, prevCard, selectedSuit = null) {
 
   return hasValueMatch || hasSuitMatch || hasJokerColorMatch;
 }
-
-// ============================================================================
-// CARD EFFECT HANDLERS
-// ============================================================================
 
 /**
  * Determines the action to take based on the card played
@@ -223,10 +207,6 @@ function getCardEffectAction(card, isPenaltyActive) {
       };
   }
 }
-
-// ============================================================================
-// PENALTY CALCULATION
-// ============================================================================
 
 /**
  * Gets the penalty value for a card (jokers have penalty value 5, others use their face value)
@@ -340,10 +320,6 @@ function calculatePenaltyAction(
   };
 }
 
-// ============================================================================
-// MOVE VALIDATION
-// ============================================================================
-
 /**
  * Validates if a move is legal and returns the appropriate action
  * @param {Object} params - Move validation parameters
@@ -453,9 +429,6 @@ function getNextAction(params) {
   };
 }
 
-// ============================================================================
-// EXPORTS
-// ============================================================================
 
 module.exports = {
   getNextAction,

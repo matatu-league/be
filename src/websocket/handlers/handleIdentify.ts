@@ -1,19 +1,9 @@
-import { WebSocket } from 'ws';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import { clients, gameStates, playerGameMap } from '../state';
 import { registerClient, sendToClient } from '../wsUtil';
-import { GameStatesMap, PlayerData } from '../types';
-import { log } from 'console';
+import { HandleIdentifyProps } from '../types';
 
-export interface IdentifyData extends PlayerData {
-  gameStates: GameStatesMap;
-}
-
-interface HandleIdentifyProps {
-  ws: WebSocket & { uid: string } | any;
-  data: IdentifyData;
-}
 
 // Implementation
 export const handleIdentify = async ({
@@ -21,8 +11,6 @@ export const handleIdentify = async ({
   data,
 }: HandleIdentifyProps): Promise<void> => {
   const { uid, username, balance, stake, avatar } = data;
-
-  console.log('====stake====', stake);
 
   const playerData = { ws, username, balance, stake, avatar, uid };
 
@@ -39,21 +27,10 @@ export const handleIdentify = async ({
       const isInvalidReadyState = gameState.ready && gameState.ready.size !== 2;
 
       if (isExpired) {
-        // Clean up the expired/invalid game
-        console.log(
-          `Cleaning up ${isExpired ? 'expired' : 'invalid'} game ${gameId}`,
-        );
 
         ws.uid = uid;
 
-        clients.set(uid, {
-          ws,
-          username,
-          balance,
-          avatar,
-          uid,
-          stake: null
-        });
+        clients.set(uid, playerData);
 
         ws.send(
           JSON.stringify({
@@ -105,6 +82,5 @@ export const handleIdentify = async ({
     }),
   );
 
-  console.log(`Player ${uid} identified with no active games`);
   await broadcastOnlineUsers();
 };

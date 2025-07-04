@@ -21,10 +21,6 @@ export const broadcastOnlineUsers = async (): Promise<void> => {
       stake,
     }));
 
-    console.log('====================================');
-    console.log(onlineUsers);
-    console.log('====================================');
-
   const message: string = JSON.stringify({
     type: WebSocketMessageType.ONLINE_USERS,
     data: onlineUsers,

@@ -1,7 +1,8 @@
 import { clients } from '../state';
+import { HandleIdentifyProps } from '../types';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 
-export const handleUpdateStake = async ({ ws, data }) => {
+export const handleUpdateStake = async ({ ws, data }: HandleIdentifyProps) => {
   const { uid, stake } = data;
 
   const client = clients.get(uid);

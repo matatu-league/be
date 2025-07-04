@@ -1,14 +1,8 @@
-import { updateBattleStatusByRequestId } from '../../controllers/battle.controller';
+// import { updateBattleStatusByRequestId } from '../../controllers/battle.controller';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { initializeDeck } from '../../utils/cardUtils';
 import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
-import {
-  ClientsMap,
-  GameState,
-  GameStatesMap,
-  PendingRequestsMap,
-  PlayerGameMap,
-} from '../types';
+import { GameState } from '../types';
 import { generateId } from '../wsUtil';
 
 interface HandleGameRequestAcceptedProps {
@@ -55,29 +49,31 @@ export const handleGameRequestAccepted = async ({
     return;
   }
 
+  let opponentCanUseLife = false;
+  let userCanUseLife = false;
+
   if (!isBattle) {
-    if (opponent.balance < opponent.stake.amount + opponent.stake.charge) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: 'opponent low balance',
-        }),
-      );
-      return;
+    const { amount, charge } = opponent.stake;
+    const totalCost = amount + charge;
+
+    const isLifeValid = amount === 200;
+    opponentCanUseLife = isLifeValid && opponent.lives > 0;
+    userCanUseLife = isLifeValid && user.lives > 0; // Check if user can also use life
+
+    const hasSufficientBalance = opponent.balance >= totalCost;
+
+    if (!hasSufficientBalance) {
+      if (!opponentCanUseLife) {
+        ws.send(
+          JSON.stringify({
+            type: 'ERROR',
+            message: 'Opponent has insufficient balance and no lives to use',
+          }),
+        );
+        return;
+      }
     }
   }
-  //
-  // else {
-  //   if (opponent.balance < opponent.stake.amount + opponent.stake.charge) {
-  //     ws.send(
-  //       JSON.stringify({
-  //         type: 'ERROR',
-  //         message: 'opponent low balance',
-  //       }),
-  //     );
-  //     return;
-  //   }
-  // }
 
   const fromPlayer = clients.get(user.uid);
   const toPlayer = clients.get(opponent.uid);
@@ -100,7 +96,34 @@ export const handleGameRequestAccepted = async ({
   const gameId = generateId();
   const gameState: GameState = {
     gameId,
-    players: playerHands,
+    players: {
+      [user.uid]: {
+        id: user.uid,
+        uid: user.uid,
+        hand: playerHands[user.uid],
+        username: user.username,
+        avatar: user.avatar,
+        balance: user.balance,
+        hasUsedLife: userCanUseLife, // Use life if available for 200 stake
+        ready: false,
+        stake: opponent.stake,
+        lives: user.lives || 0,
+        status: 'WAITING',
+      },
+      [opponent.uid]: {
+        id: opponent.uid,
+        uid: opponent.uid,
+        hand: playerHands[opponent.uid],
+        username: opponent.username,
+        avatar: opponent.avatar,
+        balance: opponent.balance,
+        hasUsedLife: opponentCanUseLife, // Use life if available for 200 stake
+        ready: false,
+        stake: opponent.stake,
+        lives: opponent.lives || 0,
+        status: 'WAITING',
+      },
+    },
     status: 'ACTIVE',
     userId: user.uid,
     currentTurn: user.uid,
@@ -112,19 +135,9 @@ export const handleGameRequestAccepted = async ({
     chosenSuit: null,
     createdAt: new Date(),
     stake: opponent.stake,
+    activePenaltyCount: 0,
     isBattle,
-    meta: {
-      [user.uid]: {
-        username: user.username,
-        avatar: user.avatar,
-        balance: user.balance,
-      },
-      [opponent.uid]: {
-        username: opponent.username,
-        avatar: opponent.avatar,
-        balance: opponent.balance,
-      },
-    },
+    actions: [],
   };
 
   console.log(JSON.stringify(gameState));
@@ -144,5 +157,5 @@ export const handleGameRequestAccepted = async ({
   fromPlayer.ws.send(JSON.stringify(response));
   toPlayer.ws.send(JSON.stringify(response));
 
-  await updateBattleStatusByRequestId(requestId, 'ONGOING');
+  // await updateBattleStatusByRequestId(requestId, 'ONGOING');
 };

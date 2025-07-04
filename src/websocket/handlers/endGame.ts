@@ -54,13 +54,17 @@ export const endGame = async ({
     ]);
 
     if (winnerUser) {
+      // Check if winner used life from gameState meta
+      const winnerUsedLife = gameState.players[winner]?.hasUsedLife || false;
+      
       // Deduct life if used
-      if (winnerUser.hasUsedLife) {
+      if (winnerUsedLife) {
         winnerUser.lives = Math.max(0, winnerUser.lives - 1);
-        winnerUser.hasUsedLife = false;
+        winnerUser.balance += amount + charge; // Reduced reward
+      } else {
+        winnerUser.balance += amount - charge;
       }
 
-      winnerUser.balance += amount - charge;
       winnerUser.points += points;
       winnerUser.gamesPlayed += 1;
       winnerUser.gamesWon += 1;
@@ -72,23 +76,27 @@ export const endGame = async ({
     }
 
     if (loserUser) {
+      // Check if loser used life from gameState meta
+      const loserUsedLife = gameState.players[loser!]?.hasUsedLife || false;
+      
       // Deduct life if used
-      if (loserUser.hasUsedLife) {
-        loserUser.lives = Math.max(0, loserUser.lives - 1);
-        loserUser.hasUsedLife = false;
+      if (loserUsedLife) {
+        loserUser.lives = loserUser.lives - 1;
+      } else {
+        loserUser.balance -= amount + charge;
       }
 
-      loserUser.balance -= amount + charge;
       loserUser.points += points;
       loserUser.gamesPlayed += 1;
       loserUser.winRate = Math.round(
         (loserUser.gamesWon / loserUser.gamesPlayed) * 100,
       );
-      loserStake = await validateNewStake(loserUser.balance);
+      if (!loserUsedLife) {
+        loserStake = await validateNewStake(loserUser.balance);
+      }
       loserUser.lastPlayed = new Date();
       await loserUser.save();
     }
-
   } catch (err) {
     console.error('Failed to update balances:', err);
   }

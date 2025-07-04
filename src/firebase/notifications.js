@@ -67,7 +67,7 @@ const sendBonusNotification = ({ token, bonusAmount }) =>
     title: 'Bonus Received!',
     body: `You just received a bonus of ${bonusAmount} points.`,
     data: {
-      type: 'BONUS_UPDATE',
+      type: 'LIVES_UPDATE',
       bonusAmount: String(bonusAmount),
     },
   });

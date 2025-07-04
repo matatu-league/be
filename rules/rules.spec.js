@@ -500,9 +500,6 @@ describe('Card Game Rules', () => {
           currentPenaltyCount: 5,
         });
 
-        console.log('=============mixedPenalty=======================');
-        console.log(mixedPenalty);
-        console.log('====================================');
         expectValid(mixedPenalty, NextActionType.REDUCE_PENALTY, {
           nextPlayerPenaltyCount: 0,
           currentPenaltyCount: 3,
@@ -774,31 +771,11 @@ describe('Card Game Rules', () => {
         valid: true,
       });
 
-      // const result2 = getNextAction({
-      //   prevCard: card(15, 'H'),
-      //   playedCard: card(50, 'R'),
-      //   selectedSuit: 'H',
-      // });
-
-      // console.log('==XXXX===');
-      // console.log(result2);
-      // console.log('====================================');
-
-      // expectValid(result2, NextActionType.APPLY_PENALTY, {
-      //   currentPenaltyCount: 0,
-      //   nextPlayerPenaltyCount: 2,
-      //   valid: true,
-      // });
-
       const result3 = getNextAction({
         prevCard: card(50, 'R'),
         playedCard: card(8, 'H'),
         selectedSuit: 'H',
       });
-
-      console.log('==XXXX3===');
-      console.log(result3);
-      console.log('====================================');
 
       expectValid(result3, NextActionType.APPLY_PENALTY, {
         currentPenaltyCount: 0,

@@ -1,60 +1,88 @@
-// services/bonusService.js
-import User from '../models/User';
-import { sendPushNotification } from '../utils/pushNotifications';
+import User from "../models/User";
+import { DateTime } from "luxon";
 
-const BONUS_INTERVAL_MS = 60 * 1000; // ✅ 1 minute
-const MAX_BONUS_COINS = 4;
+const BONUS_INTERVAL_HOURS = 4;
+const MAX_BONUS_LIVES = 4;
 
 export const processBonusUpdates = async (req) => {
-  const now = Date.now();
-  const thresholdTime = new Date(now - BONUS_INTERVAL_MS);
-
-  // Find users who are eligible for bonus coins
+  const now = DateTime.now();
+  const thresholdTime = now.minus({ hours: BONUS_INTERVAL_HOURS });
+  
+  // Find users who need bonus updates OR missing nextBonusIn
   const users = await User.find({
-    lives: { $lt: MAX_BONUS_COINS },
-    lastBonusTime: { $lte: thresholdTime },
-    fcmToken: { $exists: true, $ne: null },
+    $or: [
+      // Users eligible for bonus lives
+      {
+        lives: { $lt: MAX_BONUS_LIVES },
+        lastBonusTime: { $lte: thresholdTime.toJSDate() },
+        fcmToken: { $exists: true, $ne: null },
+      },
+      // Users missing nextBonusIn or it's 0/null
+      {
+        $or: [
+          { nextBonusIn: { $exists: false } },
+          { nextBonusIn: null },
+          { nextBonusIn: 0 }
+        ]
+      }
+    ]
   });
 
-  console.log(
-    'Eligible users:',
-    users.map((u) => u.uid),
-  );
-
   for (const user of users) {
-    let lastBonus = user.lastBonusTime ? user.lastBonusTime.getTime() : 0;
+    const lastBonusTime = user.lastBonusTime ? DateTime.fromJSDate(user.lastBonusTime) : DateTime.fromMillis(0);
     let lives = user.lives || 0;
-    let coinsAdded = 0;
+    let livesAdded = 0;
+    let needsUpdate = false;
+    let newLastBonusTime = lastBonusTime;
 
-    while (now - lastBonus >= BONUS_INTERVAL_MS && lives < MAX_BONUS_COINS) {
+    // Check if user needs bonus lives (only add 1 life per execution)
+    if (now.diff(lastBonusTime, 'hours').hours >= BONUS_INTERVAL_HOURS && lives < MAX_BONUS_LIVES) {
       lives += 1;
-      coinsAdded += 1;
-      lastBonus += BONUS_INTERVAL_MS;
+      livesAdded += 1;
+      newLastBonusTime = now; // Set to current time when life is awarded
+      needsUpdate = true;
     }
 
-    if (coinsAdded > 0) {
-      user.lives = lives;
-      user.lastBonusTime = new Date(lastBonus);
-      await user.save();
+    // Check if user needs nextBonusIn field added/updated
+    const hasValidNextBonusIn = user.nextBonusIn && user.nextBonusIn !== 0;
+    if (!hasValidNextBonusIn) {
+      needsUpdate = true;
+    }
 
-      // Optional: Notify via socket if online
-      if (req && typeof req.sendToUser === 'function') {
+    if (needsUpdate) {
+      user.lives = lives;
+      user.lastBonusTime = newLastBonusTime.toJSDate();
+      
+      // Calculate nextBonusIn as timestamp (lastBonusTime + 4 hours)
+      const nextBonusIn = lives >= MAX_BONUS_LIVES
+        ? null
+        : newLastBonusTime.plus({ hours: BONUS_INTERVAL_HOURS }).toMillis();
+      
+      // Update nextBonusIn in database
+      user.nextBonusIn = nextBonusIn;
+      await user.save(); // save all updated fields including nextBonusIn
+
+      // Notify via WebSocket (only if lives were actually added)
+      if (livesAdded > 0 && req?.sendToUser) {
         req.sendToUser(user.uid, {
-          type: 'BONUS_UPDATE',
+          type: 'LIVES_UPDATE',
           data: {
-            lives: user.lives,
+            lives,
             lastBonusTime: user.lastBonusTime,
+            nextBonusIn,
           },
         });
       }
 
-      // Optional: Push notification
-      await sendPushNotification(
-        user.uid,
-        `✨ You've Got Bonus Life!`,
-        `You've earned 1 bonus life! Don't let it go to waste!`,
-        { type: 'BONUS_AVAILABLE' },
-      );
+      // Push notification (only if lives were actually added)
+      if (livesAdded > 0) {
+        await sendPushNotification(
+          user.uid,
+          `✨ You've Got Bonus Life!`,
+          `You've earned ${livesAdded} bonus life${livesAdded > 1 ? 's' : ''}!`,
+          { type: 'BONUS_AVAILABLE' },
+        );
+      }
     }
   }
 };

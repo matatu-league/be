@@ -8,6 +8,7 @@ import { handleWebSocketConnection } from './websocket/wsHandler';
 import router from './routes/index';
 import { startBonusCron } from './utils/bonusCron';
 import Prize from './models/Prize';
+import { ExtendedWebSocket } from './websocket/types';
 
 dotenv.config();
 
@@ -23,33 +24,33 @@ app.use(express.json());
 const activeConnections = new Map(); // userId -> WebSocket
 
 // Middleware to make WebSocket functions available in routes
-app.use((req, res, next) => {
-  req.sendToUser = (userId, message) => {
-    const ws = activeConnections.get(userId);
-    if (ws && ws?.readyState === ws.OPEN) {
-      ws.send(JSON.stringify(message));
-    }
-  };
-  req.broadcast = (message) => {
-    activeConnections.forEach((ws) => {
-      if (ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify(message));
-      }
-    });
-  };
-  next();
-});
+// app.use((req, res, next) => {
+//   req.sendToUser = (userId, message) => {
+//     const ws = activeConnections.get(userId);
+//     if (ws && ws?.readyState === ws.OPEN) {
+//       ws.send(JSON.stringify(message));
+//     }
+//   };
+//   req.broadcast = (message) => {
+//     activeConnections.forEach((ws) => {
+//       if (ws.readyState === ws.OPEN) {
+//         ws.send(JSON.stringify(message));
+//       }
+//     });
+//   };
+//   next();
+// });
 
 // WebSocket connection handler
-wss.on('connection', (ws) => {
+wss.on('connection', (ws: ExtendedWebSocket) => {
   handleWebSocketConnection(ws);
   ws.on('message', (message) => {
     try {
-      const data = JSON.parse(message);
+      const data = JSON.parse(JSON.stringify(message));
       if (data.type === 'IDENTIFY' && data.data.uid) {
         // Map user ID to WebSocket connection
         activeConnections.set(data.data.uid, ws);
-        ws.userId = data.data.uid;
+        ws.uid = data.data.uid;
       }
     } catch (error) {
       console.error('Error processing WebSocket message:', error);
@@ -57,8 +58,8 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
-    if (ws.userId) {
-      activeConnections.delete(ws.userId);
+    if (ws.uid) {
+      activeConnections.delete(ws.uid);
     }
   });
 });

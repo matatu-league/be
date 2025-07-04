@@ -59,7 +59,12 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
       }
     } catch (error) {
       console.error('Error handling message:', error);
-      ws.send(JSON.stringify({ type: 'ERROR', message: error.message }));
+    
+      if (error instanceof Error) {
+        ws.send(JSON.stringify({ type: 'ERROR', message: error.message }));
+      } else {
+        ws.send(JSON.stringify({ type: 'ERROR', message: 'An unknown error occurred.' }));
+      }
     }
   });
   ws.on('close', () => {

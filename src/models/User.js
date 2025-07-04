@@ -20,6 +20,7 @@ const userSchema = new mongoose.Schema({
   lives: { type: Number, default: 0 },
   lastBonusTime: { type: Date, default: Date.now },
   rank: { type: Object },
+  nextBonusIn: { type: Number, default: null },
 });
 
 export default mongoose.model('User', userSchema);

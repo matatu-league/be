@@ -34,7 +34,7 @@ export const handlePlayerReady = async ({
   const allReady = gameState.ready.size === 2;
 
   // If both players are ready and game hasn't started
-  if (allReady && gameState.status !== 'STARTED') {
+  if (allReady && gameState?.status ) {
     gameState.status = 'STARTED';
     gameState.turnExpiresAt = turnExpiresAt;
 
