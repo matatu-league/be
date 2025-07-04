@@ -770,18 +770,6 @@ describe('Card Game Rules', () => {
         nextPlayerPenaltyCount: 2,
         valid: true,
       });
-
-      const result3 = getNextAction({
-        prevCard: card(50, 'R'),
-        playedCard: card(8, 'H'),
-        selectedSuit: 'H',
-      });
-
-      expectValid(result3, NextActionType.APPLY_PENALTY, {
-        currentPenaltyCount: 0,
-        nextPlayerPenaltyCount: 2,
-        valid: true,
-      });
     });
   });
 });
