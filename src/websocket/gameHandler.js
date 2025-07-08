@@ -1,4 +1,5 @@
 import { WebSocketMessageType } from "../types/messageTypes";
+import { handlePlayerDisconnect } from "./handlers/handlePlayerDisconnect";
 
 export const handleWebSocketConnection = (ws) => {
   console.log('New client connected');
@@ -24,6 +25,7 @@ export const handleWebSocketConnection = (ws) => {
           await handleWin(ws, data);
           break;
         case WebSocketMessageType.PING:
+          ws.isAlive = true;
           ws.send(JSON.stringify({ type: 'PONG' }));
           break;
         case WebSocketMessageType.GAME_REQUEST:
@@ -35,9 +37,9 @@ export const handleWebSocketConnection = (ws) => {
         case WebSocketMessageType.GAME_REQUEST_DECLINED:
           await handleGameRequestDeclined(ws, data);
           break;
-        case WebSocketMessageType.ONLINE_USERS:
-          await handleOnlineUsersRequest(ws);
-          break;
+        // case WebSocketMessageType.ONLINE_USERS:
+        //   await handleOnlineUsersRequest(ws);
+        //   break;
         default:
           console.warn(`Unknown message type: ${data.type}`);
           ws.send(
@@ -51,6 +53,6 @@ export const handleWebSocketConnection = (ws) => {
   });
 
   ws.on('close', () => {
-    handleDisconnect(ws);
+    handlePlayerDisconnect(ws);
   });
 };

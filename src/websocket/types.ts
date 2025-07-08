@@ -26,14 +26,14 @@ export interface GameRequest {
   timeout?: NodeJS.Timeout | null;
 }
 
-export enum Suit {
-  Hearts = 'H',
-  Diamonds = 'D',
-  Clubs = 'C',
-  Spades = 'S',
-  Red = 'R',
-  Black = 'B',
-}
+// export enum Suit {
+//   Hearts = 'H',
+//   Diamonds = 'D',
+//   Clubs = 'C',
+//   Spades = 'S',
+//   Red = 'R',
+//   Black = 'B',
+// }
 
 export type CardType = {
   v: number;
@@ -41,10 +41,8 @@ export type CardType = {
 };
 
 export type ActionCardType = {
-  v?: number;
-  s?: Suit;
-  index?: number;
-  count?: number;
+  v: number;
+  s: Suit;
   type: 'PLAY' | 'DRAW';
 };
 
@@ -59,6 +57,7 @@ export interface PlayerState {
   ready: boolean;
   stake: GameStake;
   lives: number;
+  reconnectionGraceEndsIn?: number;
   status:
     | 'PLAYING'
     | 'WAITING'
@@ -81,6 +80,7 @@ export interface GameState {
   currentCard: CardType | null;
   chosenSuit: string | null;
   createdAt: Date;
+  pausedMoveTimeRemaining?: number;
   turnExpiresAt?: number;
   waitTimeout?: NodeJS.Timeout | null;
   moveTimeout?: NodeJS.Timeout | null;
@@ -124,6 +124,7 @@ export interface MoveData {
   to: string;
   cards: MoveAction[];
   newSuit?: Suit;
+  activePenaltyCount: number;
 }
 
 // {
@@ -158,21 +159,19 @@ export interface WsMoveDataProps {
   data: MoveData;
 }
 
-
 export interface IdentifyData extends PlayerData {
   gameStates: GameStatesMap;
 }
 
 export interface HandleIdentifyProps {
-  ws: WebSocket & { uid: string } | any;
+  ws: (WebSocket & { uid: string }) | any;
   data: IdentifyData;
 }
 
-
 export interface ExtendedWebSocket extends WebSocket {
   uid?: string;
+  isAlive?: boolean;
 }
-
 
 // { gameId, from, to, cards, newSuit }
 
@@ -186,3 +185,44 @@ export type ClientsMap = Map<string, PlayerData>;
 export type PendingRequestsMap = Map<string, GameRequest>;
 export type PlayerGameMap = Map<string, string>;
 export type GameStatesMap = Map<string, GameState>;
+
+export enum NextActionType {
+  INVALID_MOVE = 'INVALID_MOVE',
+  PLAY_CARD = 'PLAY_CARD',
+  CHOOSE_SUIT = 'CHOOSE_SUIT',
+  SKIP_TURN = 'SKIP_TURN',
+  END_TURN = 'END_TURN',
+  REDUCE_PENALTY = 'REDUCE_PENALTY',
+  TRANSFER_PENALTY = 'TRANSFER_PENALTY',
+}
+
+export enum Suit {
+  Hearts = 'H',
+  Diamonds = 'D',
+  Clubs = 'C',
+  Spades = 'S',
+  Red = 'R',
+  Black = 'B',
+}
+
+
+export interface NextActionResult {
+  valid: boolean;
+  type: NextActionType;
+  nextPlayerPenaltyCount: number;
+  currentPenaltyCount: number;
+  message: string;
+  allowSuitChoice?: boolean;
+  penaltyCards?: number;
+  skipTurns?: number;
+  drawCards?: number;
+}
+
+export interface MoveValidationParams {
+  prevCard?: CardType;
+  playedCard: CardType;
+  isPenaltyActive?: boolean;
+  selectedSuit?: Suit | null;
+  currentPenaltyCount?: number;
+  nextPlayerPenaltyCount?: number;
+}

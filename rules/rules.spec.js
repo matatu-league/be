@@ -1,9 +1,14 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+/* eslint-disable @typescript-eslint/no-unused-vars */
+/* eslint-disable no-undef */
 // __tests__/rules.test.js
-const { getNextAction, NextActionType } = require('./rules');
+// const {getNextAction, NextActionType} = require('../screens/Game/rules/rules');
+
+const { getNextAction, NextActionType } = require("./rules");
 
 describe('Card Game Rules', () => {
   // Helper function to create card objects
-  const card = (value, suit) => ({ v: value, s: suit });
+  const card = (value, suit) => ({v: value, s: suit});
 
   // Helper function to create test expectations
   const expectValid = (result, type, additionalProps = {}) => {
@@ -53,13 +58,13 @@ describe('Card Game Rules', () => {
         prevCard: null,
         playedCard: card(2, 'C'),
       });
-      expectValid(result2, NextActionType.APPLY_PENALTY, { penaltyCards: 2 });
+      expectValid(result2, NextActionType.TRANSFER_PENALTY, {penaltyCards: 2});
 
       const result3 = getNextAction({
         prevCard: null,
         playedCard: card(3, 'H'),
       });
-      expectValid(result3, NextActionType.APPLY_PENALTY, { penaltyCards: 3 });
+      expectValid(result3, NextActionType.TRANSFER_PENALTY, {penaltyCards: 3});
     });
 
     test('should allow skip cards as first move', () => {
@@ -67,13 +72,13 @@ describe('Card Game Rules', () => {
         prevCard: null,
         playedCard: card(8, 'D'),
       });
-      expectValid(result8, NextActionType.SKIP_TURN, { skipTurns: 1 });
+      expectValid(result8, NextActionType.SKIP_TURN, {skipTurns: 1});
 
       const resultJack = getNextAction({
         prevCard: null,
         playedCard: card(11, 'S'),
       });
-      expectValid(resultJack, NextActionType.SKIP_TURN, { skipTurns: 1 });
+      expectValid(resultJack, NextActionType.SKIP_TURN, {skipTurns: 1});
     });
 
     test('should allow jokers as first move', () => {
@@ -81,7 +86,7 @@ describe('Card Game Rules', () => {
         prevCard: null,
         playedCard: card(50, 'R'),
       });
-      expectValid(redJoker, NextActionType.CHOOSE_SUIT, {
+      expectValid(redJoker, NextActionType.TRANSFER_PENALTY, {
         allowSuitChoice: true,
       });
 
@@ -89,7 +94,7 @@ describe('Card Game Rules', () => {
         prevCard: null,
         playedCard: card(50, 'B'),
       });
-      expectValid(blackJoker, NextActionType.CHOOSE_SUIT, {
+      expectValid(blackJoker, NextActionType.TRANSFER_PENALTY, {
         allowSuitChoice: true,
       });
     });
@@ -216,7 +221,7 @@ describe('Card Game Rules', () => {
         playedCard: card(50, 'R'),
         selectedSuit: 'H',
       });
-      expectValid(redJokerValid, NextActionType.CHOOSE_SUIT);
+      expectValid(redJokerValid, NextActionType.TRANSFER_PENALTY);
 
       // Red joker on selected black suit should be invalid
       const redJokerInvalid = getNextAction({
@@ -232,7 +237,7 @@ describe('Card Game Rules', () => {
         playedCard: card(50, 'B'),
         selectedSuit: 'S',
       });
-      expectValid(blackJokerValid, NextActionType.CHOOSE_SUIT);
+      expectValid(blackJokerValid, NextActionType.TRANSFER_PENALTY);
 
       // Black joker on selected red suit should be invalid
       const blackJokerInvalid = getNextAction({
@@ -242,21 +247,6 @@ describe('Card Game Rules', () => {
       });
       expectInvalid(blackJokerInvalid);
     });
-
-    // test('should use selected suit in penalty calculations', () => {
-    //   // Same suit penalty with selected suit
-    //   const result = getNextAction({
-    //     prevCard: card(2, 'H'),
-    //     playedCard: card(3, 'C'),
-    //     isPenaltyActive: true,
-    //   });
-    //   console.log('========', result);
-    //   expectValid(result, NextActionType.REDUCE_PENALTY, {
-    //     currentPenaltyCount: 0,
-    //     nextPlayerPenaltyCount: 0,
-    //     drawCards: 0,
-    //   });
-    // });
   });
 
   describe('Ace Rules', () => {
@@ -310,13 +300,13 @@ describe('Card Game Rules', () => {
           prevCard: card(7, 'H'),
           playedCard: card(50, 'R'),
         });
-        expectValid(onHearts, NextActionType.CHOOSE_SUIT);
+        expectValid(onHearts, NextActionType.TRANSFER_PENALTY);
 
         const onDiamonds = getNextAction({
           prevCard: card(10, 'D'),
           playedCard: card(50, 'R'),
         });
-        expectValid(onDiamonds, NextActionType.CHOOSE_SUIT);
+        expectValid(onDiamonds, NextActionType.TRANSFER_PENALTY);
       });
 
       test('should reject Red Joker on black suits', () => {
@@ -370,13 +360,13 @@ describe('Card Game Rules', () => {
           prevCard: card(6, 'C'),
           playedCard: card(50, 'B'),
         });
-        expectValid(onClubs, NextActionType.CHOOSE_SUIT);
+        expectValid(onClubs, NextActionType.TRANSFER_PENALTY);
 
         const onSpades = getNextAction({
           prevCard: card(11, 'S'),
           playedCard: card(50, 'B'),
         });
-        expectValid(onSpades, NextActionType.CHOOSE_SUIT);
+        expectValid(onSpades, NextActionType.TRANSFER_PENALTY);
       });
 
       test('should reject Black Joker on red suits', () => {
@@ -432,7 +422,7 @@ describe('Card Game Rules', () => {
           prevCard: card(7, 'H'),
           playedCard: card(2, 'H'),
         });
-        expectValid(two, NextActionType.APPLY_PENALTY, {
+        expectValid(two, NextActionType.TRANSFER_PENALTY, {
           penaltyCards: 2,
           nextPlayerPenaltyCount: 2,
         });
@@ -441,7 +431,7 @@ describe('Card Game Rules', () => {
           prevCard: card(8, 'C'),
           playedCard: card(3, 'C'),
         });
-        expectValid(three, NextActionType.APPLY_PENALTY, {
+        expectValid(three, NextActionType.TRANSFER_PENALTY, {
           penaltyCards: 3,
           nextPlayerPenaltyCount: 3,
         });
@@ -452,13 +442,13 @@ describe('Card Game Rules', () => {
           prevCard: card(2, 'H'),
           playedCard: card(2, 'S'),
         });
-        expectValid(twos, NextActionType.APPLY_PENALTY);
+        expectValid(twos, NextActionType.TRANSFER_PENALTY);
 
         const threes = getNextAction({
           prevCard: card(3, 'D'),
           playedCard: card(3, 'C'),
         });
-        expectValid(threes, NextActionType.APPLY_PENALTY);
+        expectValid(threes, NextActionType.TRANSFER_PENALTY);
       });
     });
 
@@ -499,7 +489,6 @@ describe('Card Game Rules', () => {
           isPenaltyActive: true,
           currentPenaltyCount: 5,
         });
-
         expectValid(mixedPenalty, NextActionType.REDUCE_PENALTY, {
           nextPlayerPenaltyCount: 0,
           currentPenaltyCount: 3,
@@ -690,12 +679,12 @@ describe('Card Game Rules', () => {
       expectValid(sameValue, NextActionType.CHOOSE_SUIT);
     });
 
-    test('should reject invalid cards on Master card', () => {
+    test('should never reject Master card if no suit active', () => {
       const result = getNextAction({
         prevCard: card(15, 'S'),
         playedCard: card(7, 'H'),
       });
-      expectInvalid(result, '7 of H on 15 of S');
+      expectValid(result, NextActionType.END_TURN);
     });
   });
 
@@ -732,7 +721,7 @@ describe('Card Game Rules', () => {
         playedCard: card(3, 'H'),
         isPenaltyActive: true,
       });
-      expectValid(result, NextActionType.APPLY_PENALTY, {
+      expectValid(result, NextActionType.TRANSFER_PENALTY, {
         currentPenaltyCount: 0,
         nextPlayerPenaltyCount: 3,
         valid: true,
@@ -744,13 +733,13 @@ describe('Card Game Rules', () => {
         prevCard: card(2, 'H'),
         playedCard: card(50, 'R'),
       });
-      expectValid(redJoker, NextActionType.CHOOSE_SUIT);
+      expectValid(redJoker, NextActionType.TRANSFER_PENALTY);
 
       const blackJoker = getNextAction({
         prevCard: card(2, 'C'),
         playedCard: card(50, 'B'),
       });
-      expectValid(blackJoker, NextActionType.CHOOSE_SUIT);
+      expectValid(blackJoker, NextActionType.TRANSFER_PENALTY);
     });
 
     test('should allow any matching card after penalty has taken effect', () => {
@@ -765,11 +754,20 @@ describe('Card Game Rules', () => {
         playedCard: card(2, 'H'),
       });
 
-      expectValid(result1, NextActionType.APPLY_PENALTY, {
+      expectValid(result1, NextActionType.TRANSFER_PENALTY, {
         currentPenaltyCount: 0,
         nextPlayerPenaltyCount: 2,
         valid: true,
       });
+
+      // const result2 = getNextAction({
+      //   prevCard: card(50, 'R'),
+      //   playedCard: card(2, 'D'),
+      //   isPenaltyActive: true,
+      //   currentPenaltyCount: 5,
+      // });
+
+      // expectValid(result2, NextActionType.END_TURN);
     });
   });
 });

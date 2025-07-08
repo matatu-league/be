@@ -2,85 +2,189 @@ import { WebSocketMessageType } from '../../types/messageTypes';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import { clients, gameStates, playerGameMap } from '../state';
 import { registerClient, sendToClient } from '../wsUtil';
-import { HandleIdentifyProps } from '../types';
+import { GameState, HandleIdentifyProps } from '../types';
 
+// Constants
+const REQUIRED_PLAYERS = 2;
 
-// Implementation
+// Helper functions
+const isGameExpired = (gameState: any): boolean => {
+  const now = Date.now();
+  return gameState.turnExpiresAt && now > gameState.turnExpiresAt;
+};
+
+const handleExpiredGame = async (
+  ws: any,
+  uid: string,
+  gameId: string,
+  playerData: any
+): Promise<void> => {
+  console.log(`🕐 Game ${gameId} expired, cleaning up for player ${uid}`);
+  
+  ws.uid = uid;
+  clients.set(uid, playerData);
+  
+  sendToClient({
+    ws,
+    message: { type: WebSocketMessageType.IDENTIFY },
+  });
+  
+  gameStates.delete(gameId);
+  playerGameMap.delete(uid);
+  await broadcastOnlineUsers();
+};
+
+// Helper function to resume move timeout
+const resumeMoveTimeout = (gameState: GameState, reconnectedUid: string): void => {
+  if (gameState.currentTurn === reconnectedUid && gameState.pausedMoveTimeRemaining && !gameState.moveTimeout) {
+    console.log(`▶️  Resuming move timeout for reconnected player ${reconnectedUid}`);
+    
+    const remainingTime = gameState.pausedMoveTimeRemaining;
+    gameState.turnExpiresAt = Date.now() + remainingTime;
+    
+    // Resume the timeout
+    gameState.moveTimeout = setTimeout(() => {
+      // Handle move timeout - you'll need to implement this based on your game logic
+      console.log(`⏰ Move timeout expired for player ${reconnectedUid}`);
+      // handleMoveTimeout(gameState.id, reconnectedUid);
+    }, remainingTime);
+    
+    // Clean up the paused state
+    delete gameState.pausedMoveTimeRemaining;
+    
+    console.log(`▶️  Resumed with ${remainingTime}ms remaining`);
+  }
+};
+
+const notifyOpponentOfReconnection = (gameState: any, uid: string): void => {
+  const opponentId = Object.keys(gameState.players).find(id => id !== uid);
+  const opponent = clients.get(opponentId || '');
+  
+  if (opponent?.ws.readyState === opponent.ws.OPEN) {
+    // Send updated game state to opponent
+    const { moveTimeout, waitTimeout, pausedMoveTimeRemaining, ...cleanGameState } = gameState;
+    
+    sendToClient({
+      ws: opponent.ws,
+      message: {
+        type: WebSocketMessageType.PLAYER_RECONNECTED,
+        data: { 
+          uid,
+          gameState: cleanGameState 
+        },
+      },
+    });
+  }
+};
+
+const handleReconnection = (
+  ws: any,
+  uid: string,
+  gameId: string,
+  gameState: any,
+  playerData: any
+): void => {
+  const player = gameState.players[uid];
+  
+  if (player?.status === 'DISCONNECTED') {
+    player.status = 'WAITING';
+    delete player.reconnectionGraceEndsIn;
+    
+    // Resume move timeout if it was paused
+    resumeMoveTimeout(gameState, uid);
+    
+    notifyOpponentOfReconnection(gameState, uid);
+  }
+  
+  // Remove timeout properties before sending to client
+  const { moveTimeout, waitTimeout, pausedMoveTimeRemaining, ...cleanGameState } = gameState;
+  
+  sendToClient({
+    ws,
+    message: {
+      type: WebSocketMessageType.IDENTIFY,
+      data: { gameState: cleanGameState },
+    },
+  });
+  
+  ws.uid = uid;
+  registerClient(playerData);
+  console.log(`✅ Player ${uid} reconnected to game ${gameId}`);
+};
+
+const handleExistingGame = async (
+  ws: any,
+  uid: string,
+  gameId: string,
+  playerData: any
+): Promise<'handled' | 'continue'> => {
+  const gameState = gameStates.get(gameId);
+  
+  if (!gameState) {
+    // Cleanup stale mapping if game no longer exists
+    playerGameMap.delete(uid);
+    return 'continue';
+  }
+
+  if (isGameExpired(gameState)) {
+    await handleExpiredGame(ws, uid, gameId, playerData);
+    return 'handled';
+  }
+
+  // Valid game - handle reconnection
+  handleReconnection(ws, uid, gameId, gameState, playerData);
+  return 'handled';
+};
+
+const handleNewUser = async (
+  ws: any,
+  uid: string,
+  playerData: any
+): Promise<void> => {
+  console.log(`🆕 New user ${uid} connecting`);
+  
+  ws.uid = uid;
+  clients.set(uid, playerData);
+  
+  sendToClient({
+    ws,
+    message: { type: WebSocketMessageType.IDENTIFY },
+  });
+  
+  await broadcastOnlineUsers();
+};
+
+// Main implementation
 export const handleIdentify = async ({
   ws,
   data,
 }: HandleIdentifyProps): Promise<void> => {
   const { uid, username, balance, stake, avatar } = data;
-
   const playerData = { ws, username, balance, stake, avatar, uid };
-
   const gameId = playerGameMap.get(uid);
-  // Reconnection case
-  if (playerGameMap.has(uid) && gameId) {
-    const oldGameState = gameStates.get(gameId);
-    const { ...gameState } = oldGameState;
 
-    if (gameState) {
-      const now = Date.now();
-      const isExpired =
-        gameState.turnExpiresAt && now > gameState.turnExpiresAt;
-      const isInvalidReadyState = gameState.ready && gameState.ready.size !== 2;
-
-      if (isExpired) {
-
-        ws.uid = uid;
-
-        clients.set(uid, playerData);
-
-        ws.send(
-          JSON.stringify({
-            type: WebSocketMessageType.IDENTIFY,
-          }),
-        );
-
-        // Cleanup game state
-        gameStates.delete(gameId);
-        await broadcastOnlineUsers();
-        return;
-      } else {
-        // Game is valid, proceed with reconnection
-        const { moveTimeout, waitTimeout, ...newGameState } = gameState;
-        sendToClient({
-          ws,
-          message: {
-            type: WebSocketMessageType.IDENTIFY,
-            data: { gameState: newGameState },
-          },
-        });
-
-        playerData.ws.uid = uid;
-
-        registerClient(playerData);
-        console.log(`Player ${uid} reconnected to valid game ${gameId}`);
-        return;
-      }
+  try {
+    if (gameId) {
+      const result = await handleExistingGame(ws, uid, gameId, playerData);
+      if (result === 'handled') return;
     }
 
-    // Cleanup stale mapping if game no longer exists
-    playerGameMap.delete(uid);
+    // New user or game no longer valid
+    await handleNewUser(ws, uid, playerData);
+  } catch (error) {
+    console.error(`❌ Error handling identify for ${uid}:`, error);
+    
+    // Send error response to client
+    try {
+      sendToClient({
+        ws,
+        message: {
+          type: WebSocketMessageType.ERROR,
+          data: { message: 'Failed to process identification' },
+        },
+      });
+    } catch (sendError) {
+      console.error(`❌ Failed to send error message to ${uid}:`, sendError);
+    }
   }
-
-  // New connection or cleaned up invalid game
-  ws.uid = uid;
-  clients.set(uid, {
-    ws,
-    username,
-    balance,
-    stake,
-    avatar,
-    uid,
-  });
-
-  ws.send(
-    JSON.stringify({
-      type: WebSocketMessageType.IDENTIFY,
-    }),
-  );
-
-  await broadcastOnlineUsers();
 };

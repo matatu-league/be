@@ -89,56 +89,11 @@ export const handleGameRequestAccepted = async ({
   }
 
   const { deck, playerHands, cuttingCard } = initializeDeck([
-    user.uid,
-    opponent.uid,
+    user,
+    opponent,
   ]);
 
-  const gameId = generateId();
-  const gameState: GameState = {
-    gameId,
-    players: {
-      [user.uid]: {
-        id: user.uid,
-        uid: user.uid,
-        hand: playerHands[user.uid],
-        username: user.username,
-        avatar: user.avatar,
-        balance: user.balance,
-        hasUsedLife: userCanUseLife, // Use life if available for 200 stake
-        ready: false,
-        stake: opponent.stake,
-        lives: user.lives || 0,
-        status: 'WAITING',
-      },
-      [opponent.uid]: {
-        id: opponent.uid,
-        uid: opponent.uid,
-        hand: playerHands[opponent.uid],
-        username: opponent.username,
-        avatar: opponent.avatar,
-        balance: opponent.balance,
-        hasUsedLife: opponentCanUseLife, // Use life if available for 200 stake
-        ready: false,
-        stake: opponent.stake,
-        lives: opponent.lives || 0,
-        status: 'WAITING',
-      },
-    },
-    status: 'ACTIVE',
-    userId: user.uid,
-    currentTurn: user.uid,
-    cuttingCard,
-    deck,
-    ready: new Set(),
-    playedCards: [],
-    currentCard: null,
-    chosenSuit: null,
-    createdAt: new Date(),
-    stake: opponent.stake,
-    activePenaltyCount: 0,
-    isBattle,
-    actions: [],
-  };
+  
 
   console.log(JSON.stringify(gameState));
 
