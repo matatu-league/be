@@ -1,4 +1,4 @@
 node_modules
 coverage
-src/firebase/serviceAccountKey.json
+# src/firebase/serviceAccountKey.json
 dist
