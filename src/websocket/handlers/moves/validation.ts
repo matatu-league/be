@@ -243,46 +243,6 @@ export const buildValidationPairs = (
   return pairs;
 };
 
-/**
- * Validates penalty resolution moves
- */
-export const validatePenaltyResolution = (
-  gameState: GameState,
-  cards: ActionCardType[],
-  activePenaltyCount: number
-): { isValid: boolean; error?: string } => {
-  const hasDrawAction = cards.some(card => card.type === 'DRAW');
-  const playCards = cards.filter(card => card.type === 'PLAY');
-  
-  if (hasDrawAction) {
-    // Drawing cards is valid when penalty is active
-    return { isValid: true };
-  } else if (playCards.length > 0) {
-    // Validate using getNextAction for penalty resolution
-    const lastPlayedCard = gameState.playedCards.length > 0 
-      ? gameState.playedCards[gameState.playedCards.length - 1] 
-      : null;
-    
-    const firstPlayCard = toCardType(playCards[0]);
-    const penaltyAction = getNextAction({
-      prevCard: lastPlayedCard,
-      playedCard: firstPlayCard,
-      isPenaltyActive: true,
-      selectedSuit: gameState.chosenSuit,
-      currentPenaltyCount: activePenaltyCount,
-      nextPlayerPenaltyCount: 0,
-    });
-    
-    if (!penaltyAction.valid) {
-      return { 
-        isValid: false, 
-        error: `Penalty resolution failed: ${penaltyAction.message}` 
-      };
-    }
-  }
-  
-  return { isValid: true };
-};
 
 /**
  * Main move validation function using getNextAction from rules

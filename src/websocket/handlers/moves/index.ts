@@ -1,9 +1,7 @@
 import { WebSocketMessageType } from '../../../types/messageTypes';
 import {
-  ActionCardType,
   CardType,
   GameState,
-  Suit,
   WsMoveDataProps,
 } from '../../types';
 import { clients, gameStates, PLAY_TIMEOUT_DURATION } from '../../state';
@@ -12,58 +10,8 @@ import { getNextAction } from '../../../../rules/rules';
 
 // Import separated modules
 import { drawCards, validateDeckState } from './reshuffle';
-import { validateMove, validatePenaltyResolution } from './validation';
+import { validateMove } from './validation';
 import { checkGameEndConditions } from './gameEndValidations';
-
-const PENALTY_CARDS = [2, 3, 50];
-
-/**
- * Helper function to get penalty value from card
- */
-const getPenaltyValue = (cardValue: number): number => {
-  if (cardValue === 50) return 5;
-  if (cardValue === 2) return 2;
-  if (cardValue === 3) return 3;
-  return 0;
-};
-
-/**
- * Helper function to check if a card is a penalty card
- */
-const isPenaltyCard = (cardValue: number): boolean => {
-  return PENALTY_CARDS.includes(cardValue);
-};
-
-/**
- * Helper function to convert ActionCard to CardType
- */
-const toCardType = (action: ActionCardType): CardType => ({ v: action.v, s: action.s });
-
-/**
- * Helper function to process penalty cards using getNextAction
- */
-const processPenaltyCard = (
-  gameState: GameState, 
-  action: CardType,
-  prevCard: CardType | null,
-  currentPenaltyCount?: number
-): void => {
-  // Use getNextAction to determine the penalty logic
-  const nextAction = getNextAction({
-    prevCard: prevCard,
-    playedCard: action,
-    isPenaltyActive: (currentPenaltyCount || gameState.activePenaltyCount || 0) > 0,
-    selectedSuit: gameState.chosenSuit,
-    currentPenaltyCount: currentPenaltyCount || gameState.activePenaltyCount || 0,
-    nextPlayerPenaltyCount: 0,
-  });
-
-  // Update penalty count based on the action result
-  if (nextAction.valid) {
-    gameState.activePenaltyCount = nextAction.nextPlayerPenaltyCount || 0;
-    console.log(`Penalty processing: ${nextAction.message}`);
-  }
-};
 
 /**
  * Helper function to play a card
@@ -80,9 +28,6 @@ const playCard = (
   if (newSuit) {
     gameState.chosenSuit = newSuit;
   }
-
-  // Process penalty cards using the rules engine
-  processPenaltyCard(gameState, card, prevCard, currentPenaltyCount);
 
   // Determine if this is a cutting card
   const isCuttingCard = card.v === 7 && card.s === gameState.cuttingCard.s;
@@ -117,39 +62,6 @@ const playCard = (
   };
 };
 
-/**
- * Helper function to send move notifications to all players
- */
-const notifyPlayersOfMove = (
-  gameState: GameState,
-  actionCards: ActionCardType[],
-  to: string,
-  newSuit?: Suit,
-  activePenaltyCount?: number,
-): void => {
-  // Set currentCard and chosenSuit only once using the last played card
-  const lastCard = actionCards[actionCards.length - 1];
-  if (lastCard?.type === 'PLAY') {
-    gameState.currentCard = lastCard as CardType;
-    gameState.chosenSuit = newSuit ?? null;
-  }
-
-  // Set the actions once
-  gameState.actions = actionCards;
-
-  // Remove non-serializable or unnecessary fields
-  const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
-  const moveData = { gameState: cleanGameState };
-
-  // Notify all players
-  const player = clients.get(to);
-  player?.ws.send(
-    JSON.stringify({
-      type: WebSocketMessageType.MOVE,
-      data: moveData,
-    }),
-  );
-};
 
 /**
  * Main implementation with enhanced validation using separated modules
@@ -159,7 +71,6 @@ export const handleMove = async ({
   data,
 }: WsMoveDataProps): Promise<void> => {
   const { gameId, from, to, cards, newSuit, activePenaltyCount } = data;
-  console.log(`=====data====`, data);
 
   const gameState = gameStates.get(gameId);
 
@@ -196,17 +107,7 @@ export const handleMove = async ({
 
   // Additional validation for penalty scenarios using separated validation
   if (activePenaltyCount && activePenaltyCount > 0) {
-    const penaltyValidation = validatePenaltyResolution(gameState, cards, activePenaltyCount);
-    
-    if (!penaltyValidation.isValid) {
-      ws.send(
-        JSON.stringify({ 
-          type: 'ERROR', 
-          message: penaltyValidation.error || 'Invalid penalty resolution' 
-        })
-      );
-      return;
-    }
+    gameState.activePenaltyCount = activePenaltyCount
   }
 
   // Validate deck state using separated reshuffle module
@@ -245,7 +146,7 @@ export const handleMove = async ({
   }
 
   // Update penalty count from payload if provided
-  if (activePenaltyCount !== undefined) {
+  if (activePenaltyCount) {
     gameState.activePenaltyCount = activePenaltyCount;
   }
 
@@ -302,15 +203,27 @@ export const handleMove = async ({
   startTimeout(gameId);
   gameStates.set(gameId, gameState);
 
-  // STEP 6: Notify all players about the move
-  notifyPlayersOfMove(
-    gameState,
-    cards,
-    to,
-    gameState.chosenSuit,
-    gameState.activePenaltyCount,
+  gameState.actions = cards;
+
+  const lastCard = cards[cards.length - 1];
+  if (lastCard?.type === 'PLAY') {
+    gameState.currentCard = lastCard as CardType;
+    gameState.chosenSuit = newSuit ?? null;
+  }
+
+
+  const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
+
+  // Notify all players
+  const player = clients.get(to);
+  player?.ws.send(
+    JSON.stringify({
+      type: WebSocketMessageType.MOVE,
+      data: { gameState: cleanGameState },
+    }),
   );
 
+  
   // STEP 7: Reset penalty count after processing move (if it was resolved)
   // Only reset if penalties were actually resolved by drawing or playing appropriate cards
   const hasDrawAction = cards.some(card => card.type === 'DRAW');

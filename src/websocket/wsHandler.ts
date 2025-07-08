@@ -5,10 +5,10 @@ import { handleGameRequestAccepted } from './handlers/handleGameRequestAccepted'
 import { handleGameRequestDeclined } from './handlers/handleGameRequestDeclined';
 import { handleGameStart } from './handlers/handleGameStart';
 import { handleIdentify } from './handlers/handleIdentify';
-import { handleMove } from './handlers/handleMove';
 import { handleOnlineUsersRequest } from './handlers/handleOnlineUsersRequest';
 import { handlePlayerReady } from './handlers/handlePlayerReady';
 import { handleUpdateStake } from './handlers/handleUpdateStake';
+import { handleMove } from './handlers/moves';
 import { handleDisconnect } from './wsUtil';
 import { WebSocket } from 'ws';
 
