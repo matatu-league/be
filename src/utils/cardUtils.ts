@@ -1,4 +1,4 @@
-import { CardType, Suit, GameState, PlayerState } from '../websocket/types';
+import { CardType, Suit, GameState, PlayerState, PlayerInfo } from '../websocket/types';
 
 export interface GameInitializationResult {
   gameState: GameState;
@@ -10,8 +10,8 @@ export interface ReshuffleResult {
 }
 
 export interface InitializeDeckParams {
-  user: PlayerState;
-  opponent: PlayerState;
+  user: PlayerInfo;
+  opponent: PlayerInfo;
   isBattle?: boolean;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;

@@ -2,8 +2,6 @@
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { initializeDeck } from '../../utils/cardUtils';
 import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
-import { GameState } from '../types';
-import { generateId } from '../wsUtil';
 
 interface HandleGameRequestAcceptedProps {
   ws: any;
@@ -88,19 +86,19 @@ export const handleGameRequestAccepted = async ({
     return;
   }
 
-  const { deck, playerHands, cuttingCard } = initializeDeck([
+  const { gameState } = initializeDeck({
     user,
     opponent,
-  ]);
+  });
 
   
 
   console.log(JSON.stringify(gameState));
 
   // Update player-game mappings
-  playerGameMap.set(user.uid, gameId);
-  playerGameMap.set(opponent.uid, gameId);
-  gameStates.set(gameId, gameState);
+  playerGameMap.set(user.uid,gameState.gameId);
+  playerGameMap.set(opponent.uid, gameState.gameId);
+  gameStates.set(gameState.gameId, gameState);
 
   const response = {
     type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
