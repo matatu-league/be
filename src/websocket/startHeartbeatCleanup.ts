@@ -7,7 +7,7 @@ const HEARTBEAT_INTERVAL = 2000;
 export const startHeartbeatCleanup = (wss: WebSocketServer) => {
   setInterval(() => {
     wss.clients.forEach((ws) => {
-        console.log(`💓 ${ws.uid}: ${ws.readyState === WebSocket.OPEN ? 'OPEN' : 'CLOSED'}`) ;
+        // console.log(`💓 ${ws.uid}: ${ws.readyState === WebSocket.OPEN ? 'OPEN' : 'CLOSED'}`) ;
         
       const extWs = ws as ExtendedWebSocket;
       if (extWs.isAlive === false) {
