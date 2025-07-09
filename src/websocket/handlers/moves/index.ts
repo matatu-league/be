@@ -214,14 +214,19 @@ export const handleMove = async ({
 
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
-  // Notify all players
-  const player = clients.get(to);
-  player?.ws.send(
-    JSON.stringify({
-      type: WebSocketMessageType.MOVE,
-      data: { gameState: cleanGameState },
-    }),
-  );
+  Object.keys(gameState.players).forEach((playerId) => {
+    if (playerId !== to) {
+      const client = clients.get(playerId);
+      if (client?.ws?.readyState === 1) {
+        client.ws.send(
+          JSON.stringify({
+            type: WebSocketMessageType.MOVE,
+            data: { gameState: cleanGameState },
+          }),
+        );
+      }
+    }
+  })
 
   
   // STEP 7: Reset penalty count after processing move (if it was resolved)
