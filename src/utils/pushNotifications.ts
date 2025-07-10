@@ -31,6 +31,9 @@ export async function sendPushNotification(
     return { success: true, response };
   } catch (error) {
     if (error instanceof Error) {
+      console.log('====================================');
+      console.log('Error sending push notification:', error.message);
+      console.log('====================================');
       return { success: false, error: error.message };
     }
 

@@ -86,13 +86,12 @@ export async function initializeDeck({
   const gameId = generateId();
 
   const startingPlayer = determineStartingPlayer(user, opponent);
-  const updatedUser = await User.findOneAndUpdate(
+  
+  await User.findOneAndUpdate(
     { uid: startingPlayer },
-    { $set: { lastStartedGame: Date.now() } },
-    { new: true } // <-- this ensures the updated document is returned
+    { $set: { lastStartedGame: Date.now() } }
   );
 
-  console.log('======', updatedUser);
   
   
   // Create game state
