@@ -32,7 +32,7 @@ function generateId(): string {
 }
 
 // Main Function - Modified for normal distribution
-export function initializeDeck({
+export async function initializeDeck({
   user,
   opponent,
   isBattle = false,
@@ -86,8 +86,15 @@ export function initializeDeck({
   const gameId = generateId();
 
   const startingPlayer = determineStartingPlayer(user, opponent);
-  User.updateOne({ uid: startingPlayer }, { $set: { lastStartedGame: Date.now() } });
+  const updatedUser = await User.findOneAndUpdate(
+    { uid: startingPlayer },
+    { $set: { lastStartedGame: Date.now() } },
+    { new: true } // <-- this ensures the updated document is returned
+  );
 
+  console.log('======', updatedUser);
+  
+  
   // Create game state
   const gameState: GameState = {
     gameId,
