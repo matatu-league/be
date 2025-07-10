@@ -127,8 +127,8 @@ export const endGame = async ({
       }
 
       // Only validate new stake if balance was actually changed
-      if (!loserUsedLife && !isNoShowScenario) {
-        loserStake = await validateNewStake(loserUser.balance);
+      if (!isNoShowScenario) {
+        loserStake = await validateNewStake(loserUser.balance, loserUsedLife);
       }
       
       loserUser.lastPlayed = new Date();

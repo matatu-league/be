@@ -4,8 +4,6 @@ import { clients, gameStates, PLAY_TIMEOUT_DURATION } from './state';
 import {
   ClientsMap,
   PlayerData,
-  PlayerInfo,
-  UpdateStakePayload,
 } from './types';
 import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
@@ -147,11 +145,22 @@ export const startTimeout = (gameId: string) => {
   gameStates.set(gameId, gameState); // Update state
 };
 
-export const validateNewStake = async (balance: number) => {
+export const validateNewStake = async (balance: number, hasUsedLife: boolean = false) => {
   const prizeConfig = await Prize.findOne(); // adjust query if needed
   if (!prizeConfig) return null;
 
   const levels = prizeConfig.levels;
+
+  // If player has used life, return the lowest stake level
+  if (hasUsedLife) {
+    // Sort from lowest to highest stake level
+    const sortedLevels = [...levels].sort(
+      (a, b) => (a.amount + a.charge) - (b.amount + b.charge),
+    );
+    return sortedLevels[0] || null; // Return the lowest level
+  }
+
+  // Normal validation based on balance
   // Sort from highest to lowest stake level
   const sortedLevels = [...levels].sort(
     (a, b) => b.amount + b.charge - (a.amount + a.charge),
