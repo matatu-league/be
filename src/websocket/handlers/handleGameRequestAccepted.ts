@@ -1,4 +1,5 @@
 // import { updateBattleStatusByRequestId } from '../../controllers/battle.controller';
+import User from '../../models/User';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { initializeDeck } from '../../utils/cardUtils';
 import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
@@ -85,19 +86,71 @@ export const handleGameRequestAccepted = async ({
     );
     return;
   }
+  // ✅ Fetch full user documents from DB
+  const [dbUser, dbOpponent] = await Promise.all([
+    User.findOne({ uid: user.uid }).lean(),
+    User.findOne({ uid: opponent.uid }).lean(),
+  ]);
 
+  if (!dbUser || !dbOpponent) {
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: 'User(s) not found in database',
+      }),
+    );
+    return;
+  }
+
+
+  if (!isBattle) {
+    const { amount, charge } = opponent.stake;
+    const totalCost = amount + charge;
+
+    const isLifeValid = amount === 200;
+
+    opponentCanUseLife = isLifeValid && dbOpponent.lives > 0;
+    userCanUseLife = isLifeValid && dbUser.lives > 0;
+
+    const opponentHasBalance = dbOpponent.balance >= totalCost;
+    const userHasBalance = dbUser.balance >= totalCost;
+
+    if (!opponentHasBalance && !opponentCanUseLife) {
+      ws.send(JSON.stringify({
+        type: 'ERROR',
+        message: 'Opponent has insufficient balance and no lives to use',
+      }));
+      return;
+    }
+
+    if (!userHasBalance && !userCanUseLife) {
+      ws.send(JSON.stringify({
+        type: 'ERROR',
+        message: 'You have insufficient balance and no lives to use',
+      }));
+      return;
+    }
+  }
+
+  if (!fromPlayer || !toPlayer) {
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: 'One or both players disconnected',
+      }),
+    );
+    return;
+  }
+
+  // ✅ Initialize game using up-to-date user objects
   const { gameState } = initializeDeck({
-    user,
-    opponent,
+    user: dbUser,
+    opponent: dbOpponent,
   });
 
-  
-
-  console.log(JSON.stringify(gameState));
-
-  // Update player-game mappings
-  playerGameMap.set(user.uid,gameState.gameId);
-  playerGameMap.set(opponent.uid, gameState.gameId);
+  // ✅ Store game
+  playerGameMap.set(dbUser.uid, gameState.gameId);
+  playerGameMap.set(dbOpponent.uid, gameState.gameId);
   gameStates.set(gameState.gameId, gameState);
 
   const response = {

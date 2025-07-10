@@ -1,3 +1,4 @@
+import { determineStartingPlayer } from '../models/User';
 import { CardType, Suit, GameState, PlayerState, PlayerInfo } from '../websocket/types';
 
 export interface GameInitializationResult {
@@ -84,6 +85,8 @@ export function initializeDeck({
   // Generate game ID
   const gameId = generateId();
 
+  const startingPlayer = determineStartingPlayer(user, opponent);
+
   // Create game state
   const gameState: GameState = {
     gameId,
@@ -117,7 +120,7 @@ export function initializeDeck({
     },
     status: 'ACTIVE',
     userId: user.uid,
-    currentTurn: user.uid,
+    currentTurn: startingPlayer,
     cuttingCard,
     deck,
     ready: new Set(),

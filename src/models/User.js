@@ -21,6 +21,27 @@ const userSchema = new mongoose.Schema({
   lastBonusTime: { type: Date, default: Date.now },
   rank: { type: Object },
   nextBonusIn: { type: Number, default: null },
+  lastStartedGame: { type: Number, default: null },
 });
+
+
+// Simple turn management function
+export function determineStartingPlayer(user, opponent) {
+  const userLastStart = user.lastStartedGame || 0;
+  const opponentLastStart = opponent.lastStartedGame || 0;
+  
+  // Person who started longer ago (or never) gets to start
+  const startingPlayer = userLastStart <= opponentLastStart ? user.uid : opponent.uid;
+  
+  console.log(`🎮 Turn decision:`, {
+    user: user.username,
+    userLastStart: userLastStart ? new Date(userLastStart).toLocaleString() : 'Never',
+    opponent: opponent.username, 
+    opponentLastStart: opponentLastStart ? new Date(opponentLastStart).toLocaleString() : 'Never',
+    startingPlayer: startingPlayer === user.uid ? user.username : opponent.username
+  });
+  
+  return startingPlayer;
+}
 
 export default mongoose.model('User', userSchema);
