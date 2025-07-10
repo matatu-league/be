@@ -143,7 +143,7 @@ export const handleGameRequestAccepted = async ({
   }
 
   // ✅ Initialize game using up-to-date user objects
-  const { gameState } = initializeDeck({
+  const { gameState } = await initializeDeck({
     user: dbUser,
     opponent: dbOpponent,
   });
