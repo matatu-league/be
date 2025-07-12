@@ -548,7 +548,8 @@ export const handleMove = async ({
   }
 
   // STEP 5: Continue game - set next turn and timeout
-  gameState.currentTurn = to;
+  // gameState.currentTurn = to;
+  
   const turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
   gameState.turnExpiresAt = turnExpiresAt;
 
