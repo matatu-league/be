@@ -3,6 +3,7 @@ import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import { clients, gameStates, playerGameMap } from '../state';
 import { registerClient, sendToClient } from '../wsUtil';
 import { GameState, HandleIdentifyProps } from '../types';
+import '../initialState';
 
 // Constants
 const REQUIRED_PLAYERS = 2;
@@ -162,6 +163,9 @@ export const handleIdentify = async ({
   const { uid, username, balance, stake, avatar } = data;
   const playerData = { ws, username, balance, stake, avatar, uid };
   const gameId = playerGameMap.get(uid);
+
+  console.log('==>>>>===', gameId);
+  
 
   try {
     if (gameId) {

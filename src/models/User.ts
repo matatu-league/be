@@ -1,5 +1,5 @@
 // models/User.ts
-import mongoose from 'mongoose';
+import mongoose, { InferSchemaType } from 'mongoose';
 
 const userSchema = new mongoose.Schema({
   uid: { type: String, required: true, unique: true },
@@ -24,23 +24,24 @@ const userSchema = new mongoose.Schema({
   lastStartedGame: { type: Number, default: null },
 });
 
+// ✅ Infer the type
+export type UserType = InferSchemaType<typeof userSchema>;
 
-// Simple turn management function
-export function determineStartingPlayer(user, opponent) {
+// ✅ Use the type in your function
+export function determineStartingPlayer(user: UserType, opponent: UserType): string {
   const userLastStart = user.lastStartedGame || 0;
   const opponentLastStart = opponent.lastStartedGame || 0;
-  
-  // Person who started longer ago (or never) gets to start
+
   const startingPlayer = userLastStart <= opponentLastStart ? user.uid : opponent.uid;
-  
+
   console.log(`🎮 Turn decision:`, {
     user: user.username,
     userLastStart: userLastStart ? new Date(userLastStart).toLocaleString() : 'Never',
-    opponent: opponent.username, 
+    opponent: opponent.username,
     opponentLastStart: opponentLastStart ? new Date(opponentLastStart).toLocaleString() : 'Never',
-    startingPlayer: startingPlayer === user.uid ? user.username : opponent.username
+    startingPlayer: startingPlayer === user.uid ? user.username : opponent.username,
   });
-  
+
   return startingPlayer;
 }
 

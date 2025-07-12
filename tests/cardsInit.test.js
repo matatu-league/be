@@ -6,10 +6,10 @@ describe('initializeDeck', () => {
   const VALID_SUITS = ['H', 'D', 'C', 'S', 'B', 'R'];
 
   const mockUser = {
-    id: 'user123',
-    uid: 'user123',
-    username: 'TestUser',
-    avatar: 'avatar1.png',
+    id: '681d943b59acf0da1ab70f15',
+    uid: 't2MhZVmRGKeGa10aEYFi4P9aDCi1',
+    username: '1swaib',
+    avatar: 1,
     balance: 1000,
     lives: 3,
     hand: [],
@@ -48,6 +48,10 @@ describe('initializeDeck', () => {
         user: mockUser,
         opponent: mockOpponent,
       });
+
+      console.log('===============gameState=====================');
+      console.log(JSON.stringify(gameState));
+      console.log('====================================');
 
       // Check main game state structure
       expect(gameState).toHaveProperty('gameId');

@@ -1,4 +1,4 @@
-import User, { determineStartingPlayer } from '../models/User';
+import User, { determineStartingPlayer, UserType } from '../models/User';
 import { CardType, Suit, GameState, PlayerState, PlayerInfo } from '../websocket/types';
 
 export interface GameInitializationResult {
@@ -11,8 +11,8 @@ export interface ReshuffleResult {
 }
 
 export interface InitializeDeckParams {
-  user: PlayerInfo;
-  opponent: PlayerInfo;
+  user: UserType;
+  opponent: UserType;
   isBattle?: boolean;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;
@@ -38,7 +38,8 @@ export async function initializeDeck({
   isBattle = false,
   userCanUseLife = false,
   opponentCanUseLife = false,
-}: InitializeDeckParams): GameInitializationResult {
+}: InitializeDeckParams) {
+  
   // Create standard 52 + 2 Joker deck
   let deck: CardType[] = SUITS.flatMap((s) =>
     VALUES.map((v) => ({

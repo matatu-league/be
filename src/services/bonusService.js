@@ -80,7 +80,7 @@ export const processBonusUpdates = async (req) => {
           user.uid,
           `✨ You've Got Bonus Life!`,
           `You've earned ${livesAdded} bonus life${livesAdded > 1 ? 's' : ''}!`,
-          { type: 'BONUS_AVAILABLE' },
+          { type: 'LIVES_UPDATE' },
         );
       }
     }

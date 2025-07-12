@@ -1,36 +1,44 @@
-// import { generateId } from '../websocket/wsUtil';
-// import { initializeDeck } from './cardUtils';
+import { initializeDeck } from './cardUtils';
 
-// const { deck, playerHands, cuttingCard } = initializeDeck()
+const mockUser = {
+  id: '681d943b59acf0da1ab70f15',
+  uid: 't2MhZVmRGKeGa10aEYFi4P9aDCi1',
+  username: '1swaib',
+  avatar: 1,
+  balance: 1000,
+  lives: 3,
+  hand: [],
+  hasUsedLife: false,
+  ready: false,
+  stake: 200,
+  status: 'WAITING',
+};
 
-// const gameId = 'yewb43i23803232bj23jh3d80da';
+const mockOpponent = {
+  id: 'iHMzzte0vLZG4QTbWbQS8wYdve22',
+  uid: 'iHMzzte0vLZG4QTbWbQS8wYdve22',
+  username: 'TestOpponent',
+  avatar: 1,
+  balance: 1500,
+  lives: 2,
+  hand: [],
+  hasUsedLife: false,
+  ready: false,
+  stake: 200,
+  status: 'WAITING',
+};
 
-// const gameState = {
-//     gameId,
-//     players: playerHands,
-//     status: 'ACTIVE',
-//     userId: user.uid,
-//     currentTurn: user.uid,
-//     cuttingCard,
-//     deck,
-//     ready: new Set(),
-//     playedCards: [],
-//     currentCard: null,
-//     chosenSuit: null,
-//     createdAt: new Date(),
-//     stake: opponent.stake,
-//     meta: {
-//       [user.uid]: {
-//         username: user.username,
-//         avatar: user.avatar,
-//         balance: user.balance,
-//       },
-//       [opponent.uid]: {
-//         username: opponent.username,
-//         avatar: opponent.avatar,
-//         balance: opponent.balance,
-//       },
-//     },
-//   };
+(async () => {
+  try {
+    const { gameState } = await initializeDeck({
+      user: mockUser,
+      opponent: mockOpponent,
+    });
 
-// console.log(JSON.stringify(initializeDeck()));
+    console.log('============= GAME STATE =============');
+    console.log(JSON.stringify(gameState, null, 2));
+    console.log('======================================');
+  } catch (error) {
+    console.error('Error initializing game state:', error);
+  }
+})();

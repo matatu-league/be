@@ -24,7 +24,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
   const opponentCanUseLife = isLifeValid && opponent.lives > 0;
 
-
   if (opponentHasInsufficientBalance) {
     if (opponentCanUseLife) {
       opponent.hasUsedLife = true;
@@ -110,7 +109,13 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       isBattle ? 'battle' : 'game'
     }! Tap to join.`,
     {
-      requestId,
+      request: JSON.stringify({
+        requestId,
+        user,
+        opponent,
+        stake,
+        expiresAt: Date.now() + 10000,
+      }),
       type: isBattle ? 'BATTLE_REQUEST' : 'GAME_REQUEST',
       stake: JSON.stringify(stake),
     },
