@@ -13,5 +13,5 @@ export const playerGameMap: PlayerGameMap = new Map(); // uid -> gameId
 
 export const bestOf: number = 11;
 
-export const PLAY_TIMEOUT_DURATION = 3000000; // 30 seconds
+export const PLAY_TIMEOUT_DURATION = 300000000; // 30 seconds
 export const REQUEST_TIMEOUT_DURATION = 10000; // 10 seconds
