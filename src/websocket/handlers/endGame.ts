@@ -26,20 +26,20 @@ export const endGame = async ({
   
   if (!gameState) return;
   
-  playerGameMap.delete(winner);
+  // playerGameMap.delete(winner);
   if (loser) {
-    playerGameMap.delete(loser);
+    // playerGameMap.delete(loser);
   }
 
   // Clear timeout if exists
   if (gameState.moveTimeout) {
-    clearTimeout(gameState.moveTimeout);
+    // clearTimeout(gameState.moveTimeout);
     gameState.moveTimeout = null;
   }
 
   // Clear timeout if exists
   if (gameState.waitTimeout) {
-    clearTimeout(gameState.waitTimeout);
+    // clearTimeout(gameState.waitTimeout);
     gameState.waitTimeout = null;
   }
 
@@ -170,6 +170,6 @@ export const endGame = async ({
 
   // Clean up game state
   setTimeout(() => {
-    gameStates.delete(gameId);
+    // gameStates.delete(gameId);
   }, 5000);
 };
