@@ -108,6 +108,7 @@ const gameState = {
   currentCard: null,
   chosenSuit: null,
   createdAt: "2025-07-12T03:13:22.828Z",
+  turnExpiresAt: Date.now() + 10 * 24 * 60 * 60 * 1000,
   stake: 200,
   activePenaltyCount: 0,
   isBattle: false,
