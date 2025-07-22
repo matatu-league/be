@@ -7,6 +7,9 @@ import { sendToClient } from '../wsUtil';
 // Constants
 const DISCONNECT_TIMEOUT = 30000; // 30 seconds
 
+// Store active disconnect timeouts to prevent multiple timeouts for same player
+const activeDisconnectTimeouts = new Map<string, NodeJS.Timeout>();
+
 // Helper function to pause move timeout
 const pauseMoveTimeout = (game: GameState, disconnectedUid: string): void => {
   // Check if it's the disconnected player's turn
@@ -70,28 +73,57 @@ const notifyOpponentOfDisconnection = (game: GameState, disconnectedUid: string)
 
 // Helper function to handle disconnect timeout
 const handleDisconnectTimeout = (gameId: string, uid: string): void => {
-  setTimeout(() => {
+  const timeout = setTimeout(() => {
     try {
+      // Remove the timeout from active timeouts
+      activeDisconnectTimeouts.delete(uid);
+      
       const currentGame = gameStates.get(gameId);
       const player = currentGame?.players[uid];
       
+      // Additional validation: check if game still exists and player is still disconnected
+      if (!currentGame) {
+        console.log(`⏰ Game ${gameId} no longer exists, skipping timeout for player ${uid}`);
+        return;
+      }
+      
+      if (!player) {
+        console.log(`⏰ Player ${uid} no longer in game ${gameId}, skipping timeout`);
+        return;
+      }
+      
       if (
-        player?.status === 'DISCONNECTED' &&
+        player.status === 'DISCONNECTED' &&
         player.reconnectionGraceEndsIn &&
         Date.now() >= player.reconnectionGraceEndsIn
       ) {
         console.log(`⏰ Player ${uid} disconnect timeout reached, forfeiting game ${gameId}`);
         forfeitGame(gameId, uid);
+      } else {
+        console.log(`⏰ Player ${uid} timeout reached but conditions not met - status: ${player.status}, grace period valid: ${player.reconnectionGraceEndsIn && Date.now() >= player.reconnectionGraceEndsIn}`);
       }
     } catch (error) {
       console.error(`❌ Error handling disconnect timeout for ${uid}:`, error);
     }
   }, DISCONNECT_TIMEOUT);
+  
+  // Store the timeout so we can clear it if player reconnects
+  activeDisconnectTimeouts.set(uid, timeout);
+};
+
+// Function to clear disconnect timeout (useful for reconnection)
+export const clearDisconnectTimeout = (uid: string): void => {
+  const timeout = activeDisconnectTimeouts.get(uid);
+  if (timeout) {
+    clearTimeout(timeout);
+    activeDisconnectTimeouts.delete(uid);
+    console.log(`⏰ Cleared disconnect timeout for player ${uid}`);
+  }
 };
 
 export function handlePlayerDisconnect(ws: ExtendedWebSocket): void {
 
-  if (!ws.uid) {
+  if (!ws?.uid) {
     console.warn('⚠️  Attempted to handle disconnect for WebSocket without uid');
     return;
   }
@@ -102,6 +134,9 @@ export function handlePlayerDisconnect(ws: ExtendedWebSocket): void {
   try {
     // Remove client from active clients
     clients.delete(uid);
+    
+    // Clear any existing disconnect timeout for this player
+    clearDisconnectTimeout(uid);
 
     // Get game information
     const gameId = playerGameMap.get(uid);
@@ -144,6 +179,7 @@ export function handlePlayerDisconnect(ws: ExtendedWebSocket): void {
     // Attempt cleanup on error
     try {
       clients.delete(uid);
+      clearDisconnectTimeout(uid);
     } catch (cleanupError) {
       console.error(`❌ Error during disconnect cleanup for ${uid}:`, cleanupError);
     }

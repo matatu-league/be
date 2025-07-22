@@ -19,35 +19,65 @@ const handleNearbyPlayers = async (uid) => {
   }
 
   const position = currentIndex + 1;
-
-  // Create nearby list (max 3 entries: one before, self, one after)
   const nearby = [];
 
-  if (currentIndex > 0) {
-    const prev = users[currentIndex - 1];
+  // Special handling for first position player - show 2 extra players below
+  if (position === 1) {
+    // Add the first position player (current user)
     nearby.push({
-      userId: prev.id,
-      username: prev.username,
-      points: prev.points,
-      position: currentIndex,
+      userId: user.id,
+      username: user.username,
+      points: user.points,
+      position: 1,
+      active: true, // Mark current user as active
     });
-  }
 
-  nearby.push({
-    userId: user.id,
-    username: user.username,
-    points: user.points,
-    position: position,
-  });
+    // Add the next 2 players below first position
+    for (let i = 1; i <= 2 && currentIndex + i < users.length; i++) {
+      const nextPlayer = users[currentIndex + i];
+      nearby.push({
+        userId: nextPlayer.id,
+        username: nextPlayer.username,
+        points: nextPlayer.points,
+        position: currentIndex + i + 1,
+        active: false,
+      });
+    }
+  } else {
+    // Standard nearby logic for non-first position players
+    
+    // Add player before current (if exists)
+    if (currentIndex > 0) {
+      const prev = users[currentIndex - 1];
+      nearby.push({
+        userId: prev.id,
+        username: prev.username,
+        points: prev.points,
+        position: currentIndex, // This should be currentIndex (previous player's position)
+        active: false,
+      });
+    }
 
-  if (currentIndex < users.length - 1) {
-    const next = users[currentIndex + 1];
+    // Add current user with active flag
     nearby.push({
-      userId: next.id,
-      username: next.username,
-      points: next.points,
-      position: currentIndex + 2,
+      userId: user.id,
+      username: user.username,
+      points: user.points,
+      position: position,
+      active: true, // Mark current user as active
     });
+
+    // Add player after current (if exists)
+    if (currentIndex < users.length - 1) {
+      const next = users[currentIndex + 1];
+      nearby.push({
+        userId: next.id,
+        username: next.username,
+        points: next.points,
+        position: currentIndex + 2,
+        active: false,
+      });
+    }
   }
 
   const updated = await User.findOneAndUpdate(
