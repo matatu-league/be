@@ -123,7 +123,7 @@ function registerGameState(gameState, user1, user2) {
 }
 
 // --- Run registration ---
-registerGameState(gameState, dbUser, dbOpponent);
+// registerGameState(gameState, dbUser, dbOpponent);
 
 // --- Log results ---
 // console.log("playerGameMap:", [...playerGameMap.entries()]);
