@@ -47,13 +47,6 @@ export const validateSuitSelection = (
 ): { isValid: boolean; error?: string } => {
   if (!newSuit) return { isValid: true };
   
-  const hasJoker = playCards.some(action => action.v === 8);
-  const hasAce = playCards.some(action => action.v === 15);
-  
-  if (!hasJoker && !hasAce) {
-    return { isValid: false, error: 'Can only choose suit when playing a joker or ace' };
-  }
-  
   const validSuits = ['H', 'D', 'C', 'S'];
   if (!validSuits.includes(newSuit)) {
     return { isValid: false, error: 'Invalid suit selected' };
@@ -258,10 +251,13 @@ export const validateMove = (
   
   // Basic validations
   if (!player) {
+    console.log('Player not found in game');
+    
     return { isValid: false, error: 'Player not found in game' };
   }
   
   if (gameState.currentTurn !== playerId) {
+    console.log('Not your turn');
     return { isValid: false, error: 'Not your turn' };
   }
   
@@ -271,18 +267,21 @@ export const validateMove = (
   // Validate card ownership
   const ownershipResult = validateCardOwnership(player.hand, playCards);
   if (!ownershipResult.isValid) {
+    console.log('ownershipResult.isValid');
     return ownershipResult;
   }
   
   // Validate action card list structure (now handles both PLAY and DRAW cards)
   const actionListResult = validateActionCardList(cards);
   if (!actionListResult.isValid) {
+    console.log('actionListResult.isValid');
     return actionListResult;
   }
   
   // Validate suit selection
   const suitResult = validateSuitSelection(playCards, newSuit);
   if (!suitResult.isValid) {
+    console.log('suitResult.isValid');
     return suitResult;
   }
   
@@ -304,6 +303,17 @@ export const validateMove = (
       const currentPenaltyCount = isFirstPair
         ? activePenaltyCount || gameState.activePenaltyCount || 0
         : 0;
+
+
+        console.log('=====', {
+          prevCard: previous,
+          playedCard: current,
+          isPenaltyActive: currentPenaltyCount > 0,
+          selectedSuit,
+          currentPenaltyCount,
+          nextPlayerPenaltyCount: 0,
+        });
+        
     
       const nextAction = getNextAction({
         prevCard: previous,
@@ -314,15 +324,17 @@ export const validateMove = (
         nextPlayerPenaltyCount: 0,
       });
     
-      console.log('Validation params:', {
-        prevCard: previous,
-        playedCard: current,
-        isPenaltyActive: currentPenaltyCount > 0,
-        selectedSuit,
-        currentPenaltyCount,
-      });
+      // console.log('Validation params:', {
+      //   prevCard: previous,
+      //   playedCard: current,
+      //   isPenaltyActive: currentPenaltyCount > 0,
+      //   selectedSuit,
+      //   currentPenaltyCount,
+      // });
     
       if (!nextAction.valid) {
+        console.log('Validation failed for card at position');
+        
         console.log(`Validation failed for card at position ${i + 1}:`, nextAction.message);
     
         return {

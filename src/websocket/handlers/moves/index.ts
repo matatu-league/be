@@ -1,9 +1,5 @@
 import { WebSocketMessageType } from '../../../types/messageTypes';
-import {
-  CardType,
-  GameState,
-  WsMoveDataProps,
-} from '../../types';
+import { CardType, GameState, WsMoveDataProps } from '../../types';
 import { clients, gameStates, PLAY_TIMEOUT_DURATION } from '../../state';
 import { startTimeout } from '../../wsUtil';
 import { getNextAction } from '../../../../rules/rules';
@@ -22,7 +18,7 @@ const playCard = (
   card: CardType,
   newSuit?: string,
   prevCard?: CardType | null,
-  currentPenaltyCount?: number
+  currentPenaltyCount?: number,
 ): { isCuttingCard: boolean; remainingCards: number } => {
   // Set new suit to game state if provided (e.g. after a joker or ace)
   if (newSuit) {
@@ -45,9 +41,11 @@ const playCard = (
   const nextAction = getNextAction({
     prevCard: prevCard,
     playedCard: card,
-    isPenaltyActive: (currentPenaltyCount || gameState.activePenaltyCount || 0) > 0,
+    isPenaltyActive:
+      (currentPenaltyCount || gameState.activePenaltyCount || 0) > 0,
     selectedSuit: gameState.chosenSuit,
-    currentPenaltyCount: currentPenaltyCount || gameState.activePenaltyCount || 0,
+    currentPenaltyCount:
+      currentPenaltyCount || gameState.activePenaltyCount || 0,
     nextPlayerPenaltyCount: 0,
   });
 
@@ -61,7 +59,6 @@ const playCard = (
     remainingCards: gameState.players[playerId].hand.length,
   };
 };
-
 
 /**
  * Main implementation with enhanced validation using separated modules
@@ -88,14 +85,21 @@ export const handleMove = async ({
   }
 
   // **ENHANCED VALIDATION SECTION using separated validation module**
-  const validationResult = validateMove(gameState, from, cards, newSuit, activePenaltyCount);
-  
+  const validationResult = validateMove(
+    gameState,
+    from,
+    cards,
+    newSuit,
+    activePenaltyCount,
+  );
+
+
   if (!validationResult.isValid) {
     ws.send(
-      JSON.stringify({ 
-        type: 'ERROR', 
-        message: validationResult.error || 'Invalid move' 
-      })
+      JSON.stringify({
+        type: 'ERROR',
+        message: validationResult.error || 'Invalid move',
+      }),
     );
     return;
   }
@@ -107,19 +111,22 @@ export const handleMove = async ({
 
   // Additional validation for penalty scenarios using separated validation
   if (activePenaltyCount && activePenaltyCount > 0) {
-    gameState.activePenaltyCount = activePenaltyCount
+    gameState.activePenaltyCount = activePenaltyCount;
   }
 
   // Validate deck state using separated reshuffle module
-  const totalDrawCards = cards.filter(card => card.type === 'DRAW').length;
+  const totalDrawCards = cards.filter((card) => card.type === 'DRAW').length;
   const deckValidation = validateDeckState(gameState, totalDrawCards);
-  
+
+
+  console.log('deckValidation.isValid=====1', deckValidation.isValid);
+
   if (!deckValidation.isValid) {
     ws.send(
-      JSON.stringify({ 
-        type: 'ERROR', 
-        message: deckValidation.error || 'Deck validation failed' 
-      })
+      JSON.stringify({
+        type: 'ERROR',
+        message: deckValidation.error || 'Deck validation failed',
+      }),
     );
     return;
   }
@@ -152,28 +159,32 @@ export const handleMove = async ({
 
   // STEP 3: Process play actions
   let cuttingCardPlayed = false;
-  const lastPlayedCard = gameState.playedCards.length > 0 
-    ? gameState.playedCards[gameState.playedCards.length - 1] 
-    : null;
+  const lastPlayedCard =
+    gameState.playedCards.length > 0
+      ? gameState.playedCards[gameState.playedCards.length - 1]
+      : null;
 
   for (let i = 0; i < playActions.length; i++) {
     const action = playActions[i];
     const actionCard: CardType = { v: action.v, s: action.s };
-    
+
     // For the first card, use the last played card from the game state
     // For subsequent cards, use the previous card in the sequence
-    const prevCard = i === 0 ? lastPlayedCard : { v: playActions[i - 1].v, s: playActions[i - 1].s };
-    
+    const prevCard =
+      i === 0
+        ? lastPlayedCard
+        : { v: playActions[i - 1].v, s: playActions[i - 1].s };
+
     // Only pass newSuit for the first card, as subsequent cards shouldn't affect suit selection
     const suitToPass = i === 0 ? newSuit : undefined;
-    
+
     const result = playCard(
-      gameState, 
-      from, 
-      actionCard, 
-      suitToPass, 
+      gameState,
+      from,
+      actionCard,
+      suitToPass,
       prevCard,
-      gameState.activePenaltyCount
+      gameState.activePenaltyCount,
     );
 
     if (result.isCuttingCard) {
@@ -211,12 +222,14 @@ export const handleMove = async ({
     gameState.chosenSuit = newSuit ?? null;
   }
 
-
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
+
   Object.keys(gameState.players).forEach((playerId) => {
-    if (playerId !== to) {
+    // if (playerId !== to) {
       const client = clients.get(playerId);
+      
+      
       if (client?.ws?.readyState === 1) {
         client.ws.send(
           JSON.stringify({
@@ -225,14 +238,12 @@ export const handleMove = async ({
           }),
         );
       }
-    }
-  })
+    // }
+  });
 
   
+
   // STEP 7: Reset penalty count after processing move (if it was resolved)
-  // Only reset if penalties were actually resolved by drawing or playing appropriate cards
-  const hasDrawAction = cards.some(card => card.type === 'DRAW');
-  if (hasDrawAction && gameState.activePenaltyCount > 0) {
-    gameState.activePenaltyCount = 0;
-  }
+  gameState.activePenaltyCount = 0;
+
 };

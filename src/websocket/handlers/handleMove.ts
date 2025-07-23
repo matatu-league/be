@@ -396,6 +396,7 @@ export const handleMove = async ({
 
   // **ENHANCED VALIDATION SECTION using getNextAction**
   const validationResult = validateMove(gameState, from, cards, newSuit, activePenaltyCount);
+  console.log('====validationResult =====', validationResult );
   
   if (!validationResult.isValid) {
     ws.send(
