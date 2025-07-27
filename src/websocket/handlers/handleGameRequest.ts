@@ -7,6 +7,7 @@ import { generateId } from '../wsUtil';
 
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const { user, opponent, stake, isBattle } = data;
+  
   // Check if either player is already in a game
   if (playerGameMap.has(user.uid) || playerGameMap.has(opponent.uid)) {
     ws.send(
@@ -20,7 +21,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   const requiredAmount = stake.amount;
   // Determine if life can be used and mark it
-  const isLifeValid = stake.amount === 200;
+  const isLifeValid = stake.amount === 25;
   const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
   const opponentCanUseLife = isLifeValid && opponent.lives > 0;
 

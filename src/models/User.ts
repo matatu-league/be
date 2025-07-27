@@ -20,6 +20,7 @@ const userSchema = new mongoose.Schema({
   lives: { type: Number, default: 0 },
   lastBonusTime: { type: Date, default: Date.now },
   rank: { type: Object },
+  isAI: { type: Boolean, default: false },
   nextBonusIn: { type: Number, default: null },
   lastStartedGame: { type: Number, default: null },
 });
@@ -28,18 +29,27 @@ const userSchema = new mongoose.Schema({
 export type UserType = InferSchemaType<typeof userSchema>;
 
 // ✅ Use the type in your function
-export function determineStartingPlayer(user: UserType, opponent: UserType): string {
+export function determineStartingPlayer(
+  user: UserType,
+  opponent: UserType,
+): string {
   const userLastStart = user.lastStartedGame || 0;
   const opponentLastStart = opponent.lastStartedGame || 0;
 
-  const startingPlayer = userLastStart <= opponentLastStart ? user.uid : opponent.uid;
+  const startingPlayer =
+    userLastStart <= opponentLastStart ? user.uid : opponent.uid;
 
   console.log(`🎮 Turn decision:`, {
     user: user.username,
-    userLastStart: userLastStart ? new Date(userLastStart).toLocaleString() : 'Never',
+    userLastStart: userLastStart
+      ? new Date(userLastStart).toLocaleString()
+      : 'Never',
     opponent: opponent.username,
-    opponentLastStart: opponentLastStart ? new Date(opponentLastStart).toLocaleString() : 'Never',
-    startingPlayer: startingPlayer === user.uid ? user.username : opponent.username,
+    opponentLastStart: opponentLastStart
+      ? new Date(opponentLastStart).toLocaleString()
+      : 'Never',
+    startingPlayer:
+      startingPlayer === user.uid ? user.username : opponent.username,
   });
 
   return startingPlayer;

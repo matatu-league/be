@@ -1,72 +1,75 @@
-// src/rules.js
+// src/rules.ts
+
+import {
+  CardType as Card,
+  MoveValidationParams,
+  NextActionResult,
+  Suit,
+} from '../src/websocket/types';
+
+// import {Card, MoveValidationParams, NextActionResult, Suit} from '@types';
 
 // Constants
-const SUITS = [
-  'H', // Hearts
-  'S', // Spades
-  'C', // Clubs
-  'D', // Diamonds
-  'R', // Red
-  'B', // Black
-];
+const SUITS = ['H', 'D', 'S', 'C', 'R', 'B'] as const;
 
-const VALUES = { TWO: 2, THREE: 3, EIGHT: 8, JACK: 11, ACE: 15 };
+const VALUES = { TWO: 2, THREE: 3, EIGHT: 8, JACK: 11, ACE: 15 } as const;
 const JOKER_PENALTY = 5;
-const MASTER_CARD = { v: VALUES.ACE, s: 'S' };
+const MASTER_CARD = { v: VALUES.ACE, s: Suit.Spades };
 
 // Arrays instead of Sets for better performance with small collections
 const PENALTY_VALUES = [VALUES.TWO, VALUES.THREE, 50];
 
-const JOKER_SUITS = ['R', 'B'];
-const RED_SUITS = ['H', 'D'];
-const BLACK_SUITS = ['S', 'C'];
+const JOKER_SUITS = [Suit.Red, Suit.Black] as const;
+const RED_SUITS = [Suit.Hearts, Suit.Diamonds] as const;
+const BLACK_SUITS = [Suit.Spades, Suit.Clubs] as const;
 
 // Enum
-const NextActionType = {
-  INVALID_MOVE: 'INVALID_MOVE',
-  PLAY_CARD: 'PLAY_CARD',
-  CHOOSE_SUIT: 'CHOOSE_SUIT',
-  SKIP_TURN: 'SKIP_TURN',
-  END_TURN: 'END_TURN',
-  REDUCE_PENALTY: 'REDUCE_PENALTY',
-  TRANSFER_PENALTY: 'TRANSFER_PENALTY',
-};
+enum NextActionType {
+  INVALID_MOVE = 'INVALID_MOVE',
+  PLAY_CARD = 'PLAY_CARD',
+  CHOOSE_SUIT = 'CHOOSE_SUIT',
+  SKIP_TURN = 'SKIP_TURN',
+  END_TURN = 'END_TURN',
+  REDUCE_PENALTY = 'REDUCE_PENALTY',
+  TRANSFER_PENALTY = 'TRANSFER_PENALTY',
+}
 
-// Utility Functions
-const isJoker = (card) =>
-  JOKER_SUITS.includes(card.s);
+// Utility Functions - worklet compatible
+const isJoker = (card: Card): boolean =>
+  JOKER_SUITS.includes(card.s as Suit.Red | Suit.Black);
 
-const isPenaltyCard = (card) =>
+const isPenaltyCard = (card: Card): boolean =>
   PENALTY_VALUES.includes(card.v) || isJoker(card);
 
-const isAce = (card) => card.v === VALUES.ACE;
+const isAce = (card: Card): boolean => card.v === VALUES.ACE;
 
-const isMasterCard = (card) =>
+const isMasterCard = (card: Card): boolean =>
   card.v === MASTER_CARD.v && card.s === MASTER_CARD.s;
 
-const getCardPenaltyValue = (card) =>
+const getCardPenaltyValue = (card: Card): number =>
   isJoker(card) ? JOKER_PENALTY : card.v;
 
 const isValidJokerMove = (
-  card,
-  prevCard,
-  selectedSuit = null,
-) => {
+  card: Card,
+  prevCard: Card,
+  selectedSuit?: Suit | null,
+): boolean => {
   if (!isJoker(card) && !isJoker(prevCard)) return false;
 
   const jokerCard = isJoker(card) ? card : prevCard;
-  const targetSuit = selectedSuit ?? (isJoker(card) ? prevCard.s : card.s);
+  const targetSuit: Suit =
+    selectedSuit ?? (isJoker(card) ? prevCard.s : card.s);
 
-  return jokerCard.s === 'R'
-    ? RED_SUITS.includes(targetSuit)
-    : BLACK_SUITS.includes(targetSuit);
+  return jokerCard.s === Suit.Red
+    ? RED_SUITS.includes(targetSuit as Suit.Hearts | Suit.Diamonds)
+    : BLACK_SUITS.includes(targetSuit as Suit.Spades | Suit.Clubs);
 };
 
 const isBasicMatch = (
-  card,
-  prevCard,
-  selectedSuit = null,
-) => {
+  card: Card,
+  prevCard: Card,
+  selectedSuit?: Suit | null,
+): boolean => {
   if (selectedSuit) {
     return (
       card.s === selectedSuit || isValidJokerMove(card, prevCard, selectedSuit)
@@ -79,15 +82,15 @@ const isBasicMatch = (
   );
 };
 
-// Card Effects
+// Card Effects - worklet compatible
 const getCardEffect = (
-  card,
+  card: Card,
   isPenaltyActive = false,
-) => {
+): Partial<NextActionResult> => {
   if (isJoker(card)) {
     return {
       type: NextActionType.TRANSFER_PENALTY,
-      allowSuitChoice: true,
+      allowSuitChoice: false, // Fixed: Jokers don't trigger suit choice
       penaltyCards: JOKER_PENALTY,
       message: `Joker played - ${JOKER_PENALTY} cards penalty transferred`,
     };
@@ -108,7 +111,7 @@ const getCardEffect = (
     };
   }
 
-  // Direct conditional checks
+  // Direct conditional checks instead of object lookup for worklet compatibility
   if (card.v === VALUES.TWO) {
     return {
       type: NextActionType.TRANSFER_PENALTY,
@@ -155,13 +158,13 @@ const getCardEffect = (
   };
 };
 
-// Penalty Calculation
+// Penalty Calculation - worklet compatible
 const calculatePenaltyAction = (
-  playedCard,
-  prevCard,
-  currentPenalty,
-  selectedSuit = null,
-) => {
+  playedCard: Card,
+  prevCard: Card,
+  currentPenalty: number,
+  selectedSuit?: Suit | null,
+): Partial<NextActionResult> => {
   const referenceSuit = selectedSuit || prevCard.s;
   const prevPenalty = getCardPenaltyValue(prevCard);
   const playedPenalty = getCardPenaltyValue(playedCard);
@@ -213,27 +216,28 @@ const calculatePenaltyAction = (
         message: `Color match stronger - penalty reduced, draw ${remaining} cards`,
       };
     }
+    // Fixed: Override penalty instead of adding
     return {
       type: NextActionType.TRANSFER_PENALTY,
-      nextPlayerPenaltyCount: currentPenalty + playedPenalty,
+      nextPlayerPenaltyCount: playedPenalty, // Override, don't add
       currentPenaltyCount: 0,
-      message: `Color match weaker - penalty increased to ${
-        currentPenalty + playedPenalty
-      } cards`,
+      message: `Color match weaker - penalty overridden to ${playedPenalty} cards`,
     };
   }
 
   const cardEffect = getCardEffect(playedCard);
   return {
-    type: cardEffect.type,
+    type: cardEffect.type!,
     nextPlayerPenaltyCount: currentPenalty + (cardEffect.penaltyCards || 0),
     currentPenaltyCount: 0,
-    message: cardEffect.message,
+    message: cardEffect.message!,
   };
 };
 
-// Main Validation Function
-const getNextAction = (params) => {
+// Main Validation Function - worklet ready
+const getNextAction = (params: MoveValidationParams): NextActionResult => {
+  'worklet';
+
   const {
     prevCard,
     playedCard,
@@ -243,7 +247,9 @@ const getNextAction = (params) => {
     nextPlayerPenaltyCount = 0,
   } = params;
 
-  const createResult = (partial) => ({
+  const createResult = (
+    partial: Partial<NextActionResult>,
+  ): NextActionResult => ({
     valid: true,
     type: NextActionType.END_TURN,
     nextPlayerPenaltyCount: 0,
@@ -252,7 +258,7 @@ const getNextAction = (params) => {
     ...partial,
   });
 
-  const createInvalidResult = (message) => ({
+  const createInvalidResult = (message: string): NextActionResult => ({
     valid: false,
     type: NextActionType.INVALID_MOVE,
     nextPlayerPenaltyCount,
@@ -321,4 +327,4 @@ const getNextAction = (params) => {
 };
 
 // Exports
-module.exports = { getNextAction, NextActionType };
+export { getNextAction, NextActionType };

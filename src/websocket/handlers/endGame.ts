@@ -1,4 +1,3 @@
-import { log } from 'node:console';
 import User from '../../models/User';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { clients, gameStates, playerGameMap } from '../state';
@@ -12,6 +11,9 @@ interface EndGameProps {
   reason: string;
   additionalData?: Record<string, any>;
 }
+
+// Special stake amounts that don't add money when winning
+const SPECIAL_STAKE_AMOUNTS = [25, 50, 500];
 
 // Implementation
 export const endGame = async ({
@@ -44,6 +46,9 @@ export const endGame = async ({
   }
 
   const { charge = 0, amount = 0, points = 0 } = gameState.stake || {};
+  
+  // Check if this is a special stake amount
+  const isSpecialStake = SPECIAL_STAKE_AMOUNTS.includes(amount);
   
   handleNearbyPlayers(winner);
   if (loser) {
@@ -78,15 +83,32 @@ export const endGame = async ({
         // Normal game completion
         if (winnerUsedLife) {
           winnerUser.lives = Math.max(0, winnerUser.lives - 1);
-          winnerUser.balance += amount + charge; // Reduced reward
+          
+          if (isSpecialStake) {
+            // Special stake: don't add any money, but still award points
+            // Keep balance the same (no monetary reward for special stakes)
+            winnerUser.points += points;
+          } else {
+            // Regular stake: add reduced reward plus points
+            winnerUser.balance += amount + charge;
+            winnerUser.points += points;
+          }
         } else {
-          winnerUser.balance += amount - charge;
+          if (isSpecialStake) {
+            // Special stake: don't add any money, but still award points
+            // Keep balance the same (no monetary reward for special stakes)
+            winnerUser.points += points;
+          } else {
+            // Regular stake: add normal reward plus points
+            winnerUser.balance += amount - charge;
+            winnerUser.points += points;
+          }
         }
       }
 
       // Update game statistics (only if it's not a no-show)
       if (!isNoShowScenario) {
-        winnerUser.points += points;
+        // Points are already added above in the balance section
         winnerUser.gamesPlayed += 1;
         winnerUser.gamesWon += 1;
         winnerUser.winRate = Math.round(
@@ -109,10 +131,11 @@ export const endGame = async ({
         }
         // Don't change balance for no-show scenarios
       } else {
-        // Normal game completion
+        // Normal game completion - always deduct amount regardless of stake type
         if (loserUsedLife) {
           loserUser.lives = Math.max(0, loserUser.lives - 1);
         } else {
+          // Deduct amount for both special and regular stakes
           loserUser.balance -= amount + charge;
         }
       }
@@ -146,6 +169,7 @@ export const endGame = async ({
     stake: gameState.stake,
     loserStake,
     isNoShowScenario, // Add this flag for frontend handling
+    isSpecialStake, // Add this flag to indicate special stake behavior
     ...additionalData,
   };
 

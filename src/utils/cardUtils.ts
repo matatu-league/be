@@ -11,8 +11,8 @@ export interface ReshuffleResult {
 }
 
 export interface InitializeDeckParams {
-  user: UserType;
-  opponent: UserType;
+  user: PlayerInfo;
+  opponent: PlayerInfo;
   isBattle?: boolean;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;
@@ -120,7 +120,7 @@ export async function initializeDeck({
         avatar: opponent.avatar,
         balance: opponent.balance,
         hasUsedLife: opponentCanUseLife,
-        ready: false,
+        ready: !!opponent.isAI,
         stake: opponent.stake,
         lives: opponent.lives || 0,
         status: 'WAITING',

@@ -265,11 +265,11 @@ export const validateMove = (
   const playCards = cards.filter(card => card.type === 'PLAY');
   
   // Validate card ownership
-  const ownershipResult = validateCardOwnership(player.hand, playCards);
-  if (!ownershipResult.isValid) {
-    console.log('ownershipResult.isValid');
-    return ownershipResult;
-  }
+  // const ownershipResult = validateCardOwnership(player.hand, playCards);
+  // if (!ownershipResult.isValid) {
+  //   console.log('ownershipResult.isValid');
+  //   return ownershipResult;
+  // }
   
   // Validate action card list structure (now handles both PLAY and DRAW cards)
   const actionListResult = validateActionCardList(cards);

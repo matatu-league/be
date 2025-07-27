@@ -168,7 +168,7 @@ export const handlePlayerReady = async ({
       const readyPlayerId = uid; // The player who just became ready
       const noShowPlayerId = allPlayerIds.find(id => id !== readyPlayerId)!;
       
-      console.log(`Second player did not join in time for game ${gameId}`);
+      console.log(`Second player did not join in time for game ${gameId}`, gameState.players);
       
       // Use the new no-show handler instead of endGame
       handleNoShow({

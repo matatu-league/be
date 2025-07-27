@@ -48,10 +48,12 @@ const prizeSchema = new mongoose.Schema({
   levels: {
     type: [rewardsListItemSchema],
     default: [
+      { amount: 25, charge: 0, points: 5, name: 'Loser pay' },
+      { amount: 50, charge: 0, points: 10, name: 'Loser pay' },
+      { amount: 100, charge: 0, points: 20, name: 'Loser pay' },
       { amount: 200, charge: 25, points: 1, name: 'Amateur Grounds' },
       { amount: 500, charge: 25, points: 2, name: 'Royal Ramble' },
-      { amount: 1000, charge: 50, points: 5, name: 'Summer Slam' },
-      { amount: 2000, charge: 100, points: 10, name: 'Jockers Gambit' },
+      { amount: 1000, charge: 100, points: 5, name: 'Summer Slam' }
     ],
   },
 });

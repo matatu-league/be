@@ -86,17 +86,14 @@ describe('Card Game Rules', () => {
         prevCard: null,
         playedCard: card(50, 'R'),
       });
-      expectValid(redJoker, NextActionType.TRANSFER_PENALTY, {
-        allowSuitChoice: true,
-      });
+
+      expectValid(redJoker, NextActionType.TRANSFER_PENALTY);
 
       const blackJoker = getNextAction({
         prevCard: null,
         playedCard: card(50, 'B'),
       });
-      expectValid(blackJoker, NextActionType.TRANSFER_PENALTY, {
-        allowSuitChoice: true,
-      });
+      expectValid(blackJoker, NextActionType.TRANSFER_PENALTY);
     });
   });
 
@@ -760,14 +757,15 @@ describe('Card Game Rules', () => {
         valid: true,
       });
 
-      // const result2 = getNextAction({
-      //   prevCard: card(50, 'R'),
-      //   playedCard: card(2, 'D'),
-      //   isPenaltyActive: true,
-      //   currentPenaltyCount: 5,
-      // });
+      const result2 = getNextAction({
+        prevCard: card(2, 'H'),
+        playedCard: card(50, 'R'),
+        isPenaltyActive: true,
 
-      // expectValid(result2, NextActionType.END_TURN);
+        currentPenaltyCount: 2,
+      });
+
+      expectValid(result2, NextActionType.TRANSFER_PENALTY);
     });
   });
 });

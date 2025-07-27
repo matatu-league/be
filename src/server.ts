@@ -10,6 +10,7 @@ import { startBonusCron } from './utils/bonusCron';
 import Prize from './models/Prize';
 import { ExtendedWebSocket } from './websocket/types';
 import { startHeartbeatCleanup } from './websocket/startHeartbeatCleanup';
+import { createAIUsers } from './models/aiUsers';
 
 dotenv.config();
 
@@ -60,10 +61,12 @@ mongoose
 
     // Run seeder only after successful connection
     await seedDefaultPrize();
+    await createAIUsers();
   })
   .catch((err) => {
     console.error('❌ MongoDB connection error:', err);
   });
+
 
 startBonusCron(activeConnections);
 

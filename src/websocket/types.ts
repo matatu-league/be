@@ -1,7 +1,7 @@
 // Type Definitions
 import { WebSocket } from 'ws';
 
-interface GameStake {
+export interface GameStake {
   charge: number;
   amount: number;
   points: number;
@@ -10,10 +10,11 @@ interface GameStake {
 export interface PlayerInfo {
   uid: string;
   username: string;
-  avatar: string;
+  avatar: number;
   balance: number;
   stake: GameStake;
   lives: number;
+  isAI: boolean;
   hasUsedLife?: boolean;
 }
 
@@ -57,6 +58,7 @@ export interface PlayerState {
   ready: boolean;
   stake: GameStake;
   lives: number;
+  isAI: boolean;
   reconnectionGraceEndsIn?: number;
   status:
     | 'PLAYING'
@@ -86,7 +88,7 @@ export interface GameState {
   moveTimeout?: NodeJS.Timeout | null;
   stake: GameStake;
   activePenaltyCount: number;
-  isBattle?: boolean;
+  type: 'NORMAL' | 'DAILY_PURSUIT' | 'CHAMPIONSHIP';
   actions: ActionCardType[];
   status:
     | 'ACTIVE'
@@ -204,7 +206,6 @@ export enum Suit {
   Red = 'R',
   Black = 'B',
 }
-
 
 export interface NextActionResult {
   valid: boolean;

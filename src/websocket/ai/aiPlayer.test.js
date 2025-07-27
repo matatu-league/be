@@ -1,0 +1,711 @@
+// aiPlayer.test.js - Comprehensive tests for Enhanced Hard AI with Edge Cases
+const {
+  makeAIMove,
+  createAIPlayer,
+  getNextPlayer,
+  AIDifficulty,
+  AI_CONFIGS,
+} = require('./aiPlayer');
+const { NextActionType } = require('../../../rules/rules');
+
+// Mock the rules module
+jest.mock('../../../rules/rules', () => ({
+  getNextAction: jest.fn(),
+  NextActionType: {
+    END_TURN: 'END_TURN',
+    SKIP_TURN: 'SKIP_TURN',
+    CHOOSE_SUIT: 'CHOOSE_SUIT',
+    TRANSFER_PENALTY: 'TRANSFER_PENALTY',
+    REDUCE_PENALTY: 'REDUCE_PENALTY',
+  },
+}));
+
+const mockGetNextAction = jest.mocked(
+  require('../../../rules/rules').getNextAction,
+);
+
+describe('Enhanced Hard AI Player', () => {
+  let mockGameState;
+  let aiPlayer;
+  let humanPlayer;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Silence console logs during tests
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+
+    aiPlayer = createAIPlayer('ai_bot_1', 'Master AI');
+    humanPlayer = {
+      uid: 'human_1',
+      username: 'Human Player',
+      isAI: false,
+      balance: 1000,
+      lives: 3,
+      ready: true,
+    };
+
+    mockGameState = {
+      gameId: 'test-game',
+      currentCard: { v: 7, s: 'H' }, // 7 of Hearts
+      chosenSuit: undefined,
+      activePenaltyCount: 0,
+      reshuffleCount: 0,
+      deck: [
+        { v: 4, s: 'S' }, { v: 6, s: 'D' }, { v: 9, s: 'C' },
+        { v: 10, s: 'H' }, { v: 12, s: 'S' }, { v: 13, s: 'D' },
+        { v: 14, s: 'C' }, { v: 15, s: 'H' }, { v: 2, s: 'S' },
+        { v: 3, s: 'D' }, // Adequate deck size
+      ],
+      players: {
+        ai_bot_1: {
+          ...aiPlayer,
+          hand: [
+            { v: 7, s: 'S' }, // Matching value
+            { v: 5, s: 'H' }, // Matching suit
+            { v: 8, s: 'D' }, // Skip card
+            { v: 12, s: 'H' }, // High value card
+            { v: 9, s: 'C' }, // Regular card
+          ],
+        },
+        human_1: {
+          ...humanPlayer,
+          hand: [
+            { v: 10, s: 'C' }, { v: 11, s: 'D' }, { v: 6, s: 'S' },
+            { v: 4, s: 'H' }, { v: 13, s: 'C' }, // 5 cards
+          ],
+        },
+      },
+    };
+
+    // Default mock: cards are playable and end turn
+    mockGetNextAction.mockReturnValue({
+      valid: true,
+      type: NextActionType.END_TURN,
+      allowSuitChoice: false,
+      nextPlayerPenaltyCount: 0,
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  describe('createAIPlayer', () => {
+    it('should create an AI player with enhanced properties', () => {
+      const ai = createAIPlayer('test_ai', 'Test Master Bot');
+
+      expect(ai.uid).toBe('test_ai');
+      expect(ai.username).toBe('Test Master Bot');
+      expect(ai.isAI).toBe(true);
+      expect(ai.balance).toBe(1000000);
+      expect(ai.lives).toBe(999);
+      expect(ai.ready).toBe(true);
+    });
+
+    it('should use default name if not provided', () => {
+      const ai = createAIPlayer('test_ai');
+      expect(ai.username).toBe('Master AI');
+    });
+  });
+
+  describe('Game Phase Analysis', () => {
+    it('should recognize EARLY game phase', async () => {
+      mockGameState.players.ai_bot_1.hand = new Array(7).fill({ v: 5, s: 'H' });
+      mockGameState.players.human_1.hand = new Array(7).fill({ v: 6, s: 'S' });
+
+      const decision = await makeAIMove(mockGameState);
+      
+      expect(decision.decisionSummary?.gamePhase).toBe('EARLY');
+    });
+
+    it('should recognize ENDGAME phase', async () => {
+      mockGameState.players.ai_bot_1.hand = [{ v: 7, s: 'S' }];
+      mockGameState.players.human_1.hand = [{ v: 10, s: 'C' }, { v: 11, s: 'D' }];
+
+      const decision = await makeAIMove(mockGameState);
+      
+      expect(decision.decisionSummary?.gamePhase).toBe('ENDGAME');
+    });
+  });
+
+  describe('Enhanced Strategic Priorities', () => {
+    it('should prioritize finishing moves above all else', async () => {
+      mockGameState.players.ai_bot_1.hand = [{ v: 7, s: 'S' }];
+      
+      mockGetNextAction.mockReturnValue({
+        valid: true,
+        type: NextActionType.END_TURN,
+        allowSuitChoice: false,
+        nextPlayerPenaltyCount: 0,
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]).toEqual({
+        type: 'PLAY',
+        v: 7,
+        s: 'S',
+      });
+      expect(decision.decisionSummary?.chosenStrategy).toBe('FINISHING');
+    });
+
+    it('should use emergency defense when opponent about to win', async () => {
+      mockGameState.players.human_1.hand = [{ v: 10, s: 'C' }];
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 15, s: 'S' }, // Master card for defense
+        { v: 8, s: 'H' },  // Skip card for defense
+        { v: 5, s: 'H' },  // Regular card
+      ];
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect([15, 8]).toContain(decision.cards[0].v);
+      expect(decision.decisionSummary?.opponentThreat).toBe('CRITICAL');
+    });
+
+    it('should avoid high-value cards in early game', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 14, s: 'H' }, // High-value matching suit
+        { v: 5, s: 'H' },  // Low-value matching suit
+        { v: 15, s: 'S' }, // Master card
+      ];
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0].v).toBe(5);
+    });
+  });
+
+  describe('Multiple Skip Card Handling', () => {
+    it('should play all matching skip cards in a combo', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 8, s: 'H' }, // Skip card
+        { v: 8, s: 'S' }, // Matching skip card
+        { v: 8, s: 'C' }, // Matching skip card
+        { v: 5, s: 'H' }, // Follow-up card
+      ];
+
+      let callCount = 0;
+      mockGetNextAction.mockImplementation(() => {
+        callCount++;
+        return {
+          valid: true,
+          type: callCount <= 3 ? NextActionType.SKIP_TURN : NextActionType.END_TURN,
+          allowSuitChoice: false,
+          nextPlayerPenaltyCount: 0,
+        };
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards).toHaveLength(4); // 3 skips + 1 follow-up
+      expect(decision.cards[0]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.cards[1]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.cards[2]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.cards[3]).toEqual({ type: 'PLAY', v: 5, s: 'H' });
+      expect(decision.decisionSummary?.skipComboUsed).toBe(true);
+    });
+
+    it('should draw after skip cards if no valid follow-up', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 8, s: 'H' }, // Skip card
+        { v: 8, s: 'S' }, // Matching skip card
+        { v: 10, s: 'C' }, // Non-matching card
+      ];
+      mockGameState.deck = [{ v: 8, s: 'D' }]; // Drawable card
+
+      let callCount = 0;
+      mockGetNextAction.mockImplementation(() => {
+        callCount++;
+        if (callCount <= 2) {
+          return {
+            valid: true,
+            type: NextActionType.SKIP_TURN,
+            allowSuitChoice: false,
+            nextPlayerPenaltyCount: 0,
+          };
+        }
+        return { valid: false };
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards).toHaveLength(3); // 2 skips + 1 draw
+      expect(decision.cards[0]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.cards[1]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.cards[2]).toEqual({ type: 'DRAW', v: 8, s: 'D' });
+      expect(decision.decisionSummary?.skipComboUsed).toBe(true);
+      expect(decision.decisionSummary?.drawStrategy).toBe('SKIP_DRAW_COMBO');
+    });
+
+    it('should combine skip cards with master card for finishing', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 8, s: 'H' }, // Skip card
+        { v: 8, s: 'S' }, // Matching skip card
+        { v: 15, s: 'S' }, // Master card
+      ];
+      mockGameState.players.human_1.hand = [{ v: 10, s: 'C' }];
+
+      let callCount = 0;
+      mockGetNextAction.mockImplementation(() => {
+        callCount++;
+        if (callCount <= 2) {
+          return {
+            valid: true,
+            type: NextActionType.SKIP_TURN,
+            allowSuitChoice: false,
+            nextPlayerPenaltyCount: 0,
+          };
+        }
+        return {
+          valid: true,
+          type: NextActionType.CHOOSE_SUIT,
+          allowSuitChoice: true,
+          nextPlayerPenaltyCount: 0,
+        };
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards).toHaveLength(3); // 2 skips + 1 master
+      expect(decision.cards[0]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.cards[1]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.cards[2]).toEqual({ type: 'PLAY', v: 15, s: 'S' });
+      expect(decision.decisionSummary?.finishingPotential).toBe('IMMEDIATE');
+      expect(decision.decisionSummary?.skipComboUsed).toBe(true);
+    });
+  });
+
+  describe('Game Ending Strategies', () => {
+    it('should execute finishing move with single card', async () => {
+      mockGameState.players.ai_bot_1.hand = [{ v: 7, s: 'S' }];
+
+      mockGetNextAction.mockReturnValue({
+        valid: true,
+        type: NextActionType.END_TURN,
+        allowSuitChoice: false,
+        nextPlayerPenaltyCount: 0,
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]).toEqual({ type: 'PLAY', v: 7, s: 'S' });
+      expect(decision.decisionSummary?.chosenStrategy).toBe('FINISHING');
+      expect(decision.decisionSummary?.finishingPotential).toBe('IMMEDIATE');
+    });
+
+    it('should use cutting card to finish in endgame', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 7, s: 'S' }, // Cutting card
+        { v: 5, s: 'H' }, // Follow-up card
+      ];
+      mockGameState.players.human_1.hand = [{ v: 10, s: 'C' }];
+
+      let callCount = 0;
+      mockGetNextAction.mockImplementation(() => {
+        callCount++;
+        return {
+          valid: true,
+          type: callCount === 1 ? NextActionType.SKIP_TURN : NextActionType.END_TURN,
+          allowSuitChoice: false,
+          nextPlayerPenaltyCount: 0,
+        };
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]).toEqual({ type: 'PLAY', v: 7, s: 'S' });
+      expect(decision.cards[1]).toEqual({ type: 'PLAY', v: 5, s: 'H' });
+      expect(decision.decisionSummary?.finishingPotential).toBe('IMMEDIATE');
+    });
+
+    it('should use joker for strategic suit change to win', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 50, s: 'R' }, // Red joker
+        { v: 5, s: 'H' }, // Hearts follow-up
+      ];
+      mockGameState.players.human_1.hand = [{ v: 10, s: 'C' }];
+
+      mockGetNextAction.mockReturnValue({
+        valid: true,
+        type: NextActionType.CHOOSE_SUIT,
+        allowSuitChoice: true,
+        nextPlayerPenaltyCount: 0,
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]).toEqual({ type: 'PLAY', v: 50, s: 'R' });
+      expect(decision.cards[1]).toEqual({ type: 'PLAY', v: 5, s: 'H' });
+      expect(['H', 'D']).toContain(decision.newSuit); // Red joker allows H or D
+      expect(decision.decisionSummary?.finishingPotential).toBe('IMMEDIATE');
+    });
+
+    it('should use penalty card to force opponent draw and win', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 2, s: 'H' }, // Penalty card
+        { v: 5, s: 'H' }, // Follow-up
+      ];
+      mockGameState.players.human_1.hand = [{ v: 10, s: 'C' }];
+
+      mockGetNextAction.mockImplementation((args) => {
+        if (args.playedCard.v === 2) {
+          return {
+            valid: true,
+            type: NextActionType.TRANSFER_PENALTY,
+            allowSuitChoice: false,
+            nextPlayerPenaltyCount: 5,
+          };
+        }
+        return {
+          valid: true,
+          type: NextActionType.END_TURN,
+          allowSuitChoice: false,
+          nextPlayerPenaltyCount: 0,
+        };
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]).toEqual({ type: 'PLAY', v: 2, s: 'H' });
+      expect(decision.cards[1]).toEqual({ type: 'PLAY', v: 5, s: 'H' });
+      expect(decision.decisionSummary?.finishingPotential).toBe('IMMEDIATE');
+    });
+  });
+
+  describe('Edge Cases & Error Handling', () => {
+    it('should handle empty deck gracefully', async () => {
+      mockGameState.deck = [];
+      mockGameState.activePenaltyCount = 3;
+      
+      mockGetNextAction.mockReturnValue({ valid: false });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards).toHaveLength(0); // Can't draw from empty deck
+    });
+
+    it('should handle first card of game', async () => {
+      mockGameState.currentCard = null;
+      mockGameState.players.ai_bot_1.hand = [{ v: 10, s: 'C' }];
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]).toEqual({
+        type: 'PLAY',
+        v: 10,
+        s: 'C',
+      });
+    });
+
+    it('should handle all cards being unplayable', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 10, s: 'C' },
+        { v: 11, s: 'D' },
+      ];
+
+      mockGetNextAction.mockReturnValue({ valid: false });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]?.type).toBe('DRAW');
+    });
+
+    it('should handle empty hand', async () => {
+      mockGameState.players.ai_bot_1.hand = [];
+      mockGameState.deck = [{ v: 5, s: 'H' }];
+
+      mockGetNextAction.mockReturnValue({ valid: false });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]?.type).toBe('DRAW');
+      expect(decision.decisionSummary?.chosenStrategy).toBe('STRATEGIC_DRAW');
+    });
+
+    it('should handle all skip cards with no follow-up or deck', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 8, s: 'H' },
+        { v: 8, s: 'S' },
+      ];
+      mockGameState.deck = [];
+
+      mockGetNextAction.mockReturnValue({
+        valid: true,
+        type: NextActionType.SKIP_TURN,
+        allowSuitChoice: false,
+        nextPlayerPenaltyCount: 0,
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards).toHaveLength(2); // Play both skips
+      expect(decision.cards[0]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.cards[1]).toEqual({ type: 'PLAY', v: 8, s: expect.any(String) });
+      expect(decision.decisionSummary?.skipComboUsed).toBe(true);
+    });
+  });
+
+  describe('Multi-Turn Simulation & Look-Ahead', () => {
+    it('should simulate vulnerability after card plays', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 15, s: 'S' }, // Only control card
+        { v: 13, s: 'H' }, // High-value card
+        { v: 12, s: 'H' }, // High-value card
+      ];
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.decisionSummary?.lookAheadDepth).toBe(2);
+      expect(decision.decisionSummary?.riskAssessment).toBeDefined();
+    });
+
+    it('should recognize two-turn win opportunities', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 8, s: 'H' }, // Skip card
+        { v: 5, s: 'H' }, // Follow-up card
+      ];
+
+      mockGetNextAction
+        .mockReturnValueOnce({
+          valid: true,
+          type: NextActionType.SKIP_TURN,
+          allowSuitChoice: false,
+          nextPlayerPenaltyCount: 0,
+        })
+        .mockReturnValueOnce({
+          valid: true,
+          type: NextActionType.END_TURN,
+          allowSuitChoice: false,
+          nextPlayerPenaltyCount: 0,
+        });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.decisionSummary?.finishingPotential).toBe('HIGH');
+    });
+  });
+
+  describe('Penalty Forecasting & Avoidance', () => {
+    it('should handle active penalties strategically', async () => {
+      mockGameState.activePenaltyCount = 5;
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 15, s: 'S' }, // Master card (cancels all)
+        { v: 2, s: 'H' },  // Penalty card (transfers)
+        { v: 7, s: 'S' },  // Regular card
+      ];
+
+      mockGetNextAction.mockImplementation((args) => {
+        if (args.playedCard.v === 15 && args.playedCard.s === 'S') {
+          return {
+            valid: true,
+            type: NextActionType.REDUCE_PENALTY,
+            allowSuitChoice: false,
+            nextPlayerPenaltyCount: 0,
+          };
+        }
+        if (args.playedCard.v === 2) {
+          return {
+            valid: true,
+            type: NextActionType.TRANSFER_PENALTY,
+            allowSuitChoice: false,
+            nextPlayerPenaltyCount: 5,
+          };
+        }
+        return { valid: false };
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0]).toEqual({
+        type: 'PLAY',
+        v: 15,
+        s: 'S',
+      });
+    });
+
+    it('should consider strategic drawing', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 13, s: 'C' }, // High-value, no match
+        { v: 14, s: 'D' }, // High-value, no match
+      ];
+      mockGameState.deck = new Array(20).fill({ v: 5, s: 'H' }); // Good deck
+
+      mockGetNextAction.mockReturnValue({ valid: false });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.decisionSummary?.chosenStrategy).toBe('STRATEGIC_DRAW');
+    });
+  });
+
+  describe('Cutting Strategy', () => {
+    it('should execute cutting when advantageous', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 7, s: 'S' }, // Cutting card
+        { v: 2, s: 'H' }, // Low value
+        { v: 3, s: 'C' }, // Low value
+      ];
+      mockGameState.players.human_1.hand = new Array(6).fill({ v: 12, s: 'D' });
+
+      mockGetNextAction.mockReturnValue({
+        valid: true,
+        type: NextActionType.END_TURN,
+        allowSuitChoice: false,
+        nextPlayerPenaltyCount: 0,
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.cards[0].v).toBeDefined();
+    });
+  });
+
+  describe('Enhanced Suit Selection & Bluffing', () => {
+    it('should choose suits strategically with jokers', async () => {
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 50, s: 'R' }, // Red joker
+        { v: 5, s: 'H' },  // Hearts cards
+        { v: 6, s: 'H' },
+        { v: 7, s: 'D' },  // Diamonds card
+      ];
+
+      mockGetNextAction.mockReturnValue({
+        valid: true,
+        type: NextActionType.CHOOSE_SUIT,
+        allowSuitChoice: true,
+        nextPlayerPenaltyCount: 0,
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.newSuit).toBeDefined();
+      expect(['H', 'D']).toContain(decision.newSuit); // Should choose red suits
+    });
+
+    it('should implement suit bluffing strategy', async () => {
+      const bluffTests = [];
+      
+      for (let i = 0; i < 10; i++) {
+        mockGameState.players.ai_bot_1.hand = [
+          { v: 15, s: 'H' }, // Ace
+          { v: 5, s: 'H' },  // Many hearts
+          { v: 6, s: 'H' },
+          { v: 7, s: 'H' },
+        ];
+
+        mockGetNextAction.mockReturnValue({
+          valid: true,
+          type: NextActionType.CHOOSE_SUIT,
+          allowSuitChoice: true,
+          nextPlayerPenaltyCount: 0,
+        });
+
+        const decision = await makeAIMove(mockGameState);
+        bluffTests.push(decision.newSuit);
+      }
+
+      const hasBluff = bluffTests.some(suit => suit !== 'H');
+      expect(hasBluff).toBe(true); // Should occasionally bluff
+    });
+  });
+
+  describe('Opponent Modeling', () => {
+    it('should track opponent card count and adjust strategy', async () => {
+      mockGameState.players.human_1.hand = new Array(10).fill({ v: 5, s: 'S' });
+      
+      const decision = await makeAIMove(mockGameState);
+      
+      expect(decision.decisionSummary?.opponentThreat).toBe('MEDIUM');
+    });
+
+    it('should detect high-threat opponents', async () => {
+      mockGameState.players.human_1.hand = [{ v: 10, s: 'C' }];
+      
+      const decision = await makeAIMove(mockGameState);
+      
+      expect(decision.decisionSummary?.opponentThreat).toBe('CRITICAL');
+    });
+  });
+
+  describe('Decision Summary & Learning', () => {
+    it('should provide comprehensive decision summaries', async () => {
+      const decision = await makeAIMove(mockGameState);
+
+      expect(decision.decisionSummary).toBeDefined();
+      expect(decision.decisionSummary?.gamePhase).toBeDefined();
+      expect(decision.decisionSummary?.opponentThreat).toBeDefined();
+      expect(decision.decisionSummary?.chosenStrategy).toBeDefined();
+      expect(decision.decisionSummary?.alternativesConsidered).toBeGreaterThan(0);
+      expect(decision.decisionSummary?.lookAheadDepth).toBe(2);
+      expect(decision.decisionSummary?.riskAssessment).toBeDefined();
+      expect(decision.decisionSummary?.finishingPotential).toBeDefined();
+    });
+  });
+
+  describe('Performance & Optimization', () => {
+    it('should handle large hands efficiently', async () => {
+      mockGameState.players.ai_bot_1.hand = new Array(15).fill(0).map((_, i) => ({
+        v: (i % 13) + 2,
+        s: ['H', 'D', 'S', 'C'][i % 4],
+      }));
+
+      const startTime = Date.now();
+      const decision = await makeAIMove(mockGameState);
+      const endTime = Date.now();
+
+      expect(endTime - startTime).toBeLessThan(1000); // Should complete quickly
+      expect(decision.cards).toBeDefined();
+    });
+  });
+
+  describe('AI Configuration', () => {
+    it('should have correct enhanced hard difficulty configuration', () => {
+      expect(AI_CONFIGS.HARD).toEqual({
+        difficulty: AIDifficulty.HARD,
+        thinkingDelay: 2500,
+        errorProbability: 0.002,
+      });
+    });
+  });
+
+  describe('Integration Tests', () => {
+    it('should make consistent strategic decisions across multiple games', async () => {
+      const decisions = [];
+      
+      for (let i = 0; i < 5; i++) {
+        const decision = await makeAIMove(mockGameState);
+        decisions.push(decision);
+        
+        if (decision.cards[0]?.type === 'PLAY') {
+          mockGameState.currentCard = {
+            v: decision.cards[0].v,
+            s: decision.cards[0].s,
+          };
+        }
+      }
+
+      decisions.forEach(decision => {
+        expect(decision.cards).toBeDefined();
+        expect(decision.decisionSummary).toBeDefined();
+      });
+    });
+
+    it('should adapt strategy based on game state changes', async () => {
+      let decision1 = await makeAIMove(mockGameState);
+      const strategy1 = decision1.decisionSummary?.chosenStrategy;
+
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 7, s: 'S' },
+        { v: 8, s: 'H' },
+      ];
+      mockGameState.players.human_1.hand = [{ v: 10, s: 'C' }];
+
+      let decision2 = await makeAIMove(mockGameState);
+      const strategy2 = decision2.decisionSummary?.chosenStrategy;
+
+      expect(strategy1).toBeDefined();
+      expect(strategy2).toBeDefined();
+    });
+  });
+});
