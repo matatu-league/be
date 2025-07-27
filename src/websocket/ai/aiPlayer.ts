@@ -458,21 +458,6 @@ const executeSmartDrawing = async (
       
       return { actions, shouldContinue: true, drawnCards, playedCards };
     }
-    
-    if (gameState.deck.length > 0) {
-      const nextDraw = await executeSmartDrawing(
-        gameState,
-        aiPlayerId,
-        1,
-        expectation,
-        isSkipCombo,
-        skipValue
-      );
-      actions.push(...nextDraw.actions);
-      drawnCards.push(...nextDraw.drawnCards);
-      playedCards.push(...nextDraw.playedCards);
-      return { actions, shouldContinue: nextDraw.playedCards.length > 0, drawnCards, playedCards };
-    }
   }
   
   return { actions, shouldContinue: false, drawnCards, playedCards };
@@ -692,11 +677,28 @@ const makeCompleteAIDecision = async (
   let penalty = gameState.activePenaltyCount || 0;
   let skipComboUsed = false;
   let drawStrategy = '';
-  
+
   const gamePhase = analyzeGamePhase(gameState);
   const opponentModel = buildEnhancedOpponentModel(gameState, aiPlayerId, gamePhase);
-  
   const aiHand = gameState.players[aiPlayerId].hand;
+
+  // Check for empty hand (game over)
+  if (aiHand.length === 0) {
+    return {
+      cards: [],
+      activePenaltyCount: penalty,
+      decisionSummary: {
+        gamePhase: 'ENDGAME',
+        opponentThreat: opponentModel.aboutToWin ? 'HIGH' : 'LOW',
+        chosenStrategy: 'FINISHED',
+        alternativesConsidered: 0,
+        lookAheadDepth: 0,
+        riskAssessment: 'NONE',
+        finishingPotential: 'COMPLETE',
+      },
+    };
+  }
+
   const playableCards = getPlayableCards(aiHand, gameState);
   
   if (penalty > 0) {
@@ -787,7 +789,7 @@ const makeCompleteAIDecision = async (
     drawStrategy = drawResult.shouldContinue ? 'SMART_DRAW_AND_PLAY' : 'STRATEGIC_DRAW';
     
     if (drawResult.shouldContinue && drawResult.drawnCards.length > 0) {
-      const playedCard = drawResult.drawnCards[0];
+      const playedCard = drawResult.playedCards[drawResult.playedCards.length - 1];
       
       const result = getNextAction({
         prevCard: gameState.currentCard,
@@ -799,7 +801,7 @@ const makeCompleteAIDecision = async (
       });
       
       if (result.allowSuitChoice) {
-        const updatedHand = aiHand.filter(c => !drawResult.drawnCards.includes(c));
+        const updatedHand = aiHand.concat(drawResult.drawnCards).filter(c => !drawResult.playedCards.includes(c));
         newSuit = chooseBestSuit(updatedHand, playedCard, gameState, opponentModel);
       }
     }
@@ -897,7 +899,46 @@ const makeCompleteAIDecision = async (
       if (drawResult.playedCards.length > 0) {
         currentCard = drawResult.playedCards[drawResult.playedCards.length - 1];
         updatedGameState = { ...gameState, currentCard };
-        if (gameState.deck.length > 0) {
+        
+        // Check if any remaining hand cards are now playable
+        const remainingHand = afterAllSkipsHand.concat(drawResult.drawnCards).filter(c => !drawResult.playedCards.includes(c));
+        const playableRemaining = getPlayableCards(remainingHand, updatedGameState);
+        
+        if (playableRemaining.length > 0) {
+          const bestRemaining = playableRemaining.reduce((best, current) => {
+            const bestEval = evaluateCardStrategically(best, updatedGameState, aiPlayerId, gamePhase, opponentModel);
+            const currentEval = evaluateCardStrategically(current, updatedGameState, aiPlayerId, gamePhase, opponentModel);
+            return currentEval.score > bestEval.score ? current : best;
+          });
+          
+          actions.push({
+            type: 'PLAY',
+            v: bestRemaining.v,
+            s: bestRemaining.s,
+          });
+          
+          currentCard = bestRemaining;
+          updatedGameState = { ...gameState, currentCard };
+          
+          const result = getNextAction({
+            prevCard: currentCard,
+            playedCard: bestRemaining,
+            isPenaltyActive: false,
+            selectedSuit: gameState.chosenSuit,
+            currentPenaltyCount: 0,
+            nextPlayerPenaltyCount: 0,
+          });
+          
+          if (result.allowSuitChoice) {
+            newSuit = chooseBestSuit(
+              remainingHand.filter(c => c !== bestRemaining),
+              bestRemaining,
+              updatedGameState,
+              opponentModel
+            );
+          }
+        } else if (gameState.deck.length > 0) {
+          // Draw again if no playable cards in hand
           const nextDraw = await executeSmartDrawing(
             updatedGameState,
             aiPlayerId,
