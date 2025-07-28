@@ -178,14 +178,18 @@ export const endGame = async ({
     let client = clients.get(playerId);
     if (client) {
       client.stake = gameState.stake;
+  
+      // Create a shallow clone of gameState without circular Timeout properties
+      const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
+  
       client.ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_OVER,
-          data: { 
-            gameState: { 
-              ...gameState, 
-              gameOverState 
-            } 
+          data: {
+            gameState: {
+              ...safeGameState,
+              gameOverState,
+            },
           },
         }),
       );

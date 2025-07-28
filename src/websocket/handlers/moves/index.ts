@@ -67,15 +67,22 @@ export const handleMove = async ({
   ws,
   data,
 }: WsMoveDataProps): Promise<void> => {
+  
   const { gameId, from, to, cards, newSuit, activePenaltyCount } = data;
 
   const gameState = gameStates.get(gameId);
+
+  
 
   // Basic game state validations
   if (!gameState) {
     ws.send(JSON.stringify({ type: 'ERROR', message: 'Game not found' }));
     return;
   }
+
+  const isAiBot = gameState.currentTurn.match('ai_bot');
+
+
 
   if (!gameState.players[from]) {
     ws.send(
@@ -92,7 +99,6 @@ export const handleMove = async ({
     newSuit,
     activePenaltyCount,
   );
-
 
   if (!validationResult.isValid) {
     ws.send(
@@ -117,7 +123,6 @@ export const handleMove = async ({
   // Validate deck state using separated reshuffle module
   const totalDrawCards = cards.filter((card) => card.type === 'DRAW').length;
   const deckValidation = validateDeckState(gameState, totalDrawCards);
-
 
   console.log('deckValidation.isValid=====1', deckValidation.isValid);
 
@@ -224,26 +229,24 @@ export const handleMove = async ({
 
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
-
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {
-      const client = clients.get(playerId);
-      
-      
-      if (client?.ws?.readyState === 1) {
-        client.ws.send(
-          JSON.stringify({
-            type: WebSocketMessageType.MOVE,
-            data: { gameState: cleanGameState },
-          }),
-        );
-      }
+    const client = clients.get(playerId);
+
+    if (client?.ws?.readyState === 1) {
+      client.ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.MOVE,
+          data: { gameState: cleanGameState },
+        }),
+      );
+    }
     // }
   });
 
-  
-
   // STEP 7: Reset penalty count after processing move (if it was resolved)
-  gameState.activePenaltyCount = 0;
 
+  if (!isAiBot) {
+    gameState.activePenaltyCount = 0;
+  }
 };

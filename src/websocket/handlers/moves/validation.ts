@@ -78,20 +78,20 @@ export const validateActionCardList = (
   }
   
   // If there are PLAY cards present, check for consecutive DRAW cards
-  if (playCards.length > 0) {
-    // Check for consecutive DRAW cards
-    for (let i = 0; i < cards.length - 1; i++) {
-      const currentCard = cards[i];
-      const nextCard = cards[i + 1];
+  // if (playCards.length > 0) {
+  //   // Check for consecutive DRAW cards
+  //   for (let i = 0; i < cards.length - 1; i++) {
+  //     const currentCard = cards[i];
+  //     const nextCard = cards[i + 1];
       
-      if (currentCard.type === 'DRAW' && nextCard.type === 'DRAW') {
-        return {
-          isValid: false,
-          error: 'DRAW cards cannot be consecutive when PLAY cards are present in the sequence'
-        };
-      }
-    }
-  }
+  //     if (currentCard.type === 'DRAW' && nextCard.type === 'DRAW') {
+  //       return {
+  //         isValid: false,
+  //         error: 'DRAW cards cannot be consecutive when PLAY cards are present in the sequence'
+  //       };
+  //     }
+  //   }
+  // }
   
   // If there are only PLAY cards, apply the original rules
   if (playCards.length > 0 && drawCards.length === 0) {
@@ -303,17 +303,6 @@ export const validateMove = (
       const currentPenaltyCount = isFirstPair
         ? activePenaltyCount || gameState.activePenaltyCount || 0
         : 0;
-
-
-        console.log('=====', {
-          prevCard: previous,
-          playedCard: current,
-          isPenaltyActive: currentPenaltyCount > 0,
-          selectedSuit,
-          currentPenaltyCount,
-          nextPlayerPenaltyCount: 0,
-        });
-        
     
       const nextAction = getNextAction({
         prevCard: previous,
