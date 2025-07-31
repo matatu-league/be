@@ -189,59 +189,6 @@ export const processAITurnIfNeeded = async (
   }
 };
 
-// Validate AI decisions to ensure they follow game rules
-const validateAIDecision = (
-  decision: any,
-  gameState: GameState,
-  playerId: string,
-): boolean => {
-  const player = gameState.players[playerId];
-  if (!player) return false;
-
-  if (decision.action === 'DRAW') {
-    return typeof decision.drawCount === 'number' && decision.drawCount > 0;
-  }
-
-  if (decision.action === 'PLAY') {
-    if (
-      !decision.cards ||
-      !Array.isArray(decision.cards) ||
-      decision.cards.length === 0
-    ) {
-      return false;
-    }
-
-    // Check if AI actually has the cards it wants to play
-    const aiHand = player.hand || [];
-    return decision.cards.every((playCard: any) =>
-      aiHand.some(
-        (handCard: any) =>
-          handCard.v === playCard.v && handCard.s === playCard.s,
-      ),
-    );
-  }
-
-  return false;
-};
-
-const broadcastToHumanPlayers = (gameId: string, message: any): void => {
-  const gameState = gameStates.get(gameId);
-  if (!gameState) return;
-
-  Object.keys(gameState.players).forEach((playerId) => {
-    const player = gameState.players[playerId];
-    if (!player.isAI) {
-      const client = clients.get(playerId);
-      if (client?.ws?.readyState === 1) {
-        try {
-          client.ws.send(JSON.stringify(message));
-        } catch (error) {
-          console.error(`Error sending message to player ${playerId}:`, error);
-        }
-      }
-    }
-  });
-};
 
 export const getAvailableAIUsers = async (): Promise<any[]> => {
   try {

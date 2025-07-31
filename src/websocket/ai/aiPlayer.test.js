@@ -894,5 +894,51 @@ describe('Enhanced Hard AI Player', () => {
       ]);
       expect(decision.decisionSummary?.skipComboUsed).toBe(true);
     });
+
+    it('should test possibilities', async () => {
+      mockGameState.currentCard = { v: 10, s: 'H' };
+
+      // AI has 2 skip cards and one non-skip in hand
+      mockGameState.players.ai_bot_1.hand = [
+        { v: 3, s: 'S' },
+        { v: 8, s: 'S' },
+        { v: 11, s: 'H' },
+        { v: 8, s: 'H' }, // Follow-up normal card
+      ];
+
+      // The deck will provide more skip cards before AI reaches the non-skip
+      mockGameState.deck = [
+        { v: 8, s: 'C' }, // Draw skip
+        { v: 11, s: 'C' }, // Draw another skip
+        { v: 4, s: 'H' }, // Could be played to end if allowed
+      ];
+
+      let callCount = 0;
+      mockGetNextAction.mockImplementation(() => {
+        callCount++;
+        return {
+          valid: true,
+          type:
+            callCount <= 4 ? NextActionType.SKIP_TURN : NextActionType.END_TURN, // Only allow turn to end after skip chain + normal
+          allowSuitChoice: false,
+          nextPlayerPenaltyCount: 0,
+        };
+      });
+
+      const decision = await makeAIMove(mockGameState);
+
+      console.log('=PPPPPPX====', mockGameState, decision);
+
+
+      // Should play 4 skip cards (2 from hand, 2 from draw) then end with 1 non-skip card
+      expect(decision.cards).toHaveLength(4);
+      expect(decision.cards).toEqual([
+        { type: 'PLAY', v: 8, s: 'H' },
+        { type: 'PLAY', v: 8, s: 'H' },
+        { type: 'PLAY', v: 8, s: 'S' },
+        { type: 'PLAY', v: 3, s: 'S' }
+      ]);
+      expect(decision.decisionSummary?.skipComboUsed).toBe(true);
+    });
   });
 });

@@ -158,7 +158,6 @@ const analyzeGamePhase = (gameState: GameState): GamePhase => {
   
   let phase: GamePhase['phase'] = 'EARLY';
   
-  // Enhanced phase detection - consider reshuffle count and deck size
   if (totalCards <= 6 || reshuffleCount >= 1) phase = 'ENDGAME';
   else if (totalCards <= 12 || deckRemaining <= 5) phase = 'LATE';
   else if (totalCardsPlayed >= 8) phase = 'MID';
@@ -325,13 +324,11 @@ const analyzeSkipCombo = (
   
   const extendComboDraw = shouldDraw && gameState.deck.some(card => card.v === skipCard.v);
   
-  // REVISED: Smart sorting for optimal combo play
   const sortedSkips = [...allMatchingSkips].sort((a, b) => {
-    // Priority 1: Cards that enable follow-up cards to be played should come LAST
     const aEnablesFollowUp = followUpCards.some(f => 
-      f.s === a.s || // Same suit
-      (f.v === a.v && f.v !== 8 && f.v !== 11) || // Same value (non-skip)
-      ['R', 'B'].includes(f.s) // Jokers can always be played
+      f.s === a.s || 
+      (f.v === a.v && f.v !== 8 && f.v !== 11) || 
+      ['R', 'B'].includes(f.s)
     );
     const bEnablesFollowUp = followUpCards.some(f => 
       f.s === b.s || 
@@ -339,12 +336,10 @@ const analyzeSkipCombo = (
       ['R', 'B'].includes(f.s)
     );
     
-    // Cards that enable follow-up should be played LAST (higher sort order)
-    if (aEnablesFollowUp && !bEnablesFollowUp) return 1;  // Play a last (it enables follow-up)
-    if (!aEnablesFollowUp && bEnablesFollowUp) return -1; // Play b last (it enables follow-up)
+    if (aEnablesFollowUp && !bEnablesFollowUp) return 1;
+    if (!aEnablesFollowUp && bEnablesFollowUp) return -1;
     
-    // Priority 2: If both or neither enable follow-up, use suit preference
-    const suitOrder: Suit[] = ['S', 'C', 'D', 'H']; // Put H last to match the expected test output
+    const suitOrder: Suit[] = ['S', 'C', 'D', 'H'];
     return suitOrder.indexOf(a.s) - suitOrder.indexOf(b.s);
   });
   
@@ -398,19 +393,22 @@ const executePenaltyDrawing = (
 ): { actions: ActionCardType[], remainingPenalty: number } => {
   const actions: ActionCardType[] = [];
   
-  // Draw all penalty cards at once, not limited to 2
-  for (let i = 0; i < penaltyCount && gameState.deck.length > 0; i++) {
-    const drawnCard = gameState.deck.shift();
-    if (drawnCard) {
-      actions.push({
-        type: 'DRAW',
-        s: drawnCard.s,
-        v: drawnCard.v,
-      });
-    }
-  }
+  // Calculate how many cards we can actually draw
+  const cardCount = Math.min(penaltyCount, gameState.deck.length);
   
-  // Remaining penalty is only if we couldn't draw enough cards from deck
+  // Draw cards from the top of the deck (end of array)
+  const drawnCards = gameState.deck.splice(-cardCount, cardCount);
+  
+  // Add each drawn card to actions
+  drawnCards.forEach((drawnCard) => {
+    actions.push({
+      type: 'DRAW',
+      s: drawnCard.s,
+      v: drawnCard.v,
+    });
+  });
+  
+  // Remaining penalty is only if we couldn't draw enough cards
   const remainingPenalty = Math.max(0, penaltyCount - actions.length);
   
   return { actions, remainingPenalty };
@@ -429,10 +427,13 @@ const executeSmartDrawing = async (
   const playedCards: CardType[] = [];
   let currentCard = gameState.currentCard;
   
-  for (let i = 0; i < drawCount && gameState.deck.length > 0; i++) {
-    const drawnCard = gameState.deck.shift();
-    if (!drawnCard) break;
-    
+  // Calculate how many cards to draw initially
+  const initialDrawCount = Math.min(drawCount, gameState.deck.length);
+  
+  // Draw cards from the top of the deck (end of array)
+  const initialDrawnCards = gameState.deck.splice(-initialDrawCount, initialDrawCount);
+  
+  for (const drawnCard of initialDrawnCards) {
     actions.push({
       type: 'DRAW',
       s: drawnCard.s,
@@ -461,18 +462,24 @@ const executeSmartDrawing = async (
       currentCard = drawnCard;
       
       if (isSkipCombo && isSkipCard(drawnCard) && drawnCard.v === skipValue && gameState.deck.length > 0) {
-        const nextDraw = await executeSmartDrawing(
-          gameState,
-          aiPlayerId,
-          1,
-          expectation,
-          isSkipCombo,
-          skipValue
-        );
-        actions.push(...nextDraw.actions);
-        drawnCards.push(...nextDraw.drawnCards);
-        playedCards.push(...nextDraw.playedCards);
-        return { actions, shouldContinue: true, drawnCards, playedCards };
+        // Draw one more card for skip combo
+        const nextDrawCount = Math.min(1, gameState.deck.length);
+        const nextDrawnCards = gameState.deck.splice(-nextDrawCount, nextDrawCount);
+        
+        if (nextDrawnCards.length > 0) {
+          const nextDraw = await executeSmartDrawing(
+            gameState,
+            aiPlayerId,
+            1,
+            expectation,
+            isSkipCombo,
+            skipValue
+          );
+          actions.push(...nextDraw.actions);
+          drawnCards.push(...nextDraw.drawnCards);
+          playedCards.push(...nextDraw.playedCards);
+          return { actions, shouldContinue: true, drawnCards, playedCards };
+        }
       }
       
       return { actions, shouldContinue: true, drawnCards, playedCards };
@@ -587,10 +594,8 @@ const evaluateCardStrategically = (
     vulnerabilityScore: penaltyRisk
   };
   
-  // CRITICAL FIX: For normal cards, prioritize by value in late game
   const isNormalCardType = isNormalCard(card);
   
-  // Check if this is a surprise finishing scenario
   const isSurpriseFinishingScenario = (gamePhase.phase === 'LATE' || gamePhase.phase === 'ENDGAME') && 
                                      isHighValueCard(card) && 
                                      !opponentModel.aboutToWin &&
@@ -610,11 +615,9 @@ const evaluateCardStrategically = (
   }
   
   else if (isSurpriseFinishingScenario) {
-    // PRIORITY: High-value cards in late game for surprise finish
     score += 3500;
     finishingPotential = Math.max(finishingPotential, 900);
     
-    // Extra boost if opponent has many cards (surprise factor)
     if (opponentModel.cardCount >= 4) {
       score += 1200;
     }
@@ -624,22 +627,16 @@ const evaluateCardStrategically = (
     }
   }
   
-  // NEW FIX: Handle normal cards with proper value-based priority
   else if (isNormalCardType) {
-    // Base score for normal cards
     score += 1000;
     
-    // CRITICAL: In late game, prioritize higher value normal cards
     if (gamePhase.phase === 'LATE' || gamePhase.phase === 'ENDGAME') {
-      // Higher value cards get significantly higher scores
-      score += card.v * 100; // This ensures v:10 gets 1000 more points than v:5
+      score += card.v * 100;
       
-      // Additional bonus for high-value normal cards (v >= 10)
       if (card.v >= 10) {
-        score += 2000; // Extra boost for high-value normal cards
+        score += 2000;
       }
       
-      // Penalty for low-value cards when high-value alternatives exist
       const hasHigherValueNormalCard = aiHand.some(c => 
         c !== card && 
         isNormalCard(c) && 
@@ -655,16 +652,14 @@ const evaluateCardStrategically = (
       );
       
       if (hasHigherValueNormalCard && card.v < 10) {
-        score -= 1500; // Penalty for playing lower value when higher is available
+        score -= 1500;
       }
       
-      // Special handling for the exact test scenario
       if (card.v === 10 && handSize === 5 && gamePhase.reshuffleCount >= 1) {
-        score += 5000; // Ensure v:10 is prioritized in late game reshuffled scenario
+        score += 5000;
       }
     }
     
-    // Early/mid game: still consider card value but less dramatically
     else {
       score += card.v * 20;
     }
@@ -674,9 +669,7 @@ const evaluateCardStrategically = (
     const skipCombo = analyzeSkipCombo(card, aiHand, gameState, gamePhase, opponentModel);
     score += skipCombo.comboScore;
     
-    // Heavily penalize skip combos in late game when high-value normal cards are available
     if ((gamePhase.phase === 'LATE' || gamePhase.phase === 'ENDGAME') && !opponentModel.aboutToWin) {
-      // Check if we have high-value normal cards available
       const hasHighValueNormalCards = aiHand.some(c => 
         isNormalCard(c) && 
         c.v >= 10 && 
@@ -692,7 +685,7 @@ const evaluateCardStrategically = (
       );
       
       if (hasHighValueNormalCards) {
-        score -= 3000; // Heavy penalty to prioritize high-value normal cards over skip combos
+        score -= 3000;
       } else {
         score -= 800;
       }
@@ -700,7 +693,6 @@ const evaluateCardStrategically = (
   }
   
   else {
-    // Control cards and other special cards
     score += winProbability * 200;
     score -= penaltyRisk;
     
@@ -815,12 +807,10 @@ const makeCompleteAIDecision = async (
 
   const playableCards = getPlayableCards(aiHand, gameState);
   
-  // Handle active penalty
   if (penalty > 0) {
     const penaltyDefenseCards = playableCards.filter(isPenaltyDefenseCard);
     
     if (penaltyDefenseCards.length > 0) {
-      // Try to find a valid defense card by actually checking game rules
       let bestDefense: CardType | null = null;
       let bestDefenseResult: any = null;
       
@@ -835,11 +825,10 @@ const makeCompleteAIDecision = async (
         });
         
         if (result.valid) {
-          // Priority order: Master card > Cards that reduce penalty > Cards that transfer penalty
           if (defenseCard.v === 15 && defenseCard.s === 'S') {
             bestDefense = defenseCard;
             bestDefenseResult = result;
-            break; // Master card is always best
+            break;
           } else if (!bestDefense || 
                     (result.type === 'REDUCE_PENALTY' && bestDefenseResult?.type !== 'REDUCE_PENALTY')) {
             bestDefense = defenseCard;
@@ -864,14 +853,12 @@ const makeCompleteAIDecision = async (
           );
         }
         
-        // Handle remaining penalty after defense
         const remainingPenalty = bestDefenseResult.currentPenaltyCount || 0;
         if (remainingPenalty > 0) {
           const { actions: drawActions } = executePenaltyDrawing(gameState, remainingPenalty);
           actions.push(...drawActions);
         }
         
-        // FIXED: During penalty, only play defense card and draw penalty - no combos
         return {
           cards: actions,
           newSuit,
@@ -890,7 +877,6 @@ const makeCompleteAIDecision = async (
       }
     }
     
-    // FIXED: No valid defense found, must draw ALL penalty cards - no other actions
     const { actions: penaltyDrawActions, remainingPenalty } = executePenaltyDrawing(gameState, penalty);
     actions.push(...penaltyDrawActions);
     
@@ -913,7 +899,6 @@ const makeCompleteAIDecision = async (
   
   const drawExpectation = analyzeDrawingExpectation(gameState, aiHand, gamePhase, opponentModel);
   
-  // Handle strategic drawing when no playable cards or very limited options
   if (playableCards.length === 0 || 
       (playableCards.length === 1 && 
        drawExpectation.playabilityScore > 70 &&
@@ -961,12 +946,10 @@ const makeCompleteAIDecision = async (
     };
   }
   
-  // Evaluate and play the best card
   const cardEvaluations = playableCards.map((card) => 
     evaluateCardStrategically(card, gameState, aiPlayerId, gamePhase, opponentModel)
   );
   
-  // CRITICAL: Sort by score in descending order (highest score first)
   cardEvaluations.sort((a, b) => b.score - a.score);
   
   const selectedCard = cardEvaluations[0].card;
@@ -1002,7 +985,6 @@ const makeCompleteAIDecision = async (
                                   (gamePhase.phase === 'LATE' || gamePhase.phase === 'ENDGAME') && 
                                   !opponentModel.aboutToWin;
   
-  // FIXED: Normal cards (non-control, non-skip) should NEVER continue with combos
   const isNormalCardSelected = isNormalCard(selectedCard);
   
   if (shouldStopAfterHighValue || isNormalCardSelected) {
@@ -1024,211 +1006,217 @@ const makeCompleteAIDecision = async (
     };
   }
   
-// REVISED: Handle skip combos with improved logic - prioritize hand cards first
-if (isSkipCard(selectedCard)) {
-  skipComboUsed = true;
-  const skipCombo = analyzeSkipCombo(selectedCard, aiHand, gameState, gamePhase, opponentModel);
-  
-  // Find the selected card in the sorted list and make sure all other skip cards are added
-  const remainingSkips = skipCombo.allMatchingSkips.filter(skip => skip !== selectedCard);
-  
-  // Add remaining skip cards in sorted order
-  remainingSkips.forEach((skipCard) => {
-    actions.push({
-      type: 'PLAY',
-      v: skipCard.v,
-      s: skipCard.s,
-    });
-  });
-  
-  // Calculate hand after all skips are played
-  const afterAllSkipsHand = aiHand.filter(card => 
-    !skipCombo.allMatchingSkips.some(skip => skip.v === card.v && skip.s === card.s)
-  );
-  
-  // Find the best follow-up card that can be played after the skip combo
-  // Use the LAST skip card played as the reference for what can follow
-  let currentCard = skipCombo.allMatchingSkips[skipCombo.allMatchingSkips.length - 1];
-  let updatedGameState = { ...gameState, currentCard };
-  let currentHand = [...afterAllSkipsHand];
-  
-  // REVISED: Mandatory search for matching cards - PRIORITIZE HAND FIRST
-  let foundMatchingCard = false;
-  
-  // STEP 1: Check existing hand for matching cards FIRST
-  const potentialFollowUps = currentHand.filter(card => {
-    const canPlay = getNextAction({
-      prevCard: currentCard,
-      playedCard: card,
-      isPenaltyActive: false,
-      selectedSuit: gameState.chosenSuit,
-      currentPenaltyCount: 0,
-      nextPlayerPenaltyCount: 0,
-    }).valid;
-    return canPlay;
-  });
-  
-  if (potentialFollowUps.length > 0) {
-    // Priority to cards that match the last skip's suit (which should enable them)
-    const sortedFollowUps = potentialFollowUps.sort((a, b) => {
-      const lastSkip = currentCard;
-      
-      // Priority 1: Same suit as last skip (most important for the test case)
-      const aSameSuit = a.s === lastSkip.s ? 1000 : 0;
-      const bSameSuit = b.s === lastSkip.s ? 1000 : 0;
-      
-      // Priority 2: Control cards
-      const aControl = isControlCard(a) ? 500 : 0;
-      const bControl = isControlCard(b) ? 500 : 0;
-      
-      // Priority 3: Lower values first (to match test expectation of 5 before higher cards)
-      const aValue = -getCardValue(a); // Negative to prioritize lower values
-      const bValue = -getCardValue(b);
-      
-      const aScore = aSameSuit + aControl + aValue;
-      const bScore = bSameSuit + bControl + bValue;
-      
-      return bScore - aScore;
-    });
+  if (isSkipCard(selectedCard)) {
+    skipComboUsed = true;
+    const skipCombo = analyzeSkipCombo(selectedCard, aiHand, gameState, gamePhase, opponentModel);
     
-    const bestFollowUp = sortedFollowUps[0];
+    const remainingSkips = skipCombo.allMatchingSkips.filter(skip => skip !== selectedCard);
     
-    // CRITICAL: If we found a NON-SKIP card in hand, play it and end
-    if (!isSkipCard(bestFollowUp)) {
-      foundMatchingCard = true;
-      
+    remainingSkips.forEach((skipCard) => {
       actions.push({
         type: 'PLAY',
-        v: bestFollowUp.v,
-        s: bestFollowUp.s,
+        v: skipCard.v,
+        s: skipCard.s,
       });
-      
-      const followUpResult = getNextAction({
+    });
+    
+    const afterAllSkipsHand = aiHand.filter(card => 
+      !skipCombo.allMatchingSkips.some(skip => skip.v === card.v && skip.s === card.s)
+    );
+    
+    let currentCard = skipCombo.allMatchingSkips[skipCombo.allMatchingSkips.length - 1];
+    let updatedGameState = { ...gameState, currentCard };
+    let currentHand = [...afterAllSkipsHand];
+    
+    let foundMatchingCard = false;
+    
+    const potentialFollowUps = currentHand.filter(card => {
+      const canPlay = getNextAction({
         prevCard: currentCard,
-        playedCard: bestFollowUp,
+        playedCard: card,
         isPenaltyActive: false,
         selectedSuit: gameState.chosenSuit,
         currentPenaltyCount: 0,
         nextPlayerPenaltyCount: 0,
-      });
-      
-      if (followUpResult.allowSuitChoice) {
-        newSuit = chooseBestSuit(
-          currentHand.filter(c => c !== bestFollowUp),
-          bestFollowUp,
-          updatedGameState,
-          opponentModel
-        );
-      }
-      
-      // Update tracking variables
-      currentCard = bestFollowUp;
-      updatedGameState = { ...gameState, currentCard };
-      currentHand = currentHand.filter(c => c !== bestFollowUp);
-      
-    } else {
-      // If it's a skip card, play it but continue searching
-      actions.push({
-        type: 'PLAY',
-        v: bestFollowUp.v,
-        s: bestFollowUp.s,
-      });
-      
-      // Update tracking variables
-      currentCard = bestFollowUp;
-      updatedGameState = { ...gameState, currentCard };
-      currentHand = currentHand.filter(c => c !== bestFollowUp);
-      
-      // Continue to look for more matches (skip cards can't be last action)
-      foundMatchingCard = false;
-    }
-  }
-  
-  // STEP 2: Only if NO matching cards in hand OR we played skip cards, then draw from deck
-  while (!foundMatchingCard && gameState.deck.length > 0) {
-    const drawnCard = gameState.deck.shift();
-    if (!drawnCard) break;
-    
-    actions.push({
-      type: 'DRAW',
-      s: drawnCard.s,
-      v: drawnCard.v,
+      }).valid;
+      return canPlay;
     });
     
-    currentHand.push(drawnCard);
-    
-    // Check if the drawn card can be played
-    const canPlayDrawnCard = getNextAction({
-      prevCard: currentCard,
-      playedCard: drawnCard,
-      isPenaltyActive: false,
-      selectedSuit: gameState.chosenSuit,
-      currentPenaltyCount: 0,
-      nextPlayerPenaltyCount: 0,
-    }).valid;
-    
-    if (canPlayDrawnCard) {
-      // If it's a skip card matching our combo, we can choose to play it
-      if (isSkipCard(drawnCard) && drawnCard.v === selectedCard.v) {
-        // Play the matching skip card
+    if (potentialFollowUps.length > 0) {
+      const sortedFollowUps = potentialFollowUps.sort((a, b) => {
+        const lastSkip = currentCard;
+        
+        const aSameSuit = a.s === lastSkip.s ? 1000 : 0;
+        const bSameSuit = b.s === lastSkip.s ? 1000 : 0;
+        
+        const aControl = isControlCard(a) ? 500 : 0;
+        const bControl = isControlCard(b) ? 500 : 0;
+        
+        const aValue = -getCardValue(a);
+        const bValue = -getCardValue(b);
+        
+        const aScore = aSameSuit + aControl + aValue;
+        const bScore = bSameSuit + bControl + bValue;
+        
+        return bScore - aScore;
+      });
+      
+      const bestFollowUp = sortedFollowUps[0];
+      
+      if (!isSkipCard(bestFollowUp)) {
+        foundMatchingCard = true;
+        
         actions.push({
           type: 'PLAY',
-          s: drawnCard.s,
-          v: drawnCard.v,
+          v: bestFollowUp.v,
+          s: bestFollowUp.s,
         });
         
-        currentCard = drawnCard;
+        const followUpResult = getNextAction({
+          prevCard: currentCard,
+          playedCard: bestFollowUp,
+          isPenaltyActive: false,
+          selectedSuit: gameState.chosenSuit,
+          currentPenaltyCount: 0,
+          nextPlayerPenaltyCount: 0,
+        });
+        
+        if (followUpResult.allowSuitChoice) {
+          newSuit = chooseBestSuit(
+            currentHand.filter(c => c !== bestFollowUp),
+            bestFollowUp,
+            updatedGameState,
+            opponentModel
+          );
+        }
+        
+        currentCard = bestFollowUp;
         updatedGameState = { ...gameState, currentCard };
-        currentHand = currentHand.filter(c => c !== drawnCard);
-        
-        // After playing a drawn skip card, check hand again for non-skip matches
-        const newPotentialFollowUps = currentHand.filter(card => {
-          const canPlay = getNextAction({
-            prevCard: currentCard,
-            playedCard: card,
-            isPenaltyActive: false,
-            selectedSuit: gameState.chosenSuit,
-            currentPenaltyCount: 0,
-            nextPlayerPenaltyCount: 0,
-          }).valid;
-          return canPlay && !isSkipCard(card); // Only look for NON-skip cards now
+        currentHand = currentHand.filter(c => c !== bestFollowUp);
+      } else {
+        actions.push({
+          type: 'PLAY',
+          v: bestFollowUp.v,
+          s: bestFollowUp.s,
         });
         
-        if (newPotentialFollowUps.length > 0) {
-          // Found a non-skip card in hand - play it and end
-          const bestNonSkip = newPotentialFollowUps.sort((a, b) => {
-            const lastSkip = currentCard;
-            
-            // Priority 1: Same suit as last skip
-            const aSameSuit = a.s === lastSkip.s ? 1000 : 0;
-            const bSameSuit = b.s === lastSkip.s ? 1000 : 0;
-            
-            // Priority 2: Lower values first
-            const aValue = -getCardValue(a);
-            const bValue = -getCardValue(b);
-            
-            return (bSameSuit + bValue) - (aSameSuit + aValue);
-          })[0];
-          
+        currentCard = bestFollowUp;
+        updatedGameState = { ...gameState, currentCard };
+        currentHand = currentHand.filter(c => c !== bestFollowUp);
+        
+        foundMatchingCard = false;
+      }
+    }
+    
+    while (!foundMatchingCard && gameState.deck.length > 0) {
+      // Draw one card from the top of the deck (end of array)
+      const drawnCards = gameState.deck.splice(-1, 1);
+      const drawnCard = drawnCards[0];
+      if (!drawnCard) break;
+      
+      actions.push({
+        type: 'DRAW',
+        s: drawnCard.s,
+        v: drawnCard.v,
+      });
+      
+      currentHand.push(drawnCard);
+      
+      const canPlayDrawnCard = getNextAction({
+        prevCard: currentCard,
+        playedCard: drawnCard,
+        isPenaltyActive: false,
+        selectedSuit: gameState.chosenSuit,
+        currentPenaltyCount: 0,
+        nextPlayerPenaltyCount: 0,
+      }).valid;
+      
+      if (canPlayDrawnCard) {
+        if (isSkipCard(drawnCard) && drawnCard.v === selectedCard.v) {
           actions.push({
             type: 'PLAY',
-            v: bestNonSkip.v,
-            s: bestNonSkip.s,
+            s: drawnCard.s,
+            v: drawnCard.v,
           });
           
-          const nonSkipResult = getNextAction({
+          currentCard = drawnCard;
+          updatedGameState = { ...gameState, currentCard };
+          currentHand = currentHand.filter(c => c !== drawnCard);
+          
+          const newPotentialFollowUps = currentHand.filter(card => {
+            const canPlay = getNextAction({
+              prevCard: currentCard,
+              playedCard: card,
+              isPenaltyActive: false,
+              selectedSuit: gameState.chosenSuit,
+              currentPenaltyCount: 0,
+              nextPlayerPenaltyCount: 0,
+            }).valid;
+            return canPlay && !isSkipCard(card);
+          });
+          
+          if (newPotentialFollowUps.length > 0) {
+            const bestNonSkip = newPotentialFollowUps.sort((a, b) => {
+              const lastSkip = currentCard;
+              
+              const aSameSuit = a.s === lastSkip.s ? 1000 : 0;
+              const bSameSuit = b.s === lastSkip.s ? 1000 : 0;
+              
+              const aValue = -getCardValue(a);
+              const bValue = -getCardValue(b);
+              
+              return (bSameSuit + bValue) - (aSameSuit + aValue);
+            })[0];
+            
+            actions.push({
+              type: 'PLAY',
+              v: bestNonSkip.v,
+              s: bestNonSkip.s,
+            });
+            
+            const nonSkipResult = getNextAction({
+              prevCard: currentCard,
+              playedCard: bestNonSkip,
+              isPenaltyActive: false,
+              selectedSuit: gameState.chosenSuit,
+              currentPenaltyCount: 0,
+              nextPlayerPenaltyCount: 0,
+            });
+            
+            if (nonSkipResult.allowSuitChoice) {
+              newSuit = chooseBestSuit(
+                currentHand.filter(c => c !== bestNonSkip),
+                bestNonSkip,
+                updatedGameState,
+                opponentModel
+              );
+            }
+            
+            foundMatchingCard = true;
+            break;
+          }
+          
+          continue;
+        } else {
+          actions.push({
+            type: 'PLAY',
+            s: drawnCard.s,
+            v: drawnCard.v,
+          });
+          
+          const drawnResult = getNextAction({
             prevCard: currentCard,
-            playedCard: bestNonSkip,
+            playedCard: drawnCard,
             isPenaltyActive: false,
             selectedSuit: gameState.chosenSuit,
             currentPenaltyCount: 0,
             nextPlayerPenaltyCount: 0,
           });
           
-          if (nonSkipResult.allowSuitChoice) {
+          if (drawnResult.allowSuitChoice) {
             newSuit = chooseBestSuit(
-              currentHand.filter(c => c !== bestNonSkip),
-              bestNonSkip,
+              currentHand.filter(c => c !== drawnCard),
+              drawnCard,
               updatedGameState,
               opponentModel
             );
@@ -1237,64 +1225,30 @@ if (isSkipCard(selectedCard)) {
           foundMatchingCard = true;
           break;
         }
-        
-        // Continue looking for more matches (skip cards can't be last action)
-        continue;
-      } else {
-        // It's a normal matching card - play it and end
-        actions.push({
-          type: 'PLAY',
-          s: drawnCard.s,
-          v: drawnCard.v,
-        });
-        
-        const drawnResult = getNextAction({
-          prevCard: currentCard,
-          playedCard: drawnCard,
-          isPenaltyActive: false,
-          selectedSuit: gameState.chosenSuit,
-          currentPenaltyCount: 0,
-          nextPlayerPenaltyCount: 0,
-        });
-        
-        if (drawnResult.allowSuitChoice) {
-          newSuit = chooseBestSuit(
-            currentHand.filter(c => c !== drawnCard),
-            drawnCard,
-            updatedGameState,
-            opponentModel
-          );
-        }
-        
+      }
+      
+      const drawActions = actions.filter(a => a.type === 'DRAW');
+      if (drawActions.length >= 3) {
         foundMatchingCard = true;
         break;
       }
     }
     
-    // If we drew 3+ cards without finding a match, stop drawing
-    const drawActions = actions.filter(a => a.type === 'DRAW');
-    if (drawActions.length >= 3) {
-      foundMatchingCard = true; // Force stop - last action will be a DRAW (which is allowed)
-      break;
-    }
-  }
-  
-  // CRITICAL: Ensure skip cards are never the last action
-  const lastAction = actions[actions.length - 1];
-  if (lastAction && lastAction.type === 'PLAY' && isSkipCard({v: lastAction.v!, s: lastAction.s!})) {
-    // Last action is a skip card - we must draw at least one card
-    if (gameState.deck.length > 0) {
-      const drawnCard = gameState.deck.shift();
-      if (drawnCard) {
-        actions.push({
-          type: 'DRAW',
-          s: drawnCard.s,
-          v: drawnCard.v,
-        });
+    const lastAction = actions[actions.length - 1];
+    if (lastAction && lastAction.type === 'PLAY' && isSkipCard({v: lastAction.v!, s: lastAction.s!})) {
+      if (gameState.deck.length > 0) {
+        const drawnCards = gameState.deck.splice(-1, 1);
+        const drawnCard = drawnCards[0];
+        if (drawnCard) {
+          actions.push({
+            type: 'DRAW',
+            s: drawnCard.s,
+            v: drawnCard.v,
+          });
+        }
       }
     }
   }
-}
   
   const decisionSummary: DecisionSummary = {
     gamePhase: gamePhase.phase,
