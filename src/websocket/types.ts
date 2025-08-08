@@ -1,6 +1,111 @@
 // Type Definitions
 import { WebSocket } from 'ws';
 
+
+export enum AIDifficulty {
+  HARD = 'HARD',
+}
+
+export interface AIConfig {
+  difficulty: AIDifficulty;
+  thinkingDelay: number;
+  errorProbability: number;
+}
+
+
+export interface AIDecision {
+  cards?: ActionCardType[];
+  newSuit?: Suit;
+  activePenaltyCount?: number;
+  drawCount?: number;
+  decisionSummary?: DecisionSummary;
+}
+
+export interface DecisionSummary {
+  gamePhase: string;
+  opponentThreat: string;
+  chosenStrategy: string;
+  alternativesConsidered: number;
+  lookAheadDepth: number;
+  riskAssessment: string;
+  finishingPotential: string;
+  drawStrategy?: string;
+  skipComboUsed?: boolean;
+}
+
+export interface GamePhase {
+  phase: 'EARLY' | 'MID' | 'LATE' | 'ENDGAME';
+  totalCardsPlayed: number;
+  deckRemaining: number;
+  reshuffleCount: number;
+}
+
+export interface OpponentModel {
+  cardCount: number;
+  playedHighValue: boolean;
+  requestedSuits: Suit[];
+  passivePlays: number;
+  likelyHasCuttingCard: boolean;
+  likelyHasMasterCard: boolean;
+  aboutToWin: boolean;
+  exhaustedSuits: Suit[];
+  likelyHasSuits: Suit[];
+  estimatedHandValue: number;
+  recentPenaltyPlays: number;
+}
+
+export interface SimulationResult {
+  finalHandSize: number;
+  finalHandValue: number;
+  opponentPenalty: number;
+  winProbability: number;
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  vulnerabilityScore: number;
+}
+
+export interface CardEvaluation {
+  card: CardType;
+  score: number;
+  isControl: boolean;
+  isHighValue: boolean;
+  isCuttingCard: boolean;
+  priority: number;
+  strategicValue: number;
+  simulationResult: SimulationResult;
+  penaltyRisk: number;
+  finishingPotential: number;
+}
+
+export interface DrawExpectation {
+  expectedSuits: Suit[];
+  expectedValues: number[];
+  playabilityScore: number;
+  immediatePlayChance: number;
+  strategicValue: number;
+}
+
+export interface SkipComboAnalysis {
+  hasFollowUpCard: boolean;
+  followUpCards: CardType[];
+  comboScore: number;
+  canPlayAbility: boolean;
+  bestSuitChoice?: Suit;
+  shouldDraw: boolean;
+  drawAfterSkipChance: number;
+  allMatchingSkips: CardType[];
+  extendComboDraw: boolean;
+  maxPossiblePlays: number;
+  potentialDrawPlays: CardType[];
+}
+
+export interface MaximizationResult {
+  actions: ActionCardType[];
+  totalCardsPlayed: number;
+  finalHandSize: number;
+  usedSkipCombo: boolean;
+  newSuit?: Suit;
+}
+
 export interface GameStake {
   charge: number;
   amount: number;

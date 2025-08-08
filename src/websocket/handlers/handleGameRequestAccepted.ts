@@ -55,7 +55,7 @@ export const handleGameRequestAccepted = async ({
     const { amount, charge } = opponent.stake;
     const totalCost = amount + charge;
 
-    const isLifeValid = amount === 200;
+    const isLifeValid = amount === 25;
     opponentCanUseLife = isLifeValid && opponent.lives > 0;
     userCanUseLife = isLifeValid && user.lives > 0; // Check if user can also use life
 
@@ -102,12 +102,11 @@ export const handleGameRequestAccepted = async ({
     return;
   }
 
-
   if (!isBattle) {
     const { amount, charge } = opponent.stake;
     const totalCost = amount + charge;
 
-    const isLifeValid = amount === 200;
+    const isLifeValid = amount === 25;
 
     opponentCanUseLife = isLifeValid && dbOpponent.lives > 0;
     userCanUseLife = isLifeValid && dbUser.lives > 0;
@@ -116,18 +115,22 @@ export const handleGameRequestAccepted = async ({
     const userHasBalance = dbUser.balance >= totalCost;
 
     if (!opponentHasBalance && !opponentCanUseLife) {
-      ws.send(JSON.stringify({
-        type: 'ERROR',
-        message: 'Opponent has insufficient balance and no lives to use',
-      }));
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'Opponent has insufficient balance and no lives to use',
+        }),
+      );
       return;
     }
 
     if (!userHasBalance && !userCanUseLife) {
-      ws.send(JSON.stringify({
-        type: 'ERROR',
-        message: 'You have insufficient balance and no lives to use',
-      }));
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'You have insufficient balance and no lives to use',
+        }),
+      );
       return;
     }
   }
@@ -146,7 +149,14 @@ export const handleGameRequestAccepted = async ({
   const { gameState } = await initializeDeck({
     user: dbUser,
     opponent: dbOpponent,
+    stake: opponent.stake,
+    opponentCanUseLife,
+    userCanUseLife
   });
+
+  console.log('====================================');
+  console.log('Game Request Accepted:', gameState);
+  console.log('====================================');
 
   // ✅ Store game
   playerGameMap.set(dbUser.uid, gameState.gameId);

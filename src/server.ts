@@ -11,6 +11,8 @@ import Prize from './models/Prize';
 import { ExtendedWebSocket } from './websocket/types';
 import { startHeartbeatCleanup } from './websocket/startHeartbeatCleanup';
 import { createAIUsers } from './models/aiUsers';
+import cron from 'node-cron';
+import { resetWeeklyRankings } from './websocket/handlers/rankingHandlers';
 
 dotenv.config();
 
@@ -69,6 +71,16 @@ mongoose
 
 
 startBonusCron(activeConnections);
+
+cron.schedule('0 0 * * 1', async () => {
+  await resetWeeklyRankings();
+});
+
+// cron.schedule('20 20 * * 4', async () => {
+//   console.log('Running weekly reset job...');
+//   await resetWeeklyRankings();
+// });
+
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {

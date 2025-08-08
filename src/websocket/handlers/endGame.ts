@@ -25,9 +25,9 @@ export const endGame = async ({
 }: EndGameProps): Promise<void> => {
   const gameState = gameStates.get(gameId);
   console.log('GAME_OVER 0000');
-  
+
   if (!gameState) return;
-  
+
   playerGameMap.delete(winner);
   if (loser) {
     playerGameMap.delete(loser);
@@ -46,10 +46,10 @@ export const endGame = async ({
   }
 
   const { charge = 0, amount = 0, points = 0 } = gameState.stake || {};
-  
+
   // Check if this is a special stake amount
   const isSpecialStake = SPECIAL_STAKE_AMOUNTS.includes(amount);
-  
+
   handleNearbyPlayers(winner);
   if (loser) {
     handleNearbyPlayers(loser);
@@ -58,7 +58,12 @@ export const endGame = async ({
   let loserStake = null;
 
   // Check if this is a "no show" scenario - don't deduct money from anyone
-  const isNoShowScenario = reason === 'OPPONENT_NO_SHOW' || reason === 'PLAYER_NO_SHOW';
+  const isNoShowScenario =
+    reason === 'OPPONENT_NO_SHOW' || reason === 'PLAYER_NO_SHOW';
+
+  // Extract life usage information before processing
+  const winnerUsedLife = gameState.players[winner]?.hasUsedLife || false;
+  const loserUsedLife = loser ? (gameState.players[loser]?.hasUsedLife || false) : false;
 
   // Update balances
   try {
@@ -70,8 +75,7 @@ export const endGame = async ({
     const [winnerUser, loserUser] = await Promise.all(userPromises);
 
     if (winnerUser) {
-      // Check if winner used life from gameState meta
-      const winnerUsedLife = gameState.players[winner]?.hasUsedLife || false;
+      console.log(`Winner: ${winnerUser.username}, Used Life: ${winnerUsedLife}`);
 
       if (isNoShowScenario) {
         // No show scenario - don't deduct money, but handle life usage
@@ -83,7 +87,7 @@ export const endGame = async ({
         // Normal game completion
         if (winnerUsedLife) {
           winnerUser.lives = Math.max(0, winnerUser.lives - 1);
-          
+
           if (isSpecialStake) {
             // Special stake: don't add any money, but still award points
             // Keep balance the same (no monetary reward for special stakes)
@@ -115,14 +119,13 @@ export const endGame = async ({
           (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100,
         );
       }
-      
+
       winnerUser.lastPlayed = new Date();
       await winnerUser.save();
     }
 
     if (loserUser) {
-      // Check if loser used life from gameState meta
-      const loserUsedLife = gameState.players[loser!]?.hasUsedLife || false;
+      console.log(`Loser: Used Life: ${loserUsedLife}`);
 
       if (isNoShowScenario) {
         // No show scenario - don't deduct money, but handle life usage
@@ -153,7 +156,7 @@ export const endGame = async ({
       if (!isNoShowScenario) {
         loserStake = await validateNewStake(loserUser.balance, loserUsedLife);
       }
-      
+
       loserUser.lastPlayed = new Date();
       await loserUser.save();
     }
@@ -170,6 +173,8 @@ export const endGame = async ({
     loserStake,
     isNoShowScenario, // Add this flag for frontend handling
     isSpecialStake, // Add this flag to indicate special stake behavior
+    winnerUsedLife, // Add winner life usage information
+    loserUsedLife, // Add loser life usage information
     ...additionalData,
   };
 
@@ -178,16 +183,24 @@ export const endGame = async ({
     let client = clients.get(playerId);
     if (client) {
       client.stake = gameState.stake;
-  
+
       // Create a shallow clone of gameState without circular Timeout properties
       const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
-  
+
+      console.log(`Sending GAME_OVER`, {
+        ...safeGameState,
+        status: 'GAME_OVER',
+        gameOverState,
+      } );
+      
+
       client.ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_OVER,
           data: {
             gameState: {
               ...safeGameState,
+              status: 'GAME_OVER',
               gameOverState,
             },
           },

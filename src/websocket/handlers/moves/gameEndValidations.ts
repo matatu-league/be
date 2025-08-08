@@ -60,7 +60,10 @@ export const checkNoCardsWin = (
   moveData: MoveData
 ): boolean => {
   // Check if player has only 1 card left (will be 0 after this move)
-  if (gameState.players[playerId].hand.length === moveData.cards.length) {
+  console.log('====================================');
+  console.log('Checking if player has no cards left:', playerId, gameState.players[playerId].hand);
+  console.log('====================================');
+  if (gameState.players[playerId].hand.length === 0) {
     const opponent = Object.keys(gameState.players).find(
       (id) => id !== playerId,
     );

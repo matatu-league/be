@@ -199,6 +199,7 @@ export const handleMove = async ({
 
   // STEP 4: Check for game end conditions using separated module
   const moveData = { from, to, cards, newSuit };
+  
   const gameEnded = checkGameEndConditions(
     gameState,
     gameId,

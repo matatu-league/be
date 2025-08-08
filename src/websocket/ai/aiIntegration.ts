@@ -29,7 +29,10 @@ interface AIGameRequestData {
  * @param max Maximum delay in milliseconds (default: 1000)
  * @returns Random delay in milliseconds
  */
-const getRandomThinkingDelay = (min: number = 200, max: number = 1000): number => {
+const getRandomThinkingDelay = (
+  min: number = 200,
+  max: number = 1000,
+): number => {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 };
 
@@ -37,42 +40,45 @@ const getRandomThinkingDelay = (min: number = 200, max: number = 1000): number =
  * Add contextual thinking delay based on game complexity
  * More complex situations require longer thinking time
  */
-const getContextualThinkingDelay = (gameState: GameState, playerId: string): number => {
+const getContextualThinkingDelay = (
+  gameState: GameState,
+  playerId: string,
+): number => {
   const baseMin = 200;
   const baseMax = 1000;
-  
+
   let complexityMultiplier = 1;
   const player = gameState.players[playerId];
-  
+
   if (!player) return getRandomThinkingDelay(baseMin, baseMax);
-  
+
   // Longer delay for more cards in hand (decision complexity)
   const handSize = player.hand?.length || 0;
   if (handSize > 5) complexityMultiplier += 0.3;
   if (handSize > 8) complexityMultiplier += 0.2;
-  
+
   // Longer delay when penalties are active
   if (gameState.activePenaltyCount && gameState.activePenaltyCount > 0) {
     complexityMultiplier += 0.4;
   }
-  
+
   // Longer delay for special cards on table
   const currentCard = gameState.currentCard;
   if (currentCard && ['8', 'J', 'Q', 'K', 'A'].includes(currentCard.v)) {
     complexityMultiplier += 0.2;
   }
-  
+
   // Longer delay when close to winning (strategic thinking)
   if (handSize <= 3) {
     complexityMultiplier += 0.5;
   }
-  
+
   // Cap the multiplier to prevent excessively long delays
   complexityMultiplier = Math.min(complexityMultiplier, 2.5);
-  
+
   const adjustedMin = Math.floor(baseMin * complexityMultiplier);
   const adjustedMax = Math.floor(baseMax * complexityMultiplier);
-  
+
   return getRandomThinkingDelay(adjustedMin, adjustedMax);
 };
 
@@ -94,7 +100,7 @@ export const processAITurnIfNeeded = async (
     console.log(`AI thinking for ${thinkingDelay}ms before making move...`);
 
     // Add human-like thinking delay
-    await new Promise(resolve => setTimeout(resolve, thinkingDelay));
+    await new Promise((resolve) => setTimeout(resolve, thinkingDelay));
 
     // console.log(`AI Decision:======`, gameState);
 
@@ -102,9 +108,9 @@ export const processAITurnIfNeeded = async (
     const moveData = await makeAIMove(gameState!);
 
     const aiPlayer = Object.values(gameState.players).find((p) =>
-      p.id.includes('ai_bot')
+      p.id.includes('ai_bot'),
     );
-    
+
     if (aiPlayer) {
       console.log('AI Hand:', JSON.stringify(aiPlayer.hand, null, 2));
     } else {
@@ -189,7 +195,6 @@ export const processAITurnIfNeeded = async (
   }
 };
 
-
 export const getAvailableAIUsers = async (): Promise<any[]> => {
   try {
     const aiUsers = await User.find({ isAI: true }).lean();
@@ -264,6 +269,7 @@ export const handleAIGameRequest = async ({
   }
 
   const stake: GameStake = data.stake || { amount: 0, charge: 0, points: 0 };
+  let userCanUseLife = false;
 
   try {
     const dbUser = await User.findOne({ uid: humanPlayerId }).lean();
@@ -282,8 +288,8 @@ export const handleAIGameRequest = async ({
     if (!data.isBattle && stake.amount > 0) {
       const { amount, charge = 0 } = stake;
       const totalCost = amount + charge;
-      const isLifeValid = amount === 200;
-      const userCanUseLife = isLifeValid && dbUser.lives > 0;
+      const isLifeValid = amount === 25;
+      userCanUseLife = isLifeValid && dbUser.lives > 0;
       const userHasBalance = dbUser.balance >= totalCost;
 
       if (!userHasBalance && !userCanUseLife) {
@@ -298,12 +304,23 @@ export const handleAIGameRequest = async ({
     }
 
     // Get AI opponent
-    const dbAIUser = await getRandomAIUser();
+    if (!data.opponent.uid) {
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'AI user ID is required',
+        }),
+      );
+      return;
+    }
+    
+    const dbAIUser = await User.findOne({ uid: data.opponent.uid, isAI: true }).lean();
+    
     if (!dbAIUser) {
       ws.send(
         JSON.stringify({
           type: 'ERROR',
-          message: 'No AI users available',
+          message: 'Specified AI user not found in database',
         }),
       );
       return;
@@ -326,6 +343,7 @@ export const handleAIGameRequest = async ({
     const { gameState } = await initializeDeck({
       user: humanPlayerInfo,
       opponent: aiPlayer,
+      userCanUseLife,
     });
 
     // Store game state and mappings
@@ -352,7 +370,10 @@ export const handleAIGameRequest = async ({
     if (gameState.players[gameState.currentTurn]?.isAI) {
       const initialDelay = getRandomThinkingDelay(1500, 3000); // Longer initial thinking time
       console.log(`AI will start thinking in ${initialDelay}ms...`);
-      setTimeout(() => processAITurnIfNeeded(gameState, gameState.currentTurn), initialDelay);
+      setTimeout(
+        () => processAITurnIfNeeded(gameState, gameState.currentTurn),
+        initialDelay,
+      );
     }
   } catch (error) {
     console.error('Error creating AI game:', error);

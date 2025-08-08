@@ -108,7 +108,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     isBattle ? '⚔️ Battle Challenge!' : '🎮 Game Request!',
     `${user.username} has challenged you to a ${
       isBattle ? 'battle' : 'game'
-    }! Tap to join.`,
+    }!`,
     {
       request: JSON.stringify({
         requestId,

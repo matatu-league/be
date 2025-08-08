@@ -1,5 +1,11 @@
 import User, { determineStartingPlayer, UserType } from '../models/User';
-import { CardType, Suit, GameState, PlayerState, PlayerInfo } from '../websocket/types';
+import {
+  CardType,
+  Suit,
+  GameState,
+  PlayerState,
+  PlayerInfo,
+} from '../websocket/types';
 
 export interface GameInitializationResult {
   gameState: GameState;
@@ -16,6 +22,7 @@ export interface InitializeDeckParams {
   isBattle?: boolean;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;
+  stake: GameState;
 }
 
 // Constants
@@ -28,18 +35,21 @@ const JOKERS: CardType[] = [
 
 // Helper function to generate game ID
 function generateId(): string {
-  return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+  return (
+    Math.random().toString(36).substring(2, 15) +
+    Math.random().toString(36).substring(2, 15)
+  );
 }
 
 // Main Function - Modified for normal distribution
 export async function initializeDeck({
   user,
   opponent,
+  stake = { amount: 25, charge: 0 }, // Default stake
   isBattle = false,
   userCanUseLife = false,
   opponentCanUseLife = false,
 }: InitializeDeckParams) {
-  
   // Create standard 52 + 2 Joker deck
   let deck: CardType[] = SUITS.flatMap((s) =>
     VALUES.map((v) => ({
@@ -68,12 +78,12 @@ export async function initializeDeck({
 
   // Get cutting card (last card in deck) and ensure it's not a 7
   let cuttingCard: CardType = deck.pop()!;
-  
+
   // If cutting card is a 7, swap it with any non-7 card from the deck
   if (cuttingCard.v === 7 && deck.length > 0) {
     // Find first non-7 card in the deck
-    const non7Index = deck.findIndex(card => card.v !== 7);
-    
+    const non7Index = deck.findIndex((card) => card.v !== 7);
+
     if (non7Index !== -1) {
       // Swap the 7 cutting card with the non-7 card from deck
       const non7Card = deck[non7Index];
@@ -87,14 +97,12 @@ export async function initializeDeck({
   const gameId = generateId();
 
   const startingPlayer = determineStartingPlayer(user, opponent);
-  
+
   await User.findOneAndUpdate(
     { uid: startingPlayer },
-    { $set: { lastStartedGame: Date.now() } }
+    { $set: { lastStartedGame: Date.now() } },
   );
 
-  
-  
   // Create game state
   const gameState: GameState = {
     gameId,
@@ -108,7 +116,7 @@ export async function initializeDeck({
         balance: user.balance,
         hasUsedLife: userCanUseLife,
         ready: false,
-        stake: opponent.stake,
+        stake: stake,
         lives: user.lives || 0,
         status: 'WAITING',
       },
@@ -121,7 +129,7 @@ export async function initializeDeck({
         balance: opponent.balance,
         hasUsedLife: opponentCanUseLife,
         ready: !!opponent.isAI,
-        stake: opponent.stake,
+        stake: stake,
         lives: opponent.lives || 0,
         status: 'WAITING',
       },
@@ -136,7 +144,7 @@ export async function initializeDeck({
     currentCard: null,
     chosenSuit: null,
     createdAt: new Date(),
-    stake: opponent.stake,
+    stake: stake,
     activePenaltyCount: 0,
     isBattle,
     actions: [],

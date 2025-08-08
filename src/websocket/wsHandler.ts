@@ -34,18 +34,33 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
           break;
           
         case WebSocketMessageType.MOVE:
-          // Use enhanced move handler that processes AI turns
-          
-          await handleMoveWithAI({ ws, data });
+          // Use enhanced move handler that processes AI turns 
+
+          if (data.to.match('ai_bot')) {
+            // If it's an AI move, handle it with AI logic
+            await handleMoveWithAI({ ws, data });
+          } else {
+            // Regular player move
+            await handleMove({ ws, data });
+          }
           break;
           
         case WebSocketMessageType.PING:
           ws.send(JSON.stringify({ type: 'PONG' }));
           break;
           
+
         case WebSocketMessageType.GAME_REQUEST:
           // Handle AI game requests
-          await handleAIGameRequest({ ws, data });
+          console.log('====================================');
+          console.log('Received game request:', data.opponent.uid.match('ai_bot'));
+          console.log('====================================');
+          if (data.opponent.uid.match('ai_bot')) {
+            await handleAIGameRequest({ ws, data });
+            return;
+          } 
+          // await handleAIGameRequest({ ws, data });
+          await handleGameRequest({ ws, data });
           break;
           
         case WebSocketMessageType.PLAYER_READY:
@@ -53,6 +68,7 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
           break;
           
         case WebSocketMessageType.GAME_REQUEST_ACCEPTED:
+          // handleGameRequest
           await handleGameRequestAccepted({ ws, data });
           break;
           
