@@ -38,6 +38,7 @@ describe('initializeDeck', () => {
     jest.spyOn(Math, 'random').mockRestore();
   });
 
+
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -48,10 +49,6 @@ describe('initializeDeck', () => {
         user: mockUser,
         opponent: mockOpponent,
       });
-
-      console.log('===============gameState=====================');
-      console.log(JSON.stringify(gameState));
-      console.log('====================================');
 
       // Check main game state structure
       expect(gameState).toHaveProperty('gameId');

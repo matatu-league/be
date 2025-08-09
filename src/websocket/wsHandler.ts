@@ -52,9 +52,6 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
 
         case WebSocketMessageType.GAME_REQUEST:
           // Handle AI game requests
-          console.log('====================================');
-          console.log('Received game request:', data.opponent.uid.match('ai_bot'));
-          console.log('====================================');
           if (data.opponent.uid.match('ai_bot')) {
             await handleAIGameRequest({ ws, data });
             return;

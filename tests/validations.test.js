@@ -160,12 +160,6 @@ describe('Validation Functions', () => {
       ];
 
       const result = validateCardOwnership(playerHand, playCards);
-
-      console.log('====================================');
-      console.log(result);
-      console.log('====================================');
-
-      
       expect(result.isValid).toBe(false);
     });
   });
@@ -688,10 +682,6 @@ describe('Validation Functions', () => {
       });
 
       const result = validateMove(gameState, mockUser.uid, cards, undefined, 0);
-
-      console.log('==================resultx==================');
-      console.log(result);
-      console.log('====================================');
 
       expect(result.isValid).toBe(true);
       

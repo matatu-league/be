@@ -360,10 +360,6 @@ describe('validateMove Tests', () => {
       ];
       const result = validateMove(gameState, mockUser.uid, cards);
 
-      console.log('===============resultresult=====================');
-      console.log(result);
-      console.log('====================================');
-
       expect(result.isValid).toBe(true);
       //   expect(getNextAction).toHaveBeenCalledTimes(4);
     });

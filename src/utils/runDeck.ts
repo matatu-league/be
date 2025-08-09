@@ -34,10 +34,6 @@ const mockOpponent = {
       user: mockUser,
       opponent: mockOpponent,
     });
-
-    console.log('============= GAME STATE =============');
-    console.log(JSON.stringify(gameState, null, 2));
-    console.log('======================================');
   } catch (error) {
     console.error('Error initializing game state:', error);
   }

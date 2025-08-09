@@ -20,10 +20,6 @@ export async function sendPushNotification({
   error?: string;
 }> {
 
-  console.log('====================================');
-  console.log('Original data:', data);
-  console.log('====================================');
-  
   try {
     // Convert all data values to strings as Firebase requires
     const stringifiedData: Record<string, string> = {};

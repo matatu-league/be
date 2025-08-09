@@ -850,9 +850,6 @@ describe('Enhanced Hard AI Player', () => {
       });
 
       const decision = await makeAIMove(mockGameState);
-console.log('====================================');
-console.log('Decision Cardsaaaaaa:', decision);
-console.log('====================================');
 
       // Should play 4 skip cards (2 from hand, 2 from draw) then end with 1 non-skip card
       expect(decision.cards).toEqual([

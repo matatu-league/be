@@ -154,10 +154,6 @@ export const handleGameRequestAccepted = async ({
     userCanUseLife
   });
 
-  console.log('====================================');
-  console.log('Game Request Accepted:', gameState);
-  console.log('====================================');
-
   // ✅ Store game
   playerGameMap.set(dbUser.uid, gameState.gameId);
   playerGameMap.set(dbOpponent.uid, gameState.gameId);
