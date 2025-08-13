@@ -16,25 +16,29 @@ export const calculateHandValue = (cards: any[]): number => {
 /**
  * Builds card totals summary for all players
  */
-export const buildCardTotals = (gameState: GameState): Record<string, number> => {
+export const buildCardTotals = (
+  gameState: GameState,
+): Record<string, number> => {
   const cardTotals: Record<string, number> = {};
-  
+
   Object.keys(gameState.players).forEach((playerId) => {
     cardTotals[playerId] = calculateHandValue(gameState.players[playerId].hand);
   });
-  
+
   return cardTotals;
 };
 
 /**
  * Determines winner based on lowest card total
  */
-export const determineWinnerByCardTotal = (gameState: GameState): { winner: string; loser: string; cardTotals: Record<string, number> } => {
+export const determineWinnerByCardTotal = (
+  gameState: GameState,
+): { winner: string; loser: string; cardTotals: Record<string, number> } => {
   const allPlayers = Object.keys(gameState.players);
-  
+
   const playerCardSums = allPlayers.map((id) => ({
     id,
-    totalValue: calculateHandValue(gameState.players[id].hand)
+    totalValue: calculateHandValue(gameState.players[id].hand),
   }));
 
   // Sort by total value (lowest first)
@@ -46,7 +50,7 @@ export const determineWinnerByCardTotal = (gameState: GameState): { winner: stri
   return {
     winner: playerCardSums[0].id,
     loser: playerCardSums[1].id,
-    cardTotals
+    cardTotals,
   };
 };
 
@@ -57,25 +61,32 @@ export const checkNoCardsWin = (
   gameState: GameState,
   gameId: string,
   playerId: string,
-  moveData: MoveData
+  moveData: MoveData,
 ): boolean => {
-  // Check if player has only 1 card left (will be 0 after this move)
-  if (gameState.players[playerId].hand.length === 0) {
-    const opponent = Object.keys(gameState.players).find(
-      (id) => id !== playerId,
-    );
-    
+  const { players } = gameState;
+  const player = players[playerId];
+
+  // If the player has no cards left after this move
+  if (player.hand.length === 0) {
+    const opponentId = Object.keys(players).find((id) => id !== playerId);
+    if (!opponentId) {
+      console.error('No opponent found in checkNoCardsWin');
+      return false;
+    }
+
+    const { uid: loserUid, stake: loserStake } = players[opponentId];
+
     endGame({
       gameId,
       winner: playerId,
-      loser: opponent,
+      loser: { uid: loserUid, stake: loserStake },
       reason: 'NO_CARDS',
       additionalData: moveData,
     });
-    
+
     return true;
   }
-  
+
   return false;
 };
 
@@ -85,21 +96,21 @@ export const checkNoCardsWin = (
 export const checkCuttingCardWin = (
   gameState: GameState,
   gameId: string,
-  moveData: any
+  moveData: any,
 ): boolean => {
-  const winnerData = determineWinnerByCardTotal(gameState);
-  
+  const response = determineWinnerByCardTotal(gameState);
+  const { uid, stake } = gameState.players[response.loser];
   endGame({
     gameId,
-    winner: winnerData.winner,
-    loser: winnerData.loser,
+    winner: response.winner,
+    loser: { uid, stake },
     reason: 'CUTTING_CARD',
     additionalData: {
       ...moveData,
-      cardTotals: winnerData.cardTotals,
+      cardTotals: response.cardTotals,
     },
   });
-  
+
   return true;
 };
 

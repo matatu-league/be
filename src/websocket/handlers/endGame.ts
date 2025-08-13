@@ -3,11 +3,15 @@ import { WebSocketMessageType } from '../../types/messageTypes';
 import { clients, gameStates, playerGameMap } from '../state';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
 import { validateNewStake } from '../wsUtil';
+import { GameStake } from '../types';
 
 interface EndGameProps {
   gameId: string;
   winner: string;
-  loser?: string;
+  loser?: {
+    uid: string;
+    stake: GameStake;
+  };
   reason: string;
   additionalData?: Record<string, any>;
 }
@@ -29,8 +33,8 @@ export const endGame = async ({
   if (!gameState) return;
 
   playerGameMap.delete(winner);
-  if (loser) {
-    playerGameMap.delete(loser);
+  if (loser?.uid) {
+    playerGameMap.delete(loser.uid);
   }
 
   // Clear timeout if exists
@@ -51,8 +55,8 @@ export const endGame = async ({
   const isSpecialStake = SPECIAL_STAKE_AMOUNTS.includes(amount);
 
   handleNearbyPlayers(winner);
-  if (loser) {
-    handleNearbyPlayers(loser);
+  if (loser?.uid) {
+    handleNearbyPlayers(loser.uid);
   }
 
   let loserStake = null;
@@ -63,19 +67,23 @@ export const endGame = async ({
 
   // Extract life usage information before processing
   const winnerUsedLife = gameState.players[winner]?.hasUsedLife || false;
-  const loserUsedLife = loser ? (gameState.players[loser]?.hasUsedLife || false) : false;
+  const loserUsedLife = loser?.uid
+    ? gameState.players[loser.uid]?.hasUsedLife || false
+    : false;
 
   // Update balances
   try {
     const userPromises = [User.findOne({ uid: winner })];
     if (loser) {
-      userPromises.push(User.findOne({ uid: loser }));
+      userPromises.push(User.findOne({ uid: loser.uid }));
     }
 
     const [winnerUser, loserUser] = await Promise.all(userPromises);
 
     if (winnerUser) {
-      console.log(`Winner: ${winnerUser.username}, Used Life: ${winnerUsedLife}`);
+      console.log(
+        `Winner: ${winnerUser.username}, Used Life: ${winnerUsedLife}`,
+      );
 
       if (isNoShowScenario) {
         // No show scenario - don't deduct money, but handle life usage
@@ -154,9 +162,13 @@ export const endGame = async ({
 
       // Only validate new stake if balance was actually changed
       if (!isNoShowScenario) {
-        loserStake = await validateNewStake(loserUser.balance, loserUsedLife);
+        loserStake = await validateNewStake({
+          balance: loserUser.balance,
+          gameStake: gameState.stake.amount,
+          userStake: loser?.stake.amount,
+          hasUsedLife: loserUsedLife,
+        });
       }
-
       loserUser.lastPlayed = new Date();
       await loserUser.save();
     }
@@ -167,7 +179,7 @@ export const endGame = async ({
   // Notify players
   const gameOverState = {
     winner,
-    loser,
+    loser: loser?.uid,
     reason,
     stake: gameState.stake,
     loserStake,
@@ -189,10 +201,9 @@ export const endGame = async ({
 
       console.log(`Sending GAME_OVER`, {
         ...safeGameState,
-        status: 'GAME_OVER',
+        // status: 'GAME_OVER',
         gameOverState,
-      } );
-      
+      });
 
       client.ws.send(
         JSON.stringify({

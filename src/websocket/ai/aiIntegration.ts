@@ -1,7 +1,6 @@
-// Enhanced AI game handler with better rule compliance and human-like thinking delays
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { gameStates, clients, playerGameMap } from '../state';
-import { makeAIMove, getNextPlayer, AI_CONFIGS } from './aiPlayer';
+import { makeAIMove, getNextPlayer, AI_CONFIGS, GameRules } from './aiPlayer';
 import {
   GameState,
   PlayerInfo,
@@ -12,15 +11,14 @@ import {
 import { initializeDeck } from '../../utils/cardUtils';
 import { handleMove } from '../handlers/moves';
 import User from '../../models/User';
+import { getNextAction } from '../../../rules/rules';
+import { validateMove } from '../handlers/moves/validation';
 
 interface AIGameRequestData {
-  playerId?: string;
-  from?: string;
   user: PlayerInfo;
-  difficulty?: string;
-  stake?: GameStake;
+  stake: GameStake;
+  opponent: PlayerInfo;
   isBattle?: boolean;
-  aiUserId?: string;
 }
 
 /**
@@ -43,6 +41,7 @@ const getRandomThinkingDelay = (
 const getContextualThinkingDelay = (
   gameState: GameState,
   playerId: string,
+  gameRules: GameRules,
 ): number => {
   const baseMin = 200;
   const baseMax = 1000;
@@ -52,10 +51,10 @@ const getContextualThinkingDelay = (
 
   if (!player) return getRandomThinkingDelay(baseMin, baseMax);
 
-  // Longer delay for more cards in hand (decision complexity)
+  // Adjust delay based on game-specific complexity
   const handSize = player.hand?.length || 0;
-  if (handSize > 5) complexityMultiplier += 0.3;
-  if (handSize > 8) complexityMultiplier += 0.2;
+  if (handSize > gameRules.complexityThresholds.highHandSize) complexityMultiplier += 0.3;
+  if (handSize > gameRules.complexityThresholds.veryHighHandSize) complexityMultiplier += 0.2;
 
   // Longer delay when penalties are active
   if (gameState.activePenaltyCount && gameState.activePenaltyCount > 0) {
@@ -64,12 +63,12 @@ const getContextualThinkingDelay = (
 
   // Longer delay for special cards on table
   const currentCard = gameState.currentCard;
-  if (currentCard && ['8', 'J', 'Q', 'K', 'A'].includes(currentCard.v)) {
+  if (currentCard && (gameRules.skipCards.includes(currentCard.v) || gameRules.penaltyCards.includes(currentCard.v) || gameRules.cuttingCards.includes(currentCard.v) || gameRules.masterCards.includes(currentCard.v))) {
     complexityMultiplier += 0.2;
   }
 
-  // Longer delay when close to winning (strategic thinking)
-  if (handSize <= 3) {
+  // Longer delay when close to winning
+  if (handSize <= gameRules.complexityThresholds.lowHandSize) {
     complexityMultiplier += 0.5;
   }
 
@@ -86,9 +85,10 @@ const getContextualThinkingDelay = (
 export const processAITurnIfNeeded = async (
   gameState: GameState,
   aiPlayerId: string,
+  gameRules: GameRules,
 ): Promise<void> => {
   try {
-    console.log(`Game state:`, {
+    console.log(`Game state for game ${gameState.gameId}:`, {
       currentCard: gameState.currentCard,
       chosenSuit: gameState.chosenSuit,
       activePenaltyCount: gameState.activePenaltyCount,
@@ -96,28 +96,26 @@ export const processAITurnIfNeeded = async (
     });
 
     // Calculate thinking delay based on game context
-    const thinkingDelay = getContextualThinkingDelay(gameState, aiPlayerId);
-    console.log(`AI thinking for ${thinkingDelay}ms before making move...`);
+    const thinkingDelay = getContextualThinkingDelay(gameState, aiPlayerId, gameRules);
+    console.log(`AI thinking for ${thinkingDelay}ms before making move in game ${gameState.gameId}...`);
 
     // Add human-like thinking delay
     await new Promise((resolve) => setTimeout(resolve, thinkingDelay));
 
-    // console.log(`AI Decision:======`, gameState);
-
     // Make AI decision with enhanced logic
-    const moveData = await makeAIMove(gameState!);
+    const moveData = await makeAIMove(gameState, gameRules);
 
     const aiPlayer = Object.values(gameState.players).find((p) =>
       p.id.includes('ai_bot'),
     );
 
     if (aiPlayer) {
-      console.log('AI Hand:', JSON.stringify(aiPlayer.hand, null, 2));
+      console.log(`AI Hand for game ${gameState.gameId}:`, JSON.stringify(aiPlayer.hand, null, 2));
     } else {
-      console.log('No AI player found.');
+      console.log(`No AI player found in game ${gameState.gameId}.`);
     }
 
-    console.log(`AI Decision:`, moveData);
+    console.log(`AI Decision for game ${gameState.gameId}:`, moveData);
 
     // Create a mock WebSocket-like object for AI
     const mockAIWebSocket = {
@@ -126,19 +124,18 @@ export const processAITurnIfNeeded = async (
           const parsedMessage = JSON.parse(message);
 
           // Log AI responses for debugging
-          console.log(`AI WebSocket Response:`, parsedMessage);
+          console.log(`AI WebSocket Response for game ${gameState.gameId}:`, parsedMessage);
 
           // If it's an error, log it and handle gracefully
           if (parsedMessage.type === 'ERROR') {
-            console.error('AI move error:', parsedMessage.message);
-            // Could implement retry logic here
+            console.error(`AI move error in game ${gameState.gameId}:`, parsedMessage.message);
             return;
           }
 
           // Broadcast valid responses to human players
           broadcastToHumanPlayers(gameState.gameId, parsedMessage);
         } catch (error) {
-          console.error('Error parsing AI message:', error);
+          console.error(`Error parsing AI message in game ${gameState.gameId}:`, error);
         }
       },
       readyState: 1, // WebSocket.OPEN
@@ -150,7 +147,6 @@ export const processAITurnIfNeeded = async (
     console.log(`AI move processed successfully for game ${gameState.gameId}`);
 
     // Check if it's still AI's turn (in case of special cards that give extra turns)
-    // Add a delay to prevent rapid succession and allow for game state updates
     const continuationDelay = getRandomThinkingDelay(800, 1500);
     setTimeout(() => {
       const updatedGameState = gameStates.get(gameState.gameId);
@@ -158,11 +154,11 @@ export const processAITurnIfNeeded = async (
         updatedGameState &&
         updatedGameState.players[updatedGameState.currentTurn]?.isAI
       ) {
-        processAITurnIfNeeded(updatedGameState, updatedGameState.currentTurn);
+        processAITurnIfNeeded(updatedGameState, updatedGameState.currentTurn, gameRules);
       }
     }, continuationDelay);
   } catch (error) {
-    console.error('Error processing AI turn:', error);
+    console.error(`Error processing AI turn in game ${gameState.gameId}:`, error);
 
     // Graceful error handling - try to continue the game
     try {
@@ -182,7 +178,7 @@ export const processAITurnIfNeeded = async (
               broadcastToHumanPlayers(gameState.gameId, parsedMessage);
             }
           } catch (e) {
-            console.error('Error in fallback AI move:', e);
+            console.error(`Error in fallback AI move in game ${gameState.gameId}:`, e);
           }
         },
         readyState: 1,
@@ -190,7 +186,7 @@ export const processAITurnIfNeeded = async (
 
       await handleMove({ ws: mockErrorWebSocket, data: fallbackMoveData });
     } catch (fallbackError) {
-      console.error('Fallback AI move also failed:', fallbackError);
+      console.error(`Fallback AI move also failed in game ${gameState.gameId}:`, fallbackError);
     }
   }
 };
@@ -245,9 +241,9 @@ export const handleAIGameRequest = async ({
   ws: ExtendedWebSocket;
   data: AIGameRequestData;
 }): Promise<void> => {
-  console.log('Processing AI Game Request:', data);
+  console.log(`Processing AI Game Request:`, data);
 
-  const humanPlayerId = data.playerId || data.from || data.user?.uid;
+  const humanPlayerId = data.user.uid;
   if (!humanPlayerId) {
     ws.send(
       JSON.stringify({
@@ -258,6 +254,7 @@ export const handleAIGameRequest = async ({
     return;
   }
 
+  // Check if player is already in a game
   if (playerGameMap.has(humanPlayerId)) {
     ws.send(
       JSON.stringify({
@@ -268,7 +265,7 @@ export const handleAIGameRequest = async ({
     return;
   }
 
-  const stake: GameStake = data.stake || { amount: 0, charge: 0, points: 0 };
+  const stake: GameStake = data.stake;
   let userCanUseLife = false;
 
   try {
@@ -313,9 +310,12 @@ export const handleAIGameRequest = async ({
       );
       return;
     }
-    
-    const dbAIUser = await User.findOne({ uid: data.opponent.uid, isAI: true }).lean();
-    
+
+    const dbAIUser = await User.findOne({
+      uid: data.opponent.uid,
+      isAI: true,
+    }).lean();
+
     if (!dbAIUser) {
       ws.send(
         JSON.stringify({
@@ -326,7 +326,7 @@ export const handleAIGameRequest = async ({
       return;
     }
 
-    const aiPlayer = convertAIUserToPlayerInfo(dbAIUser, stake);
+    const aiPlayer: PlayerInfo = convertAIUserToPlayerInfo(dbAIUser, data.opponent.stake || stake);
 
     const humanPlayerInfo: PlayerInfo = {
       uid: dbUser.uid,
@@ -336,20 +336,41 @@ export const handleAIGameRequest = async ({
       lives: dbUser.lives,
       isAI: false,
       hasUsedLife: false,
-      stake: stake,
+      stake: data.user.stake || stake,
     };
 
     // Initialize game
     const { gameState } = await initializeDeck({
       user: humanPlayerInfo,
       opponent: aiPlayer,
+      stake,
       userCanUseLife,
     });
 
-    // Store game state and mappings
+    // Store game state
     playerGameMap.set(humanPlayerInfo.uid, gameState.gameId);
     playerGameMap.set(aiPlayer.uid, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
+
+    // Define default game rules
+    const gameRules: GameRules = {
+      skipCards: [8, 11],
+      penaltyCards: [2, 3, 50],
+      cuttingCards: [7],
+      masterCards: [15],
+      controlSuits: ['R', 'B'],
+      complexityThresholds: {
+        highHandSize: 5,
+        veryHighHandSize: 8,
+        lowHandSize: 3,
+      },
+      validateMove: (gameState, playerId, cards, newSuit, activePenaltyCount) => {
+        return validateMove(gameState, playerId, cards, newSuit, activePenaltyCount);
+      },
+      getNextAction: (params) => {
+        return getNextAction(params);
+      },
+    };
 
     // Send response to human player
     ws.send(
@@ -360,23 +381,18 @@ export const handleAIGameRequest = async ({
     );
 
     console.log(`AI game created: ${gameState.gameId} vs ${aiPlayer.username}`);
-    console.log(
-      `Starting player: ${gameState.currentTurn} (AI: ${
-        gameState.players[gameState.currentTurn]?.isAI
-      })`,
-    );
 
-    // If AI goes first, process its turn after a human-like initial delay
+    // If AI goes first, process its turn
     if (gameState.players[gameState.currentTurn]?.isAI) {
-      const initialDelay = getRandomThinkingDelay(1500, 3000); // Longer initial thinking time
-      console.log(`AI will start thinking in ${initialDelay}ms...`);
+      const initialDelay = getRandomThinkingDelay(1500, 3000);
+      console.log(`AI will start thinking in ${initialDelay}ms for game ${gameState.gameId}...`);
       setTimeout(
-        () => processAITurnIfNeeded(gameState, gameState.currentTurn),
+        () => processAITurnIfNeeded(gameState, gameState.currentTurn, gameRules),
         initialDelay,
       );
     }
   } catch (error) {
-    console.error('Error creating AI game:', error);
+    console.error(`Error creating AI game:`, error);
     ws.send(
       JSON.stringify({
         type: 'ERROR',
@@ -405,32 +421,51 @@ export const handleMoveWithAI = async ({
   ws: ExtendedWebSocket;
   data: MoveData;
 }): Promise<void> => {
-  console.log(`Move data received:`, data);
+  
+  console.log(`Move data received for game ${data.gameId}:`, data);
 
   const gameState = gameStates.get(data.gameId);
+  if (!gameState || gameState.status === 'GAME_OVER' || gameState.currentTurn.match('ai_bot')) return;
 
-  if (!gameState) return;
+  // Define default game rules
+  const gameRules: GameRules = {
+    skipCards: [8, 11],
+    penaltyCards: [2, 3, 50],
+    cuttingCards: [7],
+    masterCards: [15],
+    controlSuits: ['R', 'B'],
+    complexityThresholds: {
+      highHandSize: 5,
+      veryHighHandSize: 8,
+      lowHandSize: 3,
+    },
+    validateMove: (gameState, playerId, cards, newSuit, activePenaltyCount) => {
+      return validateMove(gameState, playerId, cards, newSuit, activePenaltyCount);
+    },
+    getNextAction: (params) => {
+      return getNextAction(params);
+    },
+  };
 
   // Handle human player's move normally
   if (data.to.match('ai_bot')) {
     await handleMove({ ws, data });
 
-    // After human move, check if it's AI's turn with human-like response delay
+    // After human move, check if it's AI's turn
     const responseDelay = getRandomThinkingDelay(300, 800);
     setTimeout(() => {
       const aiPlayerId = Object.keys(gameState.players).find((id) =>
         gameState.players[id].uid.match('ai_bot'),
       );
 
-      // Switch to AI if AI is the next player
       if (aiPlayerId) {
         gameState.currentTurn = aiPlayerId;
-        processAITurnIfNeeded(gameState, aiPlayerId);
+        processAITurnIfNeeded(gameState, aiPlayerId, gameRules);
       }
     }, responseDelay);
   } else {
-    // Direct AI turn processing (e.g., forced move from server/game master)
-    console.log(`Direct AI turn processing requested`);
-    await processAITurnIfNeeded(gameState, data.to);
+    // Direct AI turn processing
+    console.log(`Direct AI turn processing requested for game ${gameState.gameId}`);
+    await processAITurnIfNeeded(gameState, data.to, gameRules);
   }
 };

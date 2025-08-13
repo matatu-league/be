@@ -45,7 +45,7 @@ function generateId(): string {
 export async function initializeDeck({
   user,
   opponent,
-  stake = { amount: 25, charge: 0 }, // Default stake
+  stake, // Default stake
   isBattle = false,
   userCanUseLife = false,
   opponentCanUseLife = false,

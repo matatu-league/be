@@ -1,13 +1,9 @@
 import { WebSocket } from 'ws';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { clients, gameStates, PLAY_TIMEOUT_DURATION } from './state';
-import {
-  ClientsMap,
-  PlayerData,
-} from './types';
+import { ClientsMap, PlayerData } from './types';
 import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
-
 
 interface GameRequest {
   from: string;
@@ -17,21 +13,7 @@ interface GameRequest {
   timeout: NodeJS.Timeout;
 }
 
-interface GameState {
-  players: Record<string, any[]>;
-  deck?: any[];
-  currentTurn?: string;
-  status?: string;
-  turnExpiresAt?: number;
-  gameOver?: boolean;
-  winner?: string;
-  ready?: Set<string>;
-  waitTimeout?: NodeJS.Timeout;
-  moveTimeout?: NodeJS.Timeout;
-}
-
 type PendingRequestsMap = Map<string, GameRequest>;
-type GameStatesMap = Map<string, GameState>;
 
 // Utility Functions
 interface NotifyExpiryProps {
@@ -116,57 +98,91 @@ export const startTimeout = (gameId: string) => {
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
 
-  // Always clear existing move timeout
-  if (gameState.moveTimeout) {
-    clearTimeout(gameState.moveTimeout);
-  }
+  const { moveTimeout, waitTimeout, currentTurn, players } = gameState;
+
+  // Clear existing timeouts
+  if (moveTimeout) clearTimeout(moveTimeout);
+  if (waitTimeout) clearTimeout(waitTimeout);
+
+  gameState.waitTimeout = null;
 
   gameState.moveTimeout = setTimeout(() => {
-    const inactivePlayer = gameState.currentTurn;
-    const opponent = Object.keys(gameState.players).find(
-      (playerId) => playerId !== inactivePlayer,
-    );
+    const opponentId = Object.keys(players).find(id => id !== currentTurn);
+    if (!opponentId) {
+      console.error('No opponent found on timeout');
+      return;
+    }
 
-    console.log(`Player ${inactivePlayer} timed out`);
+
+    const { uid, stake } = players[currentTurn];
+
     endGame({
       gameId,
-      winner: opponent!,
-      loser: inactivePlayer,
+      winner: opponentId,
+      loser: { stake, uid },
       reason: 'TIMEOUT',
     });
   }, PLAY_TIMEOUT_DURATION);
 
-  // Also clear waitTimeout if it exists (you might want to extract this separately)
-  if (gameState.waitTimeout) {
-    clearTimeout(gameState.waitTimeout);
-    gameState.waitTimeout = null;
-  }
-
-  gameStates.set(gameId, gameState); // Update state
+  gameStates.set(gameId, gameState);
 };
 
-export const validateNewStake = async (balance: number, hasUsedLife: boolean = false) => {
-  const prizeConfig = await Prize.findOne(); // adjust query if needed
+interface ValidateStakeParams {
+  balance: number;
+  userStake: number;
+  gameStake: number;
+  hasUsedLife?: boolean;
+}
+
+export const validateNewStake = async ({
+  balance,
+  userStake,
+  gameStake,
+  hasUsedLife = false,
+}: ValidateStakeParams) => {
+  const prizeConfig = await Prize.findOne();
   if (!prizeConfig) return null;
 
   const levels = prizeConfig.levels;
 
-  // If player has used life, return the lowest stake level
+  // If used life, reset to lowest stake level
   if (hasUsedLife) {
-    // Sort from lowest to highest stake level
-    const sortedLevels = [...levels].sort(
-      (a, b) => (a.amount + a.charge) - (b.amount + b.charge),
+    return levels.reduce((lowest, level) => 
+      (level.amount + level.charge) < (lowest.amount + lowest.charge) ? level : lowest
     );
-    return sortedLevels[0] || null; // Return the lowest level
   }
 
-  // Normal validation based on balance
-  // Sort from highest to lowest stake level
-  const sortedLevels = [...levels].sort(
-    (a, b) => b.amount + b.charge - (a.amount + a.charge),
-  );
+  // Find game stake level
+  const gameLevel = levels.find(level => level.amount === gameStake);
+  if (gameLevel && balance >= gameLevel.amount + gameLevel.charge) {
+    return gameLevel; // Keep gameStake if valid and affordable
+  }
 
-  return (
-    sortedLevels.find((level) => balance >= level.amount + level.charge) || null
+  // Find user's current stake level
+  const userLevel = levels.find(level => level.amount === userStake);
+  if (userLevel && balance >= userLevel.amount + userLevel.charge) {
+    return userLevel; // Fallback to userStake if valid and affordable
+  }
+
+  // Neither gameStake nor userStake is affordable or valid, find highest affordable or default to smallest
+  return findHighestAffordableStake(levels, balance);
+};
+
+// Helper function to find the highest stake level the player can afford
+// If no level is affordable, return the smallest level
+export const findHighestAffordableStake = (levels: any[], balance: number) => {
+  const affordableLevels = levels.filter(level => 
+    balance >= level.amount + level.charge
+  );
+  
+  if (affordableLevels.length === 0) {
+    // Return the smallest level if none are affordable
+    return levels.reduce((lowest, level) => 
+      (level.amount + level.charge) < (lowest.amount + lowest.charge) ? level : lowest
+    );
+  }
+  
+  return affordableLevels.reduce((highest, level) => 
+    (level.amount + level.charge) > (highest.amount + highest.charge) ? level : highest
   );
 };

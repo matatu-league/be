@@ -1,5 +1,10 @@
 import { WebSocketMessageType } from '../../types/messageTypes';
-import { clients, gameStates, PLAY_TIMEOUT_DURATION, playerGameMap } from '../state';
+import {
+  clients,
+  gameStates,
+  PLAY_TIMEOUT_DURATION,
+  playerGameMap,
+} from '../state';
 import { WsProps } from '../types';
 import { broadcastToGame } from '../wsUtil';
 import { endGame } from './endGame';
@@ -20,9 +25,9 @@ export const handleNoShow = async ({
 }: HandleNoShowProps): Promise<void> => {
   const gameState = gameStates.get(gameId);
   console.log(`Handling no-show for game ${gameId}: ${reason}`);
-  
+
   if (!gameState) return;
-  
+
   // Clean up player game mappings
   playerGameMap.delete(readyPlayerId);
   playerGameMap.delete(noShowPlayerId);
@@ -37,7 +42,6 @@ export const handleNoShow = async ({
     clearTimeout(gameState.waitTimeout);
     gameState.waitTimeout = null;
   }
-
 
   // Notify the ready player that opponent didn't show up
   const readyPlayerClient = clients.get(readyPlayerId);
@@ -101,7 +105,7 @@ export const handlePlayerReady = async ({
 
   // Check if all players are ready
   const allPlayersReady = Object.values(gameState.players).every(
-    player => player.ready
+    (player) => player.ready,
   );
 
   // If both players are ready and game hasn't started
@@ -110,7 +114,7 @@ export const handlePlayerReady = async ({
     gameState.turnExpiresAt = turnExpiresAt;
 
     // Update player statuses
-    Object.values(gameState.players).forEach(player => {
+    Object.values(gameState.players).forEach((player) => {
       player.status = 'PLAYING';
     });
 
@@ -123,16 +127,18 @@ export const handlePlayerReady = async ({
     // Set move timeout (for player not making a move)
     if (!gameState.moveTimeout) {
       gameState.moveTimeout = setTimeout(() => {
-        const currentTurnPlayer = gameState.currentTurn;
-        const otherPlayer = Object.keys(gameState.players).find(
-          (id) => id !== currentTurnPlayer,
+        const { currentTurn, players } = gameState;
+        const otherPlayer = Object.keys(players).find(
+          (id) => id !== currentTurn,
         )!;
-        
-        console.log(`Player ${currentTurnPlayer} timed out`);
+
+        console.log(`Player ${currentTurn} timed out`);
+
+        const { uid, stake } = players[currentTurn];
         endGame({
           gameId,
           winner: otherPlayer,
-          loser: currentTurnPlayer,
+          loser: { uid, stake },
           reason: 'TIMEOUT',
         });
       }, PLAY_TIMEOUT_DURATION);
@@ -158,7 +164,7 @@ export const handlePlayerReady = async ({
 
   // Check how many players are ready
   const readyPlayers = Object.values(gameState.players).filter(
-    player => player.ready
+    (player) => player.ready,
   );
 
   // If only one player is ready, set a wait timeout (only once)
@@ -166,10 +172,13 @@ export const handlePlayerReady = async ({
     gameState.waitTimeout = setTimeout(() => {
       const allPlayerIds = Object.keys(gameState.players);
       const readyPlayerId = uid; // The player who just became ready
-      const noShowPlayerId = allPlayerIds.find(id => id !== readyPlayerId)!;
-      
-      console.log(`Second player did not join in time for game ${gameId}`, gameState.players);
-      
+      const noShowPlayerId = allPlayerIds.find((id) => id !== readyPlayerId)!;
+
+      console.log(
+        `Second player did not join in time for game ${gameId}`,
+        gameState.players,
+      );
+
       // Use the new no-show handler instead of endGame
       handleNoShow({
         gameId,

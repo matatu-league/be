@@ -26,6 +26,8 @@ export const handleDeckReshuffle = (gameState: GameState): void => {
   // Keep only the top card in played cards
   gameState.playedCards = [topCard];
 
+  gameState.status = 'RESHUFFLING';
+
   console.log(
     `Reshuffled ${reshuffledCount} played cards back into deck (kept top card). New deck size: ${gameState.deck.length}`,
   );
@@ -51,7 +53,7 @@ export const drawCards = (
   gameState.players[playerId].hand.push(...drawnCards);
 
   console.log(
-    `Player ${playerId} drew ${cardCount} cards. Deck size now: ${gameState.deck.length}`,
+    `Player ${playerId} drew ${cardCount} ==========Deck size now: ${gameState.deck.length}`,
   );
 
   return { success: true, drawnCards };
@@ -62,26 +64,32 @@ export const drawCards = (
  */
 export const validateDeckState = (
   gameState: GameState,
-  requiredCards: number
+  requiredCards: number,
 ): { isValid: boolean; error?: string } => {
-  if (requiredCards > gameState.deck.length) {
+  // if (requiredCards >= gameState.deck.length) {
+  if (gameState.deck.length < 36) {
+    console.log(
+      '===========RESHUFFLING=========================',
+      gameState.deck.length,
+    );
+
     // Check if we can reshuffle to get enough cards
-    if (gameState.playedCards.length > 1) {
-      handleDeckReshuffle(gameState);
-      
-      // Re-check after reshuffle
-      if (requiredCards > gameState.deck.length) {
-        return { 
-          isValid: false, 
-          error: 'Not enough cards available even after reshuffle' 
-        };
-      }
-    } else {
-      return { 
-        isValid: false, 
-        error: 'Not enough cards in deck to draw' 
-      };
-    }
+    // if (gameState.playedCards.length === 32) {
+    handleDeckReshuffle(gameState);
+
+    // Re-check after reshuffle
+    // if (requiredCards > gameState.deck.length) {
+    //   return {
+    //     isValid: false,
+    //     error: 'Not enough cards available even after reshuffle',
+    //   };
+    // }
+    // } else {
+    //   return {
+    //     isValid: false,
+    //     error: 'Not enough cards in deck to draw',
+    //   };
+    // }
   }
 
   return { isValid: true };

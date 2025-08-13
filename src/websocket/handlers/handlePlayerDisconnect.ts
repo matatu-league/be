@@ -98,7 +98,7 @@ const handleDisconnectTimeout = (gameId: string, uid: string): void => {
         Date.now() >= player.reconnectionGraceEndsIn
       ) {
         console.log(`⏰ Player ${uid} disconnect timeout reached, forfeiting game ${gameId}`);
-        forfeitGame(gameId, uid);
+        // forfeitGame(gameId, uid);
       } else {
         console.log(`⏰ Player ${uid} timeout reached but conditions not met - status: ${player.status}, grace period valid: ${player.reconnectionGraceEndsIn && Date.now() >= player.reconnectionGraceEndsIn}`);
       }

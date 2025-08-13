@@ -6,7 +6,8 @@ import { WsRequestProps } from '../types';
 import { generateId } from '../wsUtil';
 
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
-  const { user, opponent, stake, isBattle } = data;
+  const { user, opponent, isBattle } = data;
+  const { stake } = opponent;
   
   // Check if either player is already in a game
   if (playerGameMap.has(user.uid) || playerGameMap.has(opponent.uid)) {
@@ -68,7 +69,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       opponent,
       stake,
       isBattle,
-
       timestamp: Date.now(),
       timeout: expiryTimeout,
     });

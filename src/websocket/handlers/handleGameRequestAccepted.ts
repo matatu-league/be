@@ -33,6 +33,8 @@ export const handleGameRequestAccepted = async ({
     clearTimeout(request.timeout);
   }
 
+
+
   pendingRequests.delete(requestId);
 
   const { user, opponent, isBattle } = request;

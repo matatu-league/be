@@ -10,6 +10,7 @@ export const clients: ClientsMap = new Map(); // uid -> PlayerData
 export const pendingRequests: PendingRequestsMap = new Map(); // requestId -> GameRequest
 export const gameStates: GameStatesMap = new Map(); // gameId -> GameState
 export const playerGameMap: PlayerGameMap = new Map(); // uid -> gameId
+export const disconnectedUsers = new Map(); // uid -> gameId
 
 export const bestOf: number = 11;
 
