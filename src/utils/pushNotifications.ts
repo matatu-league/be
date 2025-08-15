@@ -11,8 +11,6 @@ interface PushNotificationPayload {
 export async function sendPushNotification({
   token,
   type,
-  title,
-  body,
   data = {},
 }: PushNotificationPayload): Promise<{
   success: boolean;

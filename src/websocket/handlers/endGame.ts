@@ -17,7 +17,7 @@ interface EndGameProps {
 }
 
 // Special stake amounts that don't add money when winning
-const SPECIAL_STAKE_AMOUNTS = [25, 50, 500];
+const SPECIAL_STAKE_AMOUNTS = [25, 50, 100];
 
 // Implementation
 export const endGame = async ({
@@ -81,53 +81,24 @@ export const endGame = async ({
     const [winnerUser, loserUser] = await Promise.all(userPromises);
 
     if (winnerUser) {
-      console.log(
-        `Winner: ${winnerUser.username}, Used Life: ${winnerUsedLife}`,
-      );
-
-      if (isNoShowScenario) {
-        // No show scenario - don't deduct money, but handle life usage
-        if (winnerUsedLife) {
-          winnerUser.lives = Math.max(0, winnerUser.lives - 1);
-        }
-        // Don't change balance for no-show scenarios
-      } else {
-        // Normal game completion
-        if (winnerUsedLife) {
-          winnerUser.lives = Math.max(0, winnerUser.lives - 1);
-
-          if (isSpecialStake) {
-            // Special stake: don't add any money, but still award points
-            // Keep balance the same (no monetary reward for special stakes)
-            winnerUser.points += points;
-          } else {
-            // Regular stake: add reduced reward plus points
-            winnerUser.balance += amount + charge;
-            winnerUser.points += points;
-          }
-        } else {
-          if (isSpecialStake) {
-            // Special stake: don't add any money, but still award points
-            // Keep balance the same (no monetary reward for special stakes)
-            winnerUser.points += points;
-          } else {
-            // Regular stake: add normal reward plus points
-            winnerUser.balance += amount - charge;
-            winnerUser.points += points;
-          }
-        }
-      }
-
-      // Update game statistics (only if it's not a no-show)
+      console.log(`Winner: ${winnerUser.username}, Used Life: ${winnerUsedLife}`);
+  
       if (!isNoShowScenario) {
-        // Points are already added above in the balance section
+        // Normal game completion
+        if (isSpecialStake) {
+          winnerUser.points += points; // only points for special stakes
+        } else {
+          winnerUser.balance += amount - charge;
+          winnerUser.points += points;
+        }
+  
+        // Update game stats
         winnerUser.gamesPlayed += 1;
         winnerUser.gamesWon += 1;
         winnerUser.winRate = Math.round(
-          (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100,
+          (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100
         );
       }
-
       winnerUser.lastPlayed = new Date();
       await winnerUser.save();
     }

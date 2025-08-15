@@ -1,6 +1,6 @@
+import { sendGameRequestNotification } from '../../firebase/notifications';
 import BattleSession from '../../models/BattleSession';
 import { WebSocketMessageType } from '../../types/messageTypes';
-import { sendPushNotification } from '../../utils/pushNotifications';
 import { clients, pendingRequests, playerGameMap } from '../state';
 import { WsRequestProps } from '../types';
 import { generateId } from '../wsUtil';
@@ -8,7 +8,7 @@ import { generateId } from '../wsUtil';
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const { user, opponent, isBattle } = data;
   const { stake } = opponent;
-  
+
   // Check if either player is already in a game
   if (playerGameMap.has(user.uid) || playerGameMap.has(opponent.uid)) {
     ws.send(
@@ -103,23 +103,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     );
   }
 
-  await sendPushNotification(
-    opponent.uid,
-    isBattle ? '⚔️ Battle Challenge!' : '🎮 Game Request!',
-    `${user.username} has challenged you to a ${
-      isBattle ? 'battle' : 'game'
-    }!`,
-    {
-      request: JSON.stringify({
-        requestId,
-        user,
-        opponent,
-        stake,
-        expiresAt: Date.now() + 10000,
-      }),
-      type: isBattle ? 'BATTLE_REQUEST' : 'GAME_REQUEST',
-      stake: JSON.stringify(stake),
-    },
-  );
+  sendGameRequestNotification({
+    uid: user.uid,
+    requestId,
+    stake: stake.amount,
+  });
   console.log(`Game request sent (ID: ${requestId})`);
 };

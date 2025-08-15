@@ -45,7 +45,7 @@ const handleNearbyPlayers = async (uid) => {
     }
   } else {
     // Standard nearby logic for non-first position players
-    
+
     // Add player before current (if exists)
     if (currentIndex > 0) {
       const prev = users[currentIndex - 1];
@@ -111,6 +111,7 @@ export const createUser = async (req, res) => {
 
     const newUser = await User.create({
       uid,
+      lives: 6,
       accountId,
       username,
       email,

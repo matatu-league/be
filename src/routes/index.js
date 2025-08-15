@@ -5,7 +5,7 @@ import transactionRoutes from './transaction.routes';
 import prizesRoutes from './prizes.routes';
 import { verifyToken } from '../middleware/auth';
 import { sendPushNotification } from '../utils/pushNotifications';
-import { sendGameLostTimeoutNotification, sendGameRequestNotification } from '../firebase/notifications';
+import { sendGameRequestNotification } from '../firebase/notifications';
 
 const router = express.Router();
 
@@ -40,7 +40,7 @@ router.get('/test', (req, res) => {
     isAI: false,
   };
 
-  sendGameLostTimeoutNotification({
+  sendGameRequestNotification({
     uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
     requestId: 'requestId',
     stake: 25,

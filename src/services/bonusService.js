@@ -2,8 +2,8 @@ import { sendBonusNotification } from "../firebase/notifications";
 import User from "../models/User";
 import { DateTime } from "luxon";
 
-const BONUS_INTERVAL_MINUTES = 1; // Changed from 4 hours to 1 minute
-const MAX_BONUS_LIVES = 4000;
+const BONUS_INTERVAL_MINUTES = 240; // 4 hours
+const MAX_BONUS_LIVES = 6; // Can now store up to 6 lives
 
 export const processBonusUpdates = async (req) => {
   const now = DateTime.now();
