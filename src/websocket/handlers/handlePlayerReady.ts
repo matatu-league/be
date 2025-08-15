@@ -1,3 +1,4 @@
+import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import {
   clients,
@@ -135,6 +136,12 @@ export const handlePlayerReady = async ({
         console.log(`Player ${currentTurn} timed out`);
 
         const { uid, stake } = players[currentTurn];
+
+        sendGameLostTimeoutNotification({
+          uid,
+          stake: stake.amount,
+        });
+
         endGame({
           gameId,
           winner: otherPlayer,

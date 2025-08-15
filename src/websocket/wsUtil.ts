@@ -4,6 +4,7 @@ import { clients, gameStates, PLAY_TIMEOUT_DURATION } from './state';
 import { ClientsMap, PlayerData } from './types';
 import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
+import { sendGameLostTimeoutNotification } from '../firebase/notifications';
 
 interface GameRequest {
   from: string;
@@ -107,14 +108,18 @@ export const startTimeout = (gameId: string) => {
   gameState.waitTimeout = null;
 
   gameState.moveTimeout = setTimeout(() => {
-    const opponentId = Object.keys(players).find(id => id !== currentTurn);
+    const opponentId = Object.keys(players).find((id) => id !== currentTurn);
     if (!opponentId) {
       console.error('No opponent found on timeout');
       return;
     }
 
-
     const { uid, stake } = players[currentTurn];
+
+    sendGameLostTimeoutNotification({
+      uid,
+      stake: stake.amount,
+    });
 
     endGame({
       gameId,
@@ -147,19 +152,21 @@ export const validateNewStake = async ({
 
   // If used life, reset to lowest stake level
   if (hasUsedLife) {
-    return levels.reduce((lowest, level) => 
-      (level.amount + level.charge) < (lowest.amount + lowest.charge) ? level : lowest
+    return levels.reduce((lowest, level) =>
+      level.amount + level.charge < lowest.amount + lowest.charge
+        ? level
+        : lowest,
     );
   }
 
   // Find game stake level
-  const gameLevel = levels.find(level => level.amount === gameStake);
+  const gameLevel = levels.find((level) => level.amount === gameStake);
   if (gameLevel && balance >= gameLevel.amount + gameLevel.charge) {
     return gameLevel; // Keep gameStake if valid and affordable
   }
 
   // Find user's current stake level
-  const userLevel = levels.find(level => level.amount === userStake);
+  const userLevel = levels.find((level) => level.amount === userStake);
   if (userLevel && balance >= userLevel.amount + userLevel.charge) {
     return userLevel; // Fallback to userStake if valid and affordable
   }
@@ -171,18 +178,22 @@ export const validateNewStake = async ({
 // Helper function to find the highest stake level the player can afford
 // If no level is affordable, return the smallest level
 export const findHighestAffordableStake = (levels: any[], balance: number) => {
-  const affordableLevels = levels.filter(level => 
-    balance >= level.amount + level.charge
+  const affordableLevels = levels.filter(
+    (level) => balance >= level.amount + level.charge,
   );
-  
+
   if (affordableLevels.length === 0) {
     // Return the smallest level if none are affordable
-    return levels.reduce((lowest, level) => 
-      (level.amount + level.charge) < (lowest.amount + lowest.charge) ? level : lowest
+    return levels.reduce((lowest, level) =>
+      level.amount + level.charge < lowest.amount + lowest.charge
+        ? level
+        : lowest,
     );
   }
-  
-  return affordableLevels.reduce((highest, level) => 
-    (level.amount + level.charge) > (highest.amount + highest.charge) ? level : highest
+
+  return affordableLevels.reduce((highest, level) =>
+    level.amount + level.charge > highest.amount + highest.charge
+      ? level
+      : highest,
   );
 };

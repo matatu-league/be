@@ -1,12 +1,13 @@
+import { sendBonusNotification } from "../firebase/notifications";
 import User from "../models/User";
 import { DateTime } from "luxon";
 
-const BONUS_INTERVAL_HOURS = 4;
-const MAX_BONUS_LIVES = 4;
+const BONUS_INTERVAL_MINUTES = 1; // Changed from 4 hours to 1 minute
+const MAX_BONUS_LIVES = 4000;
 
 export const processBonusUpdates = async (req) => {
   const now = DateTime.now();
-  const thresholdTime = now.minus({ hours: BONUS_INTERVAL_HOURS });
+  const thresholdTime = now.minus({ minutes: BONUS_INTERVAL_MINUTES }); // Changed to minutes
   
   // Find users who need bonus updates OR missing nextBonusIn
   const users = await User.find({
@@ -36,7 +37,7 @@ export const processBonusUpdates = async (req) => {
     let newLastBonusTime = lastBonusTime;
 
     // Check if user needs bonus lives (only add 1 life per execution)
-    if (now.diff(lastBonusTime, 'hours').hours >= BONUS_INTERVAL_HOURS && lives < MAX_BONUS_LIVES) {
+    if (now.diff(lastBonusTime, 'minutes').minutes >= BONUS_INTERVAL_MINUTES && lives < MAX_BONUS_LIVES) { // Changed to minutes
       lives += 1;
       livesAdded += 1;
       newLastBonusTime = now; // Set to current time when life is awarded
@@ -53,10 +54,10 @@ export const processBonusUpdates = async (req) => {
       user.lives = lives;
       user.lastBonusTime = newLastBonusTime.toJSDate();
       
-      // Calculate nextBonusIn as timestamp (lastBonusTime + 4 hours)
+      // Calculate nextBonusIn as timestamp (lastBonusTime + 1 minute)
       const nextBonusIn = lives >= MAX_BONUS_LIVES
         ? null
-        : newLastBonusTime.plus({ hours: BONUS_INTERVAL_HOURS }).toMillis();
+        : newLastBonusTime.plus({ minutes: BONUS_INTERVAL_MINUTES }).toMillis(); // Changed to minutes
       
       // Update nextBonusIn in database
       user.nextBonusIn = nextBonusIn;
@@ -75,13 +76,18 @@ export const processBonusUpdates = async (req) => {
       }
 
       // Push notification (only if lives were actually added)
-      if (livesAdded > 0) {
-        await sendPushNotification(
-          user.uid,
-          `✨ You've Got Bonus Life!`,
-          `You've earned ${livesAdded} bonus life${livesAdded > 1 ? 's' : ''}!`,
-          { type: 'LIVES_UPDATE' },
-        );
+      if (livesAdded > 0 && user.fcmToken) {
+        try {
+          await sendBonusNotification(user.uid);
+          
+        } catch (error) {
+          console.error(`Failed to send push notification to user ${user.uid}:`, error);
+          // Optionally, mark FCM token as invalid if it's expired
+          if (error.code === 'messaging/registration-token-not-registered') {
+            user.fcmToken = null;
+            await user.save();
+          }
+        }
       }
     }
   }

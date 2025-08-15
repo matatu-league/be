@@ -1,11 +1,17 @@
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
-import { clients, gameStates, playerGameMap, disconnectedUsers } from '../state';
+import {
+  clients,
+  gameStates,
+  playerGameMap,
+  disconnectedUsers,
+} from '../state';
 import { registerClient, sendToClient } from '../wsUtil';
 import { GameState, HandleIdentifyProps } from '../types';
 import User, { UserType } from '../../models/User'; // Import the User model
 import { endGame } from './endGame'; // Import endGame function
 import '../initialState';
+import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
 
 // Constants
 const REQUIRED_PLAYERS = 2;
@@ -43,10 +49,7 @@ const resumeMoveTimeout = (
   gameState: GameState,
   reconnectedUid: string,
 ): void => {
-  if (
-    gameState.currentTurn === reconnectedUid &&
-    !gameState.moveTimeout
-  ) {
+  if (gameState.currentTurn === reconnectedUid && !gameState.moveTimeout) {
     console.log(
       `▶️ Setting fresh move timeout for reconnected player ${reconnectedUid}`,
     );
@@ -58,8 +61,14 @@ const resumeMoveTimeout = (
     // Set new timeout
     gameState.moveTimeout = setTimeout(() => {
       console.log(`⏰ Move timeout expired for player ${reconnectedUid}`);
-      const opponentId = Object.keys(gameState.players).find((id) => id !== reconnectedUid);
+      const opponentId = Object.keys(gameState.players).find(
+        (id) => id !== reconnectedUid,
+      );
       if (opponentId) {
+        sendGameLostTimeoutNotification({
+          uid: reconnectedUid,
+          stake: gameState.stake.amount,
+        });
         endGame({
           gameId: gameState.gameId,
           winner: opponentId,
@@ -115,9 +124,14 @@ const handleReconnection = async (
   const disconnectedInfo = disconnectedUsers.get(uid);
   const gracePeriod = 30000; // 30 seconds
 
-  if (disconnectedInfo && Date.now() - disconnectedInfo.disconnectTime > gracePeriod) {
+  if (
+    disconnectedInfo &&
+    Date.now() - disconnectedInfo.disconnectTime > gracePeriod
+  ) {
     // Grace period expired, end the game
-    console.log(`⏰ Grace period expired for player ${uid}, ending game ${gameId}`);
+    console.log(
+      `⏰ Grace period expired for player ${uid}, ending game ${gameId}`,
+    );
     const opponentId = Object.keys(gameState.players).find((id) => id !== uid);
     if (opponentId) {
       // Send game-over message to the reconnecting player
@@ -273,10 +287,13 @@ export const handleIdentify = async ({
       const disconnectedInfo = disconnectedUsers.get(uid);
       if (disconnectedInfo) {
         const gracePeriod = 30000; // 30 seconds
-        const timeSinceDisconnect = Date.now() - disconnectedInfo.disconnectTime;
+        const timeSinceDisconnect =
+          Date.now() - disconnectedInfo.disconnectTime;
 
         if (timeSinceDisconnect <= gracePeriod) {
-          console.log(`✅ Player ${uid} reconnected within grace period (${timeSinceDisconnect}ms)`);
+          console.log(
+            `✅ Player ${uid} reconnected within grace period (${timeSinceDisconnect}ms)`,
+          );
           const gameId = disconnectedInfo.gameId;
           if (gameId) {
             const gameState = gameStates.get(gameId);
@@ -290,7 +307,9 @@ export const handleIdentify = async ({
           }
         } else {
           // Grace period expired, retain game data and wait for reconnection
-          console.log(`⏰ Grace period expired for player ${uid}, retaining game data`);
+          console.log(
+            `⏰ Grace period expired for player ${uid}, retaining game data`,
+          );
           // Do not clean up gameStates or playerGameMap
         }
       }
