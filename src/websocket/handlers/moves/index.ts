@@ -26,7 +26,12 @@ const playCard = (
   }
 
   // Determine if this is a cutting card
-  const isCuttingCard = card.v === 7 && card.s === gameState.cuttingCard.s;
+  const isCuttingCard =
+    (card.v === 7 && card.s === gameState.cuttingCard.s) ||
+    (card.v === 7 && card.s === 'S' && gameState.cuttingCard.s === 'B') ||
+    (card.v === 7 && card.s === 'C' && gameState.cuttingCard.s === 'B') ||
+    (card.v === 7 && card.s === 'D' && gameState.cuttingCard.s === 'R') ||
+    (card.v === 7 && card.s === 'H' && gameState.cuttingCard.s === 'R');
 
   // Remove the played card from the player's hand
   gameState.players[playerId].hand = gameState.players[playerId].hand.filter(
