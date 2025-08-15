@@ -36,7 +36,7 @@ export interface GameRules {
     selectedSuit?: Suit;
     currentPenaltyCount: number;
     nextPlayerPenaltyCount: number;
-  }) => { valid: boolean; action?: string };
+  }) => { valid: boolean; action?: string; type?: string; nextPlayerPenaltyCount?: number; currentPenaltyCount?: number; message?: string };
 }
 
 type ActionCardType = {
@@ -156,6 +156,10 @@ const isSkipCard = (card: CardType, gameRules: GameRules): boolean => {
 
 const isMasterCard = (card: CardType, gameRules: GameRules): boolean => {
   return gameRules.masterCards.includes(card.v);
+};
+
+const isPenaltyCard = (card: CardType, gameRules: GameRules): boolean => {
+  return gameRules.penaltyCards.includes(card.v) || gameRules.controlSuits.includes(card.s);
 };
 
 const isPenaltyDefenseCard = (card: CardType, gameRules: GameRules): boolean => {
@@ -307,6 +311,7 @@ const makeCompleteAIDecision = async (gameState: GameState, aiPlayerId: string, 
   const aiHand = gameState.players[aiPlayerId].hand;
   const playableCards = getPlayableCards(aiHand, gameState, gameRules);
   const drawExpectation = analyzeDrawingExpectation(gameState, aiHand, gamePhase, opponentModel, gameRules);
+  const isPenaltyActive = (gameState.activePenaltyCount || 0) > 0;
 
   let cards: ActionCardType[] = [];
   let newSuit: Suit | undefined;
@@ -335,11 +340,99 @@ const makeCompleteAIDecision = async (gameState: GameState, aiPlayerId: string, 
       isCuttingCard: isCuttingCard(card, gameRules),
       priority: score,
       strategicValue: score,
-      simulationResult: { finalHandSize: aiHand.length - 1, finalHandValue: calculateHandValue(aiHand, gameRules) - getCardValue(card, gameRules), opponentPenalty: 0, winProbability: 0.5, riskLevel: 'MEDIUM', vulnerabilityScore: 0 },
+      simulationResult: { 
+        finalHandSize: aiHand.length - 1, 
+        finalHandValue: calculateHandValue(aiHand, gameRules) - getCardValue(card, gameRules), 
+        opponentPenalty: 0, 
+        winProbability: 0.5, 
+        riskLevel: 'MEDIUM', 
+        vulnerabilityScore: 0 
+      },
       penaltyRisk: isMaster ? 0 : 10,
       finishingPotential: aiHand.length === 1 ? 100 : isHighValue ? 30 : 10,
     };
   };
+
+  // Handle active penalty
+  if (isPenaltyActive && gameState.currentCard) {
+    const prevCard = gameState.currentCard;
+    const penaltyCards = playableCards.filter(card => 
+      isPenaltyCard(card, gameRules) && 
+      (card.s === (gameState.chosenSuit || prevCard.s) || card.v === prevCard.v || gameRules.controlSuits.includes(card.s))
+    );
+
+    if (penaltyCards.length > 0) {
+      // Select the best penalty card based on score
+      const bestPenaltyCard = penaltyCards.reduce((best, card) => {
+        const evalCard = evaluateCard(card);
+        return evalCard.score > (evaluateCard(best).score || 0) ? card : best;
+      }, penaltyCards[0]);
+      
+      strategy = 'PENALTY_RESPONSE';
+      riskAssessment = 'HIGH';
+      cards = [{ type: 'PLAY', v: bestPenaltyCard.v, s: bestPenaltyCard.s }];
+
+      // Calculate nextPlayerPenaltyCount for the played card
+      const actionResult = gameRules.getNextAction({
+        prevCard,
+        playedCard: bestPenaltyCard,
+        isPenaltyActive: true,
+        selectedSuit: gameState.chosenSuit || null,
+        currentPenaltyCount: gameState.activePenaltyCount || 0,
+        nextPlayerPenaltyCount: 0,
+      });
+
+      return {
+        cards,
+        newSuit,
+        activePenaltyCount: actionResult.nextPlayerPenaltyCount || 0,
+        drawCount: 0,
+        decisionSummary: {
+          gamePhase: gamePhase.phase,
+          opponentThreat: opponentModel.aboutToWin ? 'CRITICAL' : 'STABLE',
+          chosenStrategy: strategy,
+          alternativesConsidered: penaltyCards.length,
+          lookAheadDepth: 1,
+          riskAssessment,
+          finishingPotential: aiHand.length <= 2 ? 'HIGH' : 'MEDIUM',
+          skipComboUsed: false,
+        }
+      };
+    } else if (gameState.deck.length > 0) {
+      // Draw the penalty cards
+      const prevCardValue = prevCard.v;
+      let drawCount = 0;
+      if (prevCardValue === 2) drawCount = 2;
+      else if (prevCardValue === 3) drawCount = 3;
+      else if (prevCardValue === 50) drawCount = 5;
+
+      cards = Array.from({ length: drawCount }, (_, i) => ({
+        type: 'DRAW',
+        v: gameState.deck[gameState.deck.length - 1 - i]?.v,
+        s: gameState.deck[gameState.deck.length - 1 - i]?.s,
+      }));
+
+      strategy = 'PENALTY_DRAW';
+      riskAssessment = 'HIGH';
+
+      return {
+        cards,
+        newSuit,
+        activePenaltyCount: 0, // Penalty is cleared after drawing
+        drawCount,
+        decisionSummary: {
+          gamePhase: gamePhase.phase,
+          opponentThreat: opponentModel.aboutToWin ? 'CRITICAL' : 'STABLE',
+          chosenStrategy: strategy,
+          alternativesConsidered: 0,
+          lookAheadDepth: 1,
+          riskAssessment,
+          finishingPotential: aiHand.length <= 2 ? 'HIGH' : 'MEDIUM',
+          drawStrategy: 'FORCED_PENALTY',
+        }
+      };
+    }
+  }
 
   // Prioritize finishing if only one card left
   if (aiHand.length === 1 && playableCards.length === 1) {
@@ -383,9 +476,9 @@ const makeCompleteAIDecision = async (gameState: GameState, aiPlayerId: string, 
       const canPlayDrawn = gameRules.getNextAction({
         prevCard: skipCards[skipCards.length - 1],
         playedCard: drawnCard,
-        isPenaltyActive: (gameState.activePenaltyCount || 0) > 0,
+        isPenaltyActive: false,
         selectedSuit: gameState.chosenSuit,
-        currentPenaltyCount: gameState.activePenaltyCount || 0,
+        currentPenaltyCount: 0,
         nextPlayerPenaltyCount: 0,
       }).valid;
 
@@ -430,12 +523,12 @@ const makeCompleteAIDecision = async (gameState: GameState, aiPlayerId: string, 
     riskAssessment = 'HIGH';
     const drawnCard = gameState.deck[gameState.deck.length - 1];
     cards = [{ type: 'DRAW', v: drawnCard.v, s: drawnCard.s }];
-    const canPlayDrawn = drawnCard && gameRules.getNextAction({
+    const canPlayDrawn = gameRules.getNextAction({
       prevCard: gameState.currentCard,
       playedCard: drawnCard,
-      isPenaltyActive: (gameState.activePenaltyCount || 0) > 0,
+      isPenaltyActive: false,
       selectedSuit: gameState.chosenSuit,
-      currentPenaltyCount: gameState.activePenaltyCount || 0,
+      currentPenaltyCount: 0,
       nextPlayerPenaltyCount: 0,
     }).valid;
 
@@ -445,10 +538,47 @@ const makeCompleteAIDecision = async (gameState: GameState, aiPlayerId: string, 
     }
   }
 
+  // Simulate the sequence to compute the final activePenaltyCount
+  let tempPrevCard = gameState.currentCard ? { ...gameState.currentCard } : undefined;
+  let tempSelectedSuit = gameState.chosenSuit || null;
+  let tempIsPenaltyActive = (gameState.activePenaltyCount || 0) > 0;
+  let tempCurrentPenalty = gameState.activePenaltyCount || 0;
+  let tempNextPenalty = 0;
+  let actionIndex = 0;
+
+  while (actionIndex < cards.length) {
+    const action = cards[actionIndex];
+    if (action.type === 'PLAY') {
+      const playedCard = { v: action.v!, s: action.s! };
+      const result = gameRules.getNextAction({
+        prevCard: tempPrevCard!,
+        playedCard,
+        isPenaltyActive: tempIsPenaltyActive,
+        selectedSuit: tempSelectedSuit,
+        currentPenaltyCount: tempCurrentPenalty,
+        nextPlayerPenaltyCount: tempNextPenalty,
+      });
+      tempPrevCard = playedCard;
+      tempSelectedSuit = result.type === 'CHOOSE_SUIT' ? newSuit || null : tempSelectedSuit;
+      tempCurrentPenalty = result.currentPenaltyCount || 0;
+      tempNextPenalty = result.nextPlayerPenaltyCount || 0;
+      tempIsPenaltyActive = tempCurrentPenalty > 0 || tempNextPenalty > 0;
+    } else if (action.type === 'DRAW') {
+      if (tempIsPenaltyActive) {
+        tempCurrentPenalty = 0;
+        tempNextPenalty = 0;
+        tempIsPenaltyActive = false;
+      }
+    }
+    actionIndex++;
+  }
+  
+
+
   return {
     cards,
     newSuit,
-    activePenaltyCount: gameState.activePenaltyCount || 0,
+    activePenaltyCount: tempNextPenalty,
     drawCount: cards.filter(c => c.type === 'DRAW').length,
     decisionSummary: {
       gamePhase: gamePhase.phase,
@@ -631,6 +761,73 @@ export const makeAIMove = async (gameState: GameState, gameRules: GameRules): Pr
         );
       }
     }
+    // Case 5: Penalty card required
+    else if (errorMessage.includes('penalty card') || errorMessage.includes('master card')) {
+      console.log('Correcting penalty card requirement...');
+      const penaltyCards = getPlayableCards(gameState.players[aiPlayerId].hand, gameState, gameRules).filter(card => 
+        isPenaltyCard(card, gameRules) && 
+        (card.s === (gameState.chosenSuit || gameState.currentCard?.s) || 
+         card.v === gameState.currentCard?.v || 
+         gameRules.controlSuits.includes(card.s))
+      );
+
+      if (penaltyCards.length > 0) {
+        const bestPenaltyCard = penaltyCards.reduce((best, card) => {
+          const score = getCardValue(card, gameRules);
+          return score > getCardValue(best, gameRules) ? card : best;
+        }, penaltyCards[0]);
+
+        decision = {
+          ...decision,
+          cards: [{ type: 'PLAY', v: bestPenaltyCard.v, s: bestPenaltyCard.s }],
+          decisionSummary: {
+            ...decision.decisionSummary,
+            chosenStrategy: 'CORRECTED_PENALTY_RESPONSE',
+            skipComboUsed: false,
+          }
+        };
+
+        validationResult = gameRules.validateMove(
+          gameState,
+          aiPlayerId,
+          decision.cards || [],
+          decision.newSuit,
+          decision.activePenaltyCount
+        );
+      } else if (gameState.deck.length > 0) {
+        const prevCard = gameState.currentCard;
+        let drawCount = 0;
+        if (prevCard && prevCard.v === 2) drawCount = 2;
+        else if (prevCard && prevCard.v === 3) drawCount = 3;
+        else if (prevCard && prevCard.v === 50) drawCount = 5;
+
+        const newActions: ActionCardType[] = Array.from({ length: drawCount }, (_, i) => ({
+          type: 'DRAW',
+          v: gameState.deck[gameState.deck.length - 1 - i]?.v,
+          s: gameState.deck[gameState.deck.length - 1 - i]?.s,
+        }));
+
+        decision = {
+          ...decision,
+          cards: newActions,
+          activePenaltyCount: 0,
+          decisionSummary: {
+            ...decision.decisionSummary,
+            chosenStrategy: 'CORRECTED_PENALTY_DRAW',
+            drawStrategy: 'FORCED_PENALTY',
+            skipComboUsed: false,
+          }
+        };
+
+        validationResult = gameRules.validateMove(
+          gameState,
+          aiPlayerId,
+          decision.cards || [],
+          undefined,
+          decision.activePenaltyCount
+        );
+      }
+    }
 
     // Final fallback: Draw a card if no correction works
     if (!validationResult.isValid && gameState.deck.length > 0) {
@@ -654,9 +851,9 @@ export const makeAIMove = async (gameState: GameState, gameRules: GameRules): Pr
         const canPlayDrawn = drawnCard && gameRules.getNextAction({
           prevCard: gameState.currentCard,
           playedCard: drawnCard,
-          isPenaltyActive: (decision.activePenaltyCount || 0) > 0,
+          isPenaltyActive: false,
           selectedSuit: gameState.chosenSuit,
-          currentPenaltyCount: decision.activePenaltyCount || 0,
+          currentPenaltyCount: 0,
           nextPlayerPenaltyCount: 0,
         }).valid;
 
@@ -669,7 +866,7 @@ export const makeAIMove = async (gameState: GameState, gameRules: GameRules): Pr
 
         decision = {
           cards,
-          activePenaltyCount: decision.activePenaltyCount || 0,
+          activePenaltyCount: 0,
           decisionSummary: {
             ...decision.decisionSummary,
             chosenStrategy: canPlayDrawn ? 'DRAW_AND_PLAY' : 'FALLBACK_DRAW',

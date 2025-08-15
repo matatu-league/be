@@ -67,12 +67,9 @@ export const handleMove = async ({
   ws,
   data,
 }: WsMoveDataProps): Promise<void> => {
-  
   const { gameId, from, to, cards, newSuit, activePenaltyCount } = data;
 
   const gameState = gameStates.get(gameId);
-
-  
 
   // Basic game state validations
   if (!gameState) {
@@ -80,9 +77,12 @@ export const handleMove = async ({
     return;
   }
 
+  console.log(
+    '=================activePenaltyCount=============',
+    activePenaltyCount,
+  );
+
   const isAiBot = gameState.currentTurn.match('ai_bot');
-
-
 
   if (!gameState.players[from]) {
     ws.send(
@@ -117,8 +117,17 @@ export const handleMove = async ({
 
   // Additional validation for penalty scenarios using separated validation
   if (activePenaltyCount && activePenaltyCount > 0) {
+    console.log(
+      '=================activePenaltyCount=============',
+      activePenaltyCount,
+    );
     gameState.activePenaltyCount = activePenaltyCount;
   }
+
+  console.log(
+    '=================activePenaltyCount3=============',
+    gameState.activePenaltyCount,
+  );
 
   // Validate deck state using separated reshuffle module
   const totalDrawCards = cards.filter((card) => card.type === 'DRAW').length;
@@ -158,9 +167,9 @@ export const handleMove = async ({
   }
 
   // Update penalty count from payload if provided
-  if (activePenaltyCount) {
-    gameState.activePenaltyCount = activePenaltyCount;
-  }
+  // if (activePenaltyCount) {
+  //   gameState.activePenaltyCount = activePenaltyCount;
+  // }
 
   // STEP 3: Process play actions
   let cuttingCardPlayed = false;
@@ -199,7 +208,7 @@ export const handleMove = async ({
 
   // STEP 4: Check for game end conditions using separated module
   const moveData = { from, to, cards, newSuit };
-  
+
   const gameEnded = checkGameEndConditions(
     gameState,
     gameId,
@@ -249,5 +258,8 @@ export const handleMove = async ({
 
   if (!isAiBot) {
     gameState.activePenaltyCount = 0;
+  }
+  if (gameState.status === 'RESHUFFLING') {
+    gameState.status = 'PLAYING';
   }
 };
