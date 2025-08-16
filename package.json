@@ -42,6 +42,7 @@
     "test:coverage": "jest --coverage",
     "test:verbose": "jest --verbose",
     "c": "ts-node-dev --respawn --transpile-only converter",
+    "ai": "ts-node-dev --respawn --transpile-only src/websocket/aiPlayer/index.ts",
     "prepare": "husky"
   },
   "dependencies": {

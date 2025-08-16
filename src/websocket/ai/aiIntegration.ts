@@ -89,14 +89,24 @@ const getContextualThinkingDelay = (
   return getRandomThinkingDelay(adjustedMin, adjustedMax);
 };
 
-// Enhanced AI turn processing with better error handling, rule compliance, and human-like delays
+/**
+ * Process AI turn by generating move decision and executing it through normal game flow
+ * This function should be called when it's the AI's turn
+ */
 export const processAITurnIfNeeded = async (
   gameState: GameState,
   aiPlayerId: string,
   gameRules: GameRules,
+  handleMoveFunction: ({
+    ws,
+    data,
+  }: {
+    ws: ExtendedWebSocket;
+    data: MoveData;
+  }) => Promise<void>,
 ): Promise<void> => {
   try {
-    console.log(`Game state for game ${gameState.gameId}:`, {
+    console.log(`Processing AI turn for game ${gameState.gameId}:`, {
       currentCard: gameState.currentCard,
       chosenSuit: gameState.chosenSuit,
       activePenaltyCount: gameState.activePenaltyCount,
@@ -116,59 +126,11 @@ export const processAITurnIfNeeded = async (
     // Add human-like thinking delay
     await new Promise((resolve) => setTimeout(resolve, thinkingDelay));
 
-    // Make AI decision with enhanced logic
-    const moveData = await makeAIMove(gameState, gameRules);
+    // Get AI decision (pure decision making - no state modification)
+    const aiMoveData = await makeAIMove(gameState, gameRules);
 
-    const aiPlayer = Object.values(gameState.players).find((p) =>
-      p.id.includes('ai_bot'),
-    );
-
-    if (aiPlayer) {
-      console.log(
-        `AI Hand for game ${gameState.gameId}:`,
-        JSON.stringify(aiPlayer.hand, null, 2),
-      );
-    } else {
-      console.log(`No AI player found in game ${gameState.gameId}.`);
-    }
-
-    console.log(`AI Decision for game ${gameState.gameId}:`, moveData);
-
-    // Create a mock WebSocket-like object for AI
-    const mockAIWebSocket = {
-      send: (message: string) => {
-        try {
-          const parsedMessage = JSON.parse(message);
-
-          // Log AI responses for debugging
-          console.log(
-            `AI WebSocket Response for game ${gameState.gameId}:`,
-            parsedMessage,
-          );
-
-          // If it's an error, log it and handle gracefully
-          if (parsedMessage.type === 'ERROR') {
-            console.error(
-              `AI move error in game ${gameState.gameId}:`,
-              parsedMessage.message,
-            );
-            return;
-          }
-
-          // Broadcast valid responses to human players
-          broadcastToHumanPlayers(gameState.gameId, parsedMessage);
-        } catch (error) {
-          console.error(
-            `Error parsing AI message in game ${gameState.gameId}:`,
-            error,
-          );
-        }
-      },
-      readyState: 1, // WebSocket.OPEN
-    } as any;
-
-    // Process the AI move using the existing handleMove function
-    await handleMove({ ws: mockAIWebSocket, data: moveData });
+    // Process the AI move using the provided handleMove function
+    await handleMoveFunction({ ws: nullWebSocket, data: aiMoveData });
 
     console.log(`AI move processed successfully for game ${gameState.gameId}`);
 
@@ -184,6 +146,7 @@ export const processAITurnIfNeeded = async (
           updatedGameState,
           updatedGameState.currentTurn,
           gameRules,
+          handleMoveFunction,
         );
       }
     }, continuationDelay);
@@ -193,34 +156,18 @@ export const processAITurnIfNeeded = async (
       error,
     );
 
-    // Graceful error handling - try to continue the game
+    // Graceful error handling - create a fallback draw move
     try {
       const fallbackMoveData: MoveData = {
         gameId: gameState.gameId,
-        from: gameState.currentTurn,
-        to: getNextPlayer(gameState, gameState.currentTurn),
+        from: aiPlayerId,
+        to: getNextPlayer(gameState, aiPlayerId),
         cards: [{ type: 'DRAW' }],
-        activePenaltyCount: gameState.activePenaltyCount || 0,
+        activePenaltyCount: 0,
       };
 
-      const mockErrorWebSocket = {
-        send: (message: string) => {
-          try {
-            const parsedMessage = JSON.parse(message);
-            if (parsedMessage.type !== 'ERROR') {
-              broadcastToHumanPlayers(gameState.gameId, parsedMessage);
-            }
-          } catch (e) {
-            console.error(
-              `Error in fallback AI move in game ${gameState.gameId}:`,
-              e,
-            );
-          }
-        },
-        readyState: 1,
-      } as any;
-
-      await handleMove({ ws: mockErrorWebSocket, data: fallbackMoveData });
+      await handleMoveFunction({ ws: nullWebSocket, data: fallbackMoveData });
+      console.log(`AI fallback move executed for game ${gameState.gameId}`);
     } catch (fallbackError) {
       console.error(
         `Fallback AI move also failed in game ${gameState.gameId}:`,
@@ -426,7 +373,7 @@ export const handleAIGameRequest = async ({
       },
     };
 
-    // Send response to human player
+    // Send response to human player (this is the only WebSocket send in the handler)
     ws.send(
       JSON.stringify({
         type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
@@ -444,7 +391,12 @@ export const handleAIGameRequest = async ({
       );
       setTimeout(
         () =>
-          processAITurnIfNeeded(gameState, gameState.currentTurn, gameRules),
+          processAITurnIfNeeded(
+            gameState,
+            gameState.currentTurn,
+            gameRules,
+            handleMove,
+          ),
         initialDelay,
       );
     }
@@ -470,29 +422,24 @@ export const getAIPlayer = (gameState: GameState): string | null => {
   return aiPlayerId || null;
 };
 
-// Enhanced move handler wrapper with human-like AI response delays
-export const handleMoveWithAI = async ({
-  ws,
-  data,
-}: {
-  ws: ExtendedWebSocket;
-  data: MoveData;
-}): Promise<void> => {
+/**
+ * Handle move with AI processing - this receives human moves and coordinates AI responses
+ * This is the main entry point for handling moves in AI games
+ */
+export const handleMoveWithAI = async ({ data }): Promise<void> => {
   console.log(`Move data received for game ${data.gameId}:`, data);
 
   const gameState = gameStates.get(data.gameId);
-  if (
-    !gameState ||
-    gameState.status === 'GAME_OVER' ||
-    gameState.currentTurn.match('ai_bot')
-  )
-    return;
 
-  if (data.activePenaltyCount) {
-    gameState.activePenaltyCount = data.activePenaltyCount;
+  if (!gameState || gameState.status === 'GAME_OVER') {
+    return;
   }
 
-  console.log(`GAMESTATE ==========:`, gameState);
+  // Don't process if it's currently AI's turn (AI should not be sending moves)
+  if (gameState.players[gameState.currentTurn]?.isAI) {
+    console.log(`Ignoring move - it's AI's turn`);
+    return;
+  }
 
   // Define default game rules
   const gameRules: GameRules = {
@@ -520,27 +467,35 @@ export const handleMoveWithAI = async ({
     },
   };
 
-  // Handle human player's move normally
-  if (data.to.match('ai_bot')) {
-    await handleMove({ ws, data });
+  const result = await makeAIMove(gameState, gameRules);
 
-    // After human move, check if it's AI's turn
+  // Handle human player's move first
+  console.log('========', data, result);
+
+  // After human move, check if it's AI's turn and process if needed
+  const updatedGameState = gameStates.get(data.gameId);
+  if (
+    updatedGameState &&
+    updatedGameState.status !== 'GAME_OVER' &&
+    updatedGameState.players[updatedGameState.currentTurn]?.isAI
+  ) {
     const responseDelay = getRandomThinkingDelay(300, 800);
-    setTimeout(() => {
-      const aiPlayerId = Object.keys(gameState.players).find((id) =>
-        gameState.players[id].uid.match('ai_bot'),
-      );
+    console.log(`AI will respond in ${responseDelay}ms...`);
 
-      if (aiPlayerId) {
-        gameState.currentTurn = aiPlayerId;
-        processAITurnIfNeeded(gameState, aiPlayerId, gameRules);
+    setTimeout(() => {
+      const finalGameState = gameStates.get(data.gameId);
+      if (
+        finalGameState &&
+        finalGameState.status !== 'GAME_OVER' &&
+        finalGameState.players[finalGameState.currentTurn]?.isAI
+      ) {
+        processAITurnIfNeeded(
+          finalGameState,
+          finalGameState.currentTurn,
+          gameRules,
+          handleMoveFunction,
+        );
       }
     }, responseDelay);
-  } else {
-    // Direct AI turn processing
-    console.log(
-      `Direct AI turn processing requested for game ${gameState.gameId}`,
-    );
-    await processAITurnIfNeeded(gameState, data.to, gameRules);
   }
 };

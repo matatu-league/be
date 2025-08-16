@@ -4,8 +4,10 @@ const { default: User } = require('../models/User');
 
 // 1. Game Request
 const sendGameRequestNotification = async ({ uid, requestId, stake }) => {
+  if (user.uid.match('ai_bot')) {
+    return;
+  }
   const user = await User.findOne({ uid });
-
   if (!user || !user.fcmToken) {
     throw new Error('User not found or FCM token missing');
   }
@@ -41,6 +43,9 @@ const sendBalanceUpdateNotification = ({ token, newBalance }) =>
 
 // 3. Bonus Amount Update
 const sendBonusNotification = async (uid) => {
+  if (uid.match('ai_bot')) {
+    return;
+  }
   const user = await User.findOne({ uid });
   if (!user || !user.fcmToken) {
     throw new Error('User not found or FCM token missing');
@@ -52,14 +57,17 @@ const sendBonusNotification = async (uid) => {
     token: user.fcmToken,
     data: {
       type: 'LIVES_UPDATE',
-      stake: user.lives
+      stake: user.lives,
     },
   });
- }
-
+};
 
 // 4. Game Lost Due to Timeout
-const sendGameLostTimeoutNotification = async ({ uid, stake}) => {
+const sendGameLostTimeoutNotification = async ({ uid, stake }) => {
+  if (uid.match('ai_bot')) {
+    return;
+  }
+
   const user = await User.findOne({ uid });
 
   if (!user || !user.fcmToken) {
@@ -73,7 +81,7 @@ const sendGameLostTimeoutNotification = async ({ uid, stake}) => {
     token: user.fcmToken,
     data: {
       type: 'GAME_LOST_TIMEOUT',
-      stake: String(stake)
+      stake: String(stake),
     },
   });
 };

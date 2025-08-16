@@ -1,4 +1,4 @@
-import { validateMove } from '../handlers/moves/validation';
+
 import { CardType, GameState, MoveData, PlayerInfo, Suit } from '../types';
 
 enum AIDifficulty {
@@ -601,6 +601,9 @@ export const makeAIMove = async (gameState: GameState, gameRules: GameRules): Pr
 
   // Generate the AI's initial decision
   let decision = await makeCompleteAIDecision(gameState, aiPlayerId, gameRules);
+
+  console.log('====Deccccc===', decision);
+  
 
   // Validate the AI's decision
   let validationResult = gameRules.validateMove(

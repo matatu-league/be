@@ -153,6 +153,13 @@ export async function initializeDeck({
   return { gameState };
 }
 
+export const getPenaltyDrawCount = (cardValue?: number): number => {
+  if (cardValue === 2) return 2;
+  if (cardValue === 3) return 3;
+  if (cardValue === 50) return 5;
+  return 0;
+};
+
 // New Function: Reshuffle played cards and add to bottom of deck
 export function reshufflePlayedCards(
   currentDeck: CardType[],

@@ -332,3 +332,109 @@ export interface MoveValidationParams {
   currentPenaltyCount?: number;
   nextPlayerPenaltyCount?: number;
 }
+
+
+export interface GameRules {
+  skipCards: number[];
+  penaltyCards: number[];
+  cuttingCards: number[];
+  masterCards: number[];
+  controlSuits: Suit[];
+  complexityThresholds: {
+    highHandSize: number;
+    veryHighHandSize: number;
+    lowHandSize: number;
+  };
+  validateMove: (
+    gameState: GameState,
+    playerId: string,
+    cards: MoveAction[],
+    newSuit?: Suit,
+    activePenaltyCount?: number
+  ) => { isValid: boolean; error?: string };
+  getNextAction: (params: {
+    prevCard: CardType;
+    playedCard: CardType;
+    isPenaltyActive: boolean;
+    selectedSuit?: Suit;
+    currentPenaltyCount: number;
+    nextPlayerPenaltyCount: number;
+  }) => { valid: boolean; action?: string; type?: string; nextPlayerPenaltyCount?: number; currentPenaltyCount?: number; message?: string };
+}
+
+export type MoveAction = {
+  v?: number;
+  s?: Suit;
+  type: 'PLAY' | 'DRAW';
+};
+
+export interface AIDecision {
+  cards?: MoveAction[];
+  newSuit?: Suit;
+  activePenaltyCount?: number;
+  drawCount?: number;
+  decisionSummary?: DecisionSummary;
+}
+
+export interface DecisionSummary {
+  gamePhase: string;
+  opponentThreat: string;
+  chosenStrategy: string;
+  alternativesConsidered: number;
+  lookAheadDepth: number;
+  riskAssessment: string;
+  finishingPotential: string;
+  drawStrategy?: string;
+  skipComboUsed?: boolean;
+}
+
+export interface GamePhase {
+  phase: 'EARLY' | 'MID' | 'LATE' | 'ENDGAME';
+  totalCardsPlayed: number;
+  deckRemaining: number;
+  reshuffleCount: number;
+}
+
+export interface OpponentModel {
+  cardCount: number;
+  playedHighValue: boolean;
+  requestedSuits: Suit[];
+  passivePlays: number;
+  likelyHasCuttingCard: boolean;
+  likelyHasMasterCard: boolean;
+  aboutToWin: boolean;
+  exhaustedSuits: Suit[];
+  likelyHasSuits: Suit[];
+  estimatedHandValue: number;
+  recentPenaltyPlays: number;
+}
+
+export interface SimulationResult {
+  finalHandSize: number;
+  finalHandValue: number;
+  opponentPenalty: number;
+  winProbability: number;
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  vulnerabilityScore: number;
+}
+
+export interface CardEvaluation {
+  card: CardType;
+  score: number;
+  isControl: boolean;
+  isHighValue: boolean;
+  isCuttingCard: boolean;
+  priority: number;
+  strategicValue: number;
+  simulationResult: SimulationResult;
+  penaltyRisk: number;
+  finishingPotential: number;
+}
+
+export interface DrawExpectation {
+  expectedSuits: Suit[];
+  expectedValues: number[];
+  playabilityScore: number;
+  immediatePlayChance: number;
+  strategicValue: number;
+}

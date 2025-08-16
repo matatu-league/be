@@ -13,7 +13,7 @@ import { handleDisconnect } from './wsUtil';
 import { WebSocket } from 'ws';
 
 export const handleWebSocketConnection = (ws: WebSocket) => {
-  console.log('New client connected');
+  console.log('New client connected'); 
   
   ws.on('message', async (message: string) => {
     try {
@@ -37,6 +37,7 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
           // Use enhanced move handler that processes AI turns 
           if (data.to.match('ai_bot')) {
             // If it's an AI move, handle it with AI logic
+            
             await handleMoveWithAI({ ws, data });
           } else {
             // Regular player move
