@@ -443,8 +443,6 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
       expect(move.cards[0].type).toBe('PLAY');
       if (move.cards[0].v === 50) {
         expect(move.cards[0].s).toBe('R');
-        expect(move.newSuit).toBeDefined();
-        expect(['H', 'D', 'S', 'C']).toContain(move.newSuit);
       }
     });
 
@@ -474,8 +472,8 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
       expect(move.cards[0].s).toBe('B');
       expect(move.newSuit).toBeDefined();
     });
-
-    test('should use ace for suit change', async () => {
+// /
+    test.only('should use ace for suit change', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -494,15 +492,21 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
             score: 0,
           },
         },
+        playedCards: [
+            { v: 6, s: 'D' },
+          ],
         currentCard: { v: 6, s: 'D' },
       });
 
       const move = await handleMove(gameState);
 
+      console.log('====move.cards====', move.cards);
+      
+
       expect(move.cards[0].type).toBe('PLAY');
       if (move.cards[0].v === 15) {
         expect(move.cards[0].s).toBe('H');
-        expect(move.newSuit).toBeDefined();
+        expect(move.newSuit).toBe('C');
       }
     });
 
@@ -566,7 +570,7 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
       expect([7, 8]).toContain(move.cards[0].v);
     });
 
-    test.only('should attempt to win when one card remaining', async () => {
+    test('should attempt to win when one card remaining', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {

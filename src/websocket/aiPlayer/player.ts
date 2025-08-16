@@ -833,61 +833,80 @@ const handleActivePenalty = (
     return { cards: drawCards };
   };
 
-const planFinishingSequence = (
-  hand: Card[],
-  gameState: GameState,
-): { cards: ActionCard[]; newSuit?: string } | null => {
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
-
-  // Try to find a sequence that empties the hand
-  const playableCards = hand.filter((card) =>
-    canPlayCard(card, currentCard, chosenSuit),
-  );
-
-  if (playableCards.length === 0) return null;
-
-  // Prioritize skip chains for guaranteed finish
-  const skipCards = playableCards.filter((card) => isSkipCard(card));
-  if (skipCards.length >= hand.length - 1) {
-    // Can finish with skip chain
-    const finishingCards = [...skipCards];
-
-    // Add final non-skip card if possible
-    const nonSkipCards = hand.filter((card) => !isSkipCard(card));
-    if (nonSkipCards.length === 1) {
-      const finalCard = nonSkipCards[0];
-      if (skipCards.length > 0) {
-        const lastSkip = skipCards[skipCards.length - 1];
-        if (canPlayCard(finalCard, lastSkip)) {
-          finishingCards.push(finalCard);
+  const planFinishingSequence = (
+    hand: Card[],
+    gameState: GameState,
+  ): { cards: ActionCard[]; newSuit?: string } | null => {
+    const currentCard = gameState.currentCard;
+    const chosenSuit = gameState.chosenSuit;
+  
+    // Try to find a sequence that empties the hand
+    const playableCards = hand.filter((card) =>
+      canPlayCard(card, currentCard, chosenSuit),
+    );
+  
+    if (playableCards.length === 0) return null;
+  
+    // For single card situations, just play it if possible
+    if (hand.length === 1 && playableCards.length === 1) {
+      const card = playableCards[0];
+      let newSuit: string | undefined = undefined;
+      
+      if (isJoker(card) || isAce(card)) {
+        newSuit = selectOptimalSuit(hand, gameState);
+      }
+      
+      return {
+        cards: [{
+          type: 'PLAY',
+          v: card.v,
+          s: card.s,
+        }],
+        newSuit,
+      };
+    }
+  
+    // Rest of the original logic for multi-card sequences...
+    const skipCards = playableCards.filter((card) => isSkipCard(card));
+    if (skipCards.length >= hand.length - 1) {
+      // Can finish with skip chain
+      const finishingCards = [...skipCards];
+  
+      // Add final non-skip card if possible
+      const nonSkipCards = hand.filter((card) => !isSkipCard(card));
+      if (nonSkipCards.length === 1) {
+        const finalCard = nonSkipCards[0];
+        if (skipCards.length > 0) {
+          const lastSkip = skipCards[skipCards.length - 1];
+          if (canPlayCard(finalCard, lastSkip)) {
+            finishingCards.push(finalCard);
+          }
         }
       }
+  
+      return {
+        cards: finishingCards.map((card) => ({
+          type: 'PLAY' as const,
+          v: card.v,
+          s: card.s,
+        })),
+      };
     }
-
-    return {
-      cards: finishingCards.map((card) => ({
-        type: 'PLAY' as const,
-        v: card.v,
-        s: card.s,
-      })),
-    };
-  }
-
-  // Try optimal card ordering for finish
-  const optimalSequence = calculateOptimalFinishingOrder(hand, gameState);
-  if (optimalSequence.length === hand.length) {
-    return {
-      cards: optimalSequence.map((card) => ({
-        type: 'PLAY' as const,
-        v: card.v,
-        s: card.s,
-      })),
-    };
-  }
-
-  return null;
-};
+  
+    // Try optimal card ordering for finish
+    const optimalSequence = calculateOptimalFinishingOrder(hand, gameState);
+    if (optimalSequence.length >= 1) { // Changed from === hand.length to >= 1
+      return {
+        cards: optimalSequence.slice(0, 1).map((card) => ({ // Only play first card in sequence
+          type: 'PLAY' as const,
+          v: card.v,
+          s: card.s,
+        })),
+      };
+    }
+  
+    return null;
+  };
 
 const calculateOptimalFinishingOrder = (
   hand: Card[],
