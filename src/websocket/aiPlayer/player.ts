@@ -1,9 +1,7 @@
-// Complete Matatu AI Implementation
-// Single handleMove function with full advanced features preserved
+// Complete Matatu AI Implementation - Fixed Suit Selection
+// Single handleMove function with corrected Ace-only suit selection
 
 import { getNextAction } from '../../../rules/rules';
-
-// import { getNextAction, NextActionType } from './rules';
 
 // Types based on the documentation
 interface Card {
@@ -99,7 +97,8 @@ const SCORING_WEIGHTS = {
   finishingPotential: 30,
   valueReduction: 8,
   skipChainPotential: 20,
-  jokerControlValue: 18,
+  aceControlValue: 18, // Renamed from jokerControlValue
+  penaltyNeutralization: 35, // New weight for Ace of Spades penalty neutralization
 };
 
 // Global AI state (persists across moves)
@@ -136,8 +135,13 @@ const isSkipCard = (card: Card): boolean => SKIP_VALUES.includes(card.v);
 
 const isAce = (card: Card): boolean => card.v === ACE_VALUE;
 
-const isMasterCard = (card: Card): boolean =>
+const isAceOfSpades = (card: Card): boolean => 
   card.v === ACE_VALUE && card.s === 'S';
+
+// Fixed: Only Aces can trigger suit selection, not jokers
+const canTriggerSuitSelection = (card: Card): boolean => isAce(card);
+
+const isMasterCard = (card: Card): boolean => isAceOfSpades(card);
 
 const getCardValue = (card: Card): number => {
   if (isJoker(card)) return 50;
@@ -260,6 +264,185 @@ const canPlayCard = (
   });
 
   return result.valid;
+};
+
+// Fixed: Ace strategy planning (not joker)
+const planAceStrategy = (
+  hand: Card[],
+  gameState: GameState,
+): { card: Card; requestSuit?: string; neutralizesPenalty: boolean } | null => {
+  const aces = hand.filter((card) => isAce(card));
+  if (aces.length === 0) return null;
+
+  const isPenaltyActive = gameState.activePenaltyCount > 0;
+  const aceOfSpades = aces.find(ace => isAceOfSpades(ace));
+  
+  // Prioritize Ace of Spades if penalty is active
+  if (isPenaltyActive && aceOfSpades) {
+    return { 
+      card: aceOfSpades, 
+      neutralizesPenalty: true,
+      // No suit selection when neutralizing penalty
+    };
+  }
+
+  // Choose best non-Spades Ace for suit selection (if no penalty)
+  if (!isPenaltyActive) {
+    const nonSpadesAces = aces.filter(ace => !isAceOfSpades(ace));
+    const bestAce = nonSpadesAces.length > 0 ? nonSpadesAces[0] : aces[0];
+    
+    // Check if this would be the last card (no suit selection for last card)
+    const remainingCards = hand.length - 1;
+    if (remainingCards === 0) {
+      return { 
+        card: bestAce, 
+        neutralizesPenalty: false,
+        // No suit selection for last card
+      };
+    }
+
+    // Strategic suit selection
+    const requestSuit = selectOptimalSuit(hand, gameState);
+    return { 
+      card: bestAce, 
+      requestSuit,
+      neutralizesPenalty: false,
+    };
+  }
+
+  // Fallback: use any available Ace
+  return { 
+    card: aces[0], 
+    neutralizesPenalty: isPenaltyActive && isAceOfSpades(aces[0]),
+  };
+};
+
+const selectOptimalSuit = (hand: Card[], gameState: GameState): string => {
+  const suitCounts = new Map<string, number>();
+  const suitValues = new Map<string, number>();
+
+  // Count cards and values by suit in AI hand (excluding jokers and the Ace being played)
+  hand.forEach((card) => {
+    if (!JOKER_SUITS.includes(card.s) && !isAce(card)) {
+      suitCounts.set(card.s, (suitCounts.get(card.s) || 0) + 1);
+      suitValues.set(
+        card.s,
+        (suitValues.get(card.s) || 0) + getCardValue(card),
+      );
+    }
+  });
+
+  // Find dead suits for bluffing
+  const deadSuits = findDeadSuits(gameState);
+
+  // Strategic decision based on AI profile
+  const shouldBluff = Math.random() < AI_CONFIG.bluffFrequency;
+
+  if (shouldBluff && deadSuits.length > 0) {
+    // Request dead suit to force opponent to draw
+    return deadSuits[Math.floor(Math.random() * deadSuits.length)];
+  }
+
+  // Find AI's strongest suit (excluding Spades if we want to avoid penalties)
+  let bestSuit = 'H';
+  let bestScore = 0;
+
+  ['H', 'D', 'S', 'C'].forEach((suit) => {
+    const count = suitCounts.get(suit) || 0;
+    const value = suitValues.get(suit) || 0;
+    const score = count * 2 + value / 50; // Prioritize quantity over value
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestSuit = suit;
+    }
+  });
+
+  return bestSuit;
+};
+
+// Fixed: Handle active penalties with proper Ace of Spades logic
+const handleActivePenalty = (
+  hand: Card[],
+  gameState: GameState,
+): { cards: ActionCard[]; newSuit?: string } | null => {
+  const currentCard = gameState.currentCard;
+  const chosenSuit = gameState.chosenSuit;
+  const currentPenalty = gameState.activePenaltyCount;
+
+  // Try Ace of Spades first (neutralizes penalty completely)
+  const aceOfSpades = hand.find(card => isAceOfSpades(card));
+  if (aceOfSpades) {
+    return {
+      cards: [
+        {
+          type: 'PLAY',
+          v: aceOfSpades.v,
+          s: aceOfSpades.s,
+        },
+      ],
+      // No suit selection when neutralizing penalty
+    };
+  }
+
+  // Try other penalty card stacking/partial intercept
+  const penaltyCards = hand.filter((card) => {
+    if (!isPenaltyCard(card)) return false;
+
+    const result = getNextAction({
+      prevCard: currentCard,
+      playedCard: card,
+      selectedSuit: chosenSuit,
+      isPenaltyActive: true,
+      currentPenaltyCount: currentPenalty,
+      nextPlayerPenaltyCount: 0,
+    });
+
+    return result.valid;
+  });
+
+  if (penaltyCards.length > 0) {
+    // Use the best penalty card available
+    const bestPenaltyCard = penaltyCards.reduce((best, card) =>
+      getCardValue(card) > getCardValue(best) ? card : best,
+    );
+    
+    const penaltyValue = getCardValue(bestPenaltyCard);
+    const remainingPenalty = Math.max(0, currentPenalty - penaltyValue);
+    
+    const cards: ActionCard[] = [
+      {
+        type: 'PLAY',
+        v: bestPenaltyCard.v,
+        s: bestPenaltyCard.s,
+      }
+    ];
+    
+    // Add draw cards for remaining penalty
+    for (let i = 0; i < remainingPenalty; i++) {
+      const deckCard = gameState.deck[i] || { v: 2, s: 'H' };
+      cards.push({
+        type: 'DRAW',
+        v: deckCard.v,
+        s: deckCard.s,
+      });
+    }
+    
+    return { cards };
+  }
+
+  // Must draw all penalty cards
+  const drawCards: ActionCard[] = [];
+  for (let i = 0; i < currentPenalty; i++) {
+    const deckCard = gameState.deck[i] || { v: 2, s: 'H' };
+    drawCards.push({
+      type: 'DRAW',
+      v: deckCard.v,
+      s: deckCard.s,
+    });
+  }
+  
+  return { cards: drawCards };
 };
 
 // Combo detection and planning
@@ -497,14 +680,19 @@ const evaluateMove = (
     score += SCORING_WEIGHTS.skipChainPotential;
   }
 
-  // Joker control value
-  if (isJoker(card) || isAce(card)) {
-    score += SCORING_WEIGHTS.jokerControlValue;
+  // Ace control value and penalty neutralization
+  if (isAce(card)) {
+    score += SCORING_WEIGHTS.aceControlValue;
+    
+    // Bonus for penalty neutralization with Ace of Spades
+    if (isAceOfSpades(card) && gameState.activePenaltyCount > 0) {
+      score += SCORING_WEIGHTS.penaltyNeutralization;
+    }
 
     // Bonus for dead suit manipulation
     const deadSuits = findDeadSuits(gameState);
-    if (deadSuits.length > 0) {
-      score += SCORING_WEIGHTS.jokerControlValue * 0.5;
+    if (deadSuits.length > 0 && !isAceOfSpades(card)) {
+      score += SCORING_WEIGHTS.aceControlValue * 0.5;
     }
   }
 
@@ -557,7 +745,7 @@ const assessCardRisk = (card: Card, gameState: GameState): number => {
   }
 
   // Special card waste risk
-  if (isSkipCard(card) || isJoker(card) || isAce(card)) {
+  if (isSkipCard(card) || isAce(card)) {
     const aiHand = gameState.players[gameState.currentTurn]?.hand || [];
     const opponents = Object.values(gameState.players).filter(
       (p) => p !== gameState.players[gameState.currentTurn],
@@ -621,69 +809,6 @@ const planSkipChain = (
   return null;
 };
 
-const planJokerStrategy = (
-  hand: Card[],
-  gameState: GameState,
-): { card: Card; requestSuit: string } | null => {
-  const jokers = hand.filter((card) => isJoker(card));
-  const aces = hand.filter((card) => isAce(card));
-  const suitChangeCards = [...jokers, ...aces];
-
-  if (suitChangeCards.length === 0) return null;
-
-  // Choose best joker/ace to play
-  const bestCard = suitChangeCards[0]; // Simplified selection
-
-  // Strategic suit selection
-  const requestSuit = selectOptimalSuit(hand, gameState);
-
-  return { card: bestCard, requestSuit };
-};
-
-const selectOptimalSuit = (hand: Card[], gameState: GameState): string => {
-  const suitCounts = new Map<string, number>();
-  const suitValues = new Map<string, number>();
-
-  // Count cards and values by suit in AI hand
-  hand.forEach((card) => {
-    if (!JOKER_SUITS.includes(card.s)) {
-      suitCounts.set(card.s, (suitCounts.get(card.s) || 0) + 1);
-      suitValues.set(
-        card.s,
-        (suitValues.get(card.s) || 0) + getCardValue(card),
-      );
-    }
-  });
-
-  // Find dead suits for bluffing
-  const deadSuits = findDeadSuits(gameState);
-
-  // Strategic decision based on AI profile
-  const shouldBluff = Math.random() < AI_CONFIG.bluffFrequency;
-
-  if (shouldBluff && deadSuits.length > 0) {
-    // Request dead suit to force opponent to draw
-    return deadSuits[Math.floor(Math.random() * deadSuits.length)];
-  }
-
-  // Find AI's strongest suit
-  let bestSuit = 'H';
-  let bestScore = 0;
-
-  ['H', 'D', 'S', 'C'].forEach((suit) => {
-    const count = suitCounts.get(suit) || 0;
-    const value = suitValues.get(suit) || 0;
-    const score = count * 2 + value / 50; // Prioritize quantity over value
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestSuit = suit;
-    }
-  });
-
-  return bestSuit;
-};
-
 const planEmergencyDisruption = (
   hand: Card[],
   gameState: GameState,
@@ -727,14 +852,17 @@ const planEmergencyDisruption = (
     };
   }
 
-  // Use joker for suit control
-  const jokers = hand.filter((card) => isJoker(card));
+  // Fixed: Use Ace for suit control (not joker)
   const aces = hand.filter((card) => isAce(card));
 
-  if (jokers.length > 0 || aces.length > 0) {
-    const suitChanger = jokers[0] || aces[0];
+  if (aces.length > 0) {
+    const suitChanger = aces[0];
     const deadSuits = findDeadSuits(gameState);
     const requestSuit = deadSuits.length > 0 ? deadSuits[0] : 'S';
+
+    // Check if this would be the last card (no suit selection for last card)
+    const remainingCards = hand.length - 1;
+    const newSuit = remainingCards === 0 ? undefined : requestSuit;
 
     return {
       cards: [
@@ -744,169 +872,98 @@ const planEmergencyDisruption = (
           s: suitChanger.s,
         },
       ],
-      newSuit: requestSuit,
+      newSuit,
     };
   }
 
   return null;
 };
 
-const handleActivePenalty = (
-    hand: Card[],
-    gameState: GameState,
-  ): { cards: ActionCard[]; newSuit?: string } | null => {
-    const currentCard = gameState.currentCard;
-    const chosenSuit = gameState.chosenSuit;
-    const currentPenalty = gameState.activePenaltyCount;
-  
-    // Try master card first
-    const masterCards = hand.filter((card) => isMasterCard(card));
-    if (masterCards.length > 0) {
-      return {
-        cards: [
-          {
-            type: 'PLAY',
-            v: masterCards[0].v,
-            s: masterCards[0].s,
-          },
-        ],
-      };
-    }
-  
-    // Try penalty card stacking/partial intercept
-    const penaltyCards = hand.filter((card) => {
-      if (!isPenaltyCard(card)) return false;
-  
-      const result = getNextAction({
-        prevCard: currentCard,
-        playedCard: card,
-        selectedSuit: chosenSuit,
-        isPenaltyActive: true,
-        currentPenaltyCount: currentPenalty,
-        nextPlayerPenaltyCount: 0,
-      });
-  
-      return result.valid;
-    });
-  
-    if (penaltyCards.length > 0) {
-      // Use the best penalty card available
-      const bestPenaltyCard = penaltyCards.reduce((best, card) =>
-        getCardValue(card) > getCardValue(best) ? card : best,
-      );
-      
-      const penaltyValue = getCardValue(bestPenaltyCard);
-      const remainingPenalty = Math.max(0, currentPenalty - penaltyValue);
-      
-      const cards: ActionCard[] = [
-        {
-          type: 'PLAY',
-          v: bestPenaltyCard.v,
-          s: bestPenaltyCard.s,
-        }
-      ];
-      
-      // Add draw cards for remaining penalty - starting from beginning of deck
-      for (let i = 0; i < remainingPenalty; i++) {
-        const deckCard = gameState.deck[i] || { v: 2, s: 'H' };
-        cards.push({
-          type: 'DRAW',
-          v: deckCard.v,
-          s: deckCard.s,
-        });
-      }
-      
-      return { cards };
-    }
-  
-    // Must draw all penalty cards - starting from beginning of deck
-    const drawCards: ActionCard[] = [];
-    for (let i = 0; i < currentPenalty; i++) {
-      const deckCard = gameState.deck[i] || { v: 2, s: 'H' };
-      drawCards.push({
-        type: 'DRAW',
-        v: deckCard.v,
-        s: deckCard.s,
-      });
+const planFinishingSequence = (
+  hand: Card[],
+  gameState: GameState,
+): { cards: ActionCard[]; newSuit?: string } | null => {
+  const currentCard = gameState.currentCard;
+  const chosenSuit = gameState.chosenSuit;
+
+  // Try to find a sequence that empties the hand
+  const playableCards = hand.filter((card) =>
+    canPlayCard(card, currentCard, chosenSuit),
+  );
+
+  if (playableCards.length === 0) return null;
+
+  // For single card situations, just play it if possible
+  if (hand.length === 1 && playableCards.length === 1) {
+    const card = playableCards[0];
+    let newSuit: string | undefined = undefined;
+    
+    // Fixed: Only Aces can trigger suit selection, and not when it's the last card
+    if (isAce(card)) {
+      // No suit selection for last card
+      newSuit = undefined;
     }
     
-    return { cards: drawCards };
-  };
+    return {
+      cards: [{
+        type: 'PLAY',
+        v: card.v,
+        s: card.s,
+      }],
+      newSuit,
+    };
+  }
 
-  const planFinishingSequence = (
-    hand: Card[],
-    gameState: GameState,
-  ): { cards: ActionCard[]; newSuit?: string } | null => {
-    const currentCard = gameState.currentCard;
-    const chosenSuit = gameState.chosenSuit;
-  
-    // Try to find a sequence that empties the hand
-    const playableCards = hand.filter((card) =>
-      canPlayCard(card, currentCard, chosenSuit),
-    );
-  
-    if (playableCards.length === 0) return null;
-  
-    // For single card situations, just play it if possible
-    if (hand.length === 1 && playableCards.length === 1) {
-      const card = playableCards[0];
-      let newSuit: string | undefined = undefined;
-      
-      if (isJoker(card) || isAce(card)) {
-        newSuit = selectOptimalSuit(hand, gameState);
-      }
-      
-      return {
-        cards: [{
-          type: 'PLAY',
-          v: card.v,
-          s: card.s,
-        }],
-        newSuit,
-      };
-    }
-  
-    // Rest of the original logic for multi-card sequences...
-    const skipCards = playableCards.filter((card) => isSkipCard(card));
-    if (skipCards.length >= hand.length - 1) {
-      // Can finish with skip chain
-      const finishingCards = [...skipCards];
-  
-      // Add final non-skip card if possible
-      const nonSkipCards = hand.filter((card) => !isSkipCard(card));
-      if (nonSkipCards.length === 1) {
-        const finalCard = nonSkipCards[0];
-        if (skipCards.length > 0) {
-          const lastSkip = skipCards[skipCards.length - 1];
-          if (canPlayCard(finalCard, lastSkip)) {
-            finishingCards.push(finalCard);
-          }
+  // Rest of the original logic for multi-card sequences...
+  const skipCards = playableCards.filter((card) => isSkipCard(card));
+  if (skipCards.length >= hand.length - 1) {
+    // Can finish with skip chain
+    const finishingCards = [...skipCards];
+
+    // Add final non-skip card if possible
+    const nonSkipCards = hand.filter((card) => !isSkipCard(card));
+    if (nonSkipCards.length === 1) {
+      const finalCard = nonSkipCards[0];
+      if (skipCards.length > 0) {
+        const lastSkip = skipCards[skipCards.length - 1];
+        if (canPlayCard(finalCard, lastSkip)) {
+          finishingCards.push(finalCard);
         }
       }
-  
-      return {
-        cards: finishingCards.map((card) => ({
-          type: 'PLAY' as const,
-          v: card.v,
-          s: card.s,
-        })),
-      };
     }
-  
-    // Try optimal card ordering for finish
-    const optimalSequence = calculateOptimalFinishingOrder(hand, gameState);
-    if (optimalSequence.length >= 1) { // Changed from === hand.length to >= 1
-      return {
-        cards: optimalSequence.slice(0, 1).map((card) => ({ // Only play first card in sequence
-          type: 'PLAY' as const,
-          v: card.v,
-          s: card.s,
-        })),
-      };
+
+    return {
+      cards: finishingCards.map((card) => ({
+        type: 'PLAY' as const,
+        v: card.v,
+        s: card.s,
+      })),
+    };
+  }
+
+  // Try optimal card ordering for finish
+  const optimalSequence = calculateOptimalFinishingOrder(hand, gameState);
+  if (optimalSequence.length >= 1) {
+    const firstCard = optimalSequence[0];
+    let newSuit: string | undefined = undefined;
+    
+    // Fixed: Check if Ace and not last card for suit selection
+    if (isAce(firstCard) && hand.length > 1) {
+      newSuit = selectOptimalSuit(hand, gameState);
     }
-  
-    return null;
-  };
+    
+    return {
+      cards: [{
+        type: 'PLAY' as const,
+        v: firstCard.v,
+        s: firstCard.s,
+      }],
+      newSuit,
+    };
+  }
+
+  return null;
+};
 
 const calculateOptimalFinishingOrder = (
   hand: Card[],
@@ -962,12 +1019,17 @@ const shouldExecuteSkipChain = (
   return phase === 'LATE' || minOpponentCards <= 2;
 };
 
-const shouldUseJoker = (gameState: GameState, playerId: string): boolean => {
+// Fixed: Check if should use Ace (not joker)
+const shouldUseAce = (gameState: GameState, playerId: string): boolean => {
   const phase = getGamePhase(gameState, playerId);
   const aiHand = gameState.players[playerId]?.hand || [];
   const deadSuits = findDeadSuits(gameState);
+  const isPenaltyActive = gameState.activePenaltyCount > 0;
 
-  // Use joker if we can exploit dead suits or in endgame
+  // Use Ace of Spades immediately if penalty is active
+  if (isPenaltyActive) return true;
+
+  // Use Ace if we can exploit dead suits or in endgame
   return deadSuits.length > 0 || phase === 'LATE' || aiHand.length <= 5;
 };
 
@@ -1063,7 +1125,7 @@ const getMoveComplexity = (hand: Card[], gameState: GameState): number => {
   // Special cards add complexity
   const specialCards = hand.filter(
     (card) =>
-      isSkipCard(card) || isJoker(card) || isAce(card) || isPenaltyCard(card),
+      isSkipCard(card) || isAce(card) || isPenaltyCard(card),
   );
   complexity += specialCards.length / 10;
 
@@ -1121,16 +1183,21 @@ const generateMoveReasoning = (
     return 'Skip card for tempo control';
   }
 
-  if (isJoker(cardObj)) {
+  if (isAce(cardObj)) {
+    if (isAceOfSpades(cardObj) && gameState.activePenaltyCount > 0) {
+      return 'Ace of Spades to neutralize active penalty';
+    }
+    
     const deadSuits = findDeadSuits(gameState);
     if (move.newSuit && deadSuits.includes(move.newSuit)) {
-      return 'Joker with dead suit request to force opponent drawing';
+      return 'Ace with dead suit request to force opponent drawing';
     }
-    return 'Joker for suit control and strategic advantage';
-  }
-
-  if (isAce(cardObj)) {
-    return 'Ace for suit control and hand flexibility';
+    
+    if (move.newSuit) {
+      return 'Ace for strategic suit control';
+    }
+    
+    return 'Ace for hand value reduction';
   }
 
   if (isPenaltyCard(cardObj)) {
@@ -1205,21 +1272,21 @@ const makeMove = (gameState: GameState, playerId: string): MoveData => {
     return createMoveData(gameState, skipChain, playerId);
   }
 
-  // Check for joker/ace strategy
-  const jokerStrategy = planJokerStrategy(aiHand, gameState);
-  if (jokerStrategy && shouldUseJoker(gameState, playerId)) {
+  // Fixed: Check for Ace strategy (not joker)
+  const aceStrategy = planAceStrategy(aiHand, gameState);
+  if (aceStrategy && shouldUseAce(gameState, playerId)) {
     const cards: ActionCard[] = [
       {
         type: 'PLAY',
-        v: jokerStrategy.card.v,
-        s: jokerStrategy.card.s,
+        v: aceStrategy.card.v,
+        s: aceStrategy.card.s,
       },
     ];
     return createMoveData(
       gameState,
       cards,
       playerId,
-      jokerStrategy.requestSuit,
+      aceStrategy.requestSuit,
     );
   }
 
@@ -1227,12 +1294,17 @@ const makeMove = (gameState: GameState, playerId: string): MoveData => {
   const bestMove = selectBestRegularMove(aiHand, gameState, playerId);
   if (bestMove) {
     let newSuit: string | undefined = undefined;
-    if (
-      isJoker({ v: bestMove.v, s: bestMove.s }) ||
-      isAce({ v: bestMove.v, s: bestMove.s })
-    ) {
-      newSuit = selectOptimalSuit(aiHand, gameState);
+    
+    // Fixed: Only Aces can trigger suit selection, and not when it's the last card
+    if (isAce({ v: bestMove.v, s: bestMove.s })) {
+      const remainingCards = aiHand.length - 1;
+      if (remainingCards > 0 && !isAceOfSpades({ v: bestMove.v, s: bestMove.s })) {
+        newSuit = selectOptimalSuit(aiHand, gameState);
+      }
+      // Note: Ace of Spades during penalty doesn't trigger suit selection
+      // Note: Last card Ace doesn't trigger suit selection
     }
+    
     return createMoveData(gameState, [bestMove], playerId, newSuit);
   }
 
@@ -1326,7 +1398,7 @@ export const getGameAssessment = (
 
   // Calculate win probability based on hand sizes and special cards
   const specialCards = aiHand.filter(
-    (card) => isSkipCard(card) || isJoker(card) || isAce(card),
+    (card) => isSkipCard(card) || isAce(card),
   ).length;
 
   let winProbability = 0.5; // Base 50%

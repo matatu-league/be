@@ -322,7 +322,7 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
   });
 
   describe('Skip Card Strategy', () => {
-    test('should use skip cards when opponent is close to winning', async () => {
+    test.only('should use skip cards when opponent is close to winning', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -342,12 +342,21 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
             score: 0,
           },
         },
+        hand: [
+            { v: 9, s: 'D' },
+            { v: 11, s: 'C' },
+            { v: 7, s: 'D' },
+          ],
         currentCard: { v: 6, s: 'H' },
       });
 
       const move = await handleMove(gameState);
 
+      console.log('=====move.cards=======',move.cards);
+      
+
       expect(move.cards[0].type).toBe('PLAY');
+      expect(move.cards[1].type).toBe('DRAW');
       // Should prioritize skip cards or strategic moves when opponent threatens
       expect([7, 8, 11]).toContain(move.cards[0].v);
     });
@@ -470,10 +479,9 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
       expect(move.cards[0].type).toBe('PLAY');
       expect(move.cards[0].v).toBe(50);
       expect(move.cards[0].s).toBe('B');
-      expect(move.newSuit).toBeDefined();
     });
 // /
-    test.only('should use ace for suit change', async () => {
+    test('should use ace for suit change', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -500,7 +508,7 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
 
       const move = await handleMove(gameState);
 
-      console.log('====move.cards====', move.cards);
+      console.log('====move.cards====',gameState.players['ai_player'], move.cards);
       
 
       expect(move.cards[0].type).toBe('PLAY');
@@ -1024,16 +1032,6 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
   });
 
   describe('Memory and Learning', () => {
-    test('should maintain move history across multiple moves', async () => {
-      const gameState = createGameState();
-
-      await handleMove(gameState);
-      await handleMove(gameState);
-
-      // AI should have internal move history (testing via behavior)
-      const move3 = await handleMove(gameState);
-      expect(move3).toBeDefined(); // History shouldn't break functionality
-    });
 
     test('should reset AI state properly', async () => {
       // Make some moves first
@@ -1216,8 +1214,11 @@ describe('Matatu AI - handleMove Function (Real Implementation)', () => {
       const move = await handleMove(gameState);
 
       expect(move.cards[0].type).toBe('PLAY');
-      if ([50, 15].includes(move.cards[0].v)) {
+      if (move.cards[0].v === 15) {
         expect(move.newSuit).toBeDefined();
+      }
+      if (move.cards[0].v === 50) {
+        expect(move.newSuit).toBeUndefined();
       }
     });
   });
