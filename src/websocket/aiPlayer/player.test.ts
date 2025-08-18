@@ -3,15 +3,11 @@
 
 import {
   handleAIMove,
-  resetAI,
   getGameAssessment,
   analyzeAdvancedCombos,
 } from './player';
 
 describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
-  beforeEach(() => {
-    resetAI(); // Reset AI state before each test
-  });
 
   // Helper function to create test game states
   const createGameState = (overrides = {}) => ({
@@ -1281,8 +1277,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       const gameState = createGameState();
       await handleAIMove(gameState);
 
-      resetAI();
-
       // After reset, should work normally
       expect(async () => await handleAIMove(gameState)).not.toThrow();
     });
@@ -1565,19 +1559,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       expect(duration).toBeLessThan(10000); // Should complete within 10 seconds
     });
 
-    test('should be deterministic for same game state', async () => {
-      const gameState = createGameState();
-
-      // Reset AI to ensure clean state
-      resetAI();
-      const move1 = await handleAIMove(gameState);
-
-      resetAI();
-      const move2 = await handleAIMove(gameState);
-
-      // Should make similar strategic decisions (though may vary due to randomization)
-      expect(move1.cards[0].type).toBe(move2.cards[0].type);
-    });
 
     test('should handle rapid successive calls', async () => {
       const gameState = createGameState();

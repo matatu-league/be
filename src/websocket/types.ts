@@ -438,3 +438,25 @@ export interface DrawExpectation {
   immediatePlayChance: number;
   strategicValue: number;
 }
+
+
+export interface Card {
+  v: number;
+  s: string;
+}
+
+export interface ActionCard {
+  type: 'PLAY' | 'DRAW';
+  v: number;
+  s: string;
+  count?: number;
+}
+
+
+export interface AIMove {
+  cards: ActionCard[];
+  newSuit?: string;
+  reasoning: string;
+  confidence: number;
+  expectedOutcome: NextActionType;
+}
