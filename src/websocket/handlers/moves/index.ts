@@ -244,7 +244,7 @@ export const handleMove = async ({
     // if (playerId !== to) {
     if (!gameState.currentTurn.match('ai_bot')) {
       console.log('==========AFTER HUMAN==========================');
-    console.dir(gameState, { deep: true });
+    console.log(JSON.parse(JSON.stringify(cleanGameState)));
       const client = clients.get(playerId);
       if (client?.ws?.readyState === 1) {
         client.ws.send(

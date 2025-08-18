@@ -4,11 +4,11 @@
 import { getNextAction, NextActionType } from '../../../rules/rules';
 import { ActionCardType,ActionCard, AIMove, Card, GameState } from '../types';
 
-
 const PENALTY_VALUES = [2, 3, 50];
 const JOKER_SUITS = ['R', 'B'];
 const SKIP_VALUES = [8, 11];
 const ACE_VALUE = 15;
+const NORMAL_CARD_VALUES = [3, 4, 5, 6, 7, 9, 10, 12, 13]; // Normal cards excluding 8, 11 (skips), 2, 3 (penalties), 15 (ace)
 
 // AI Configuration
 const AI_CONFIG = {
@@ -44,6 +44,7 @@ const isPenaltyCard = (card: Card): boolean => PENALTY_VALUES.includes(card.v) |
 const isSkipCard = (card: Card): boolean => SKIP_VALUES.includes(card.v);
 const isAce = (card: Card): boolean => card.v === ACE_VALUE;
 const isAceOfSpades = (card: Card): boolean => card.v === ACE_VALUE && card.s === 'S';
+const isNormalCard = (card: Card): boolean => NORMAL_CARD_VALUES.includes(card.v);
 
 // Core validation using rules file
 const canPlayCard = (card: Card, gameState: GameState): { canPlay: boolean; result: any } => {
@@ -62,7 +63,8 @@ const canPlayCard = (card: Card, gameState: GameState): { canPlay: boolean; resu
   };
 };
 
-// Simplified card evaluation using rules file results
+// Simplified card evaluation using rules file results - Enhanced for normal card prioritization
+// Simplified card evaluation using rules file results - Enhanced for normal card prioritization
 const evaluateCard = (card: Card, gameState: GameState, playerId: string): number => {
   const { canPlay, result } = canPlayCard(card, gameState);
   
@@ -77,24 +79,80 @@ const evaluateCard = (card: Card, gameState: GameState, playerId: string): numbe
 
   let score = SCORING_WEIGHTS.handReduction; // Base score for playing a card
 
-  // Action type bonus from rules
-  score += SCORING_WEIGHTS.actionTypeBonus[result.type] || 0;
-
-  // Strategic bonuses based on game state
-  if (result.type === NextActionType.TRANSFER_PENALTY) {
-    score += (result.penaltyCards || 0) * 5;
+  // HIGHEST PRIORITY: Normal cards get massive bonus, especially high-value ones
+  if (isNormalCard(card)) {
+    // Base bonus for being a normal card
+    score += 100;
+    
+    // Higher value normal cards get significantly higher priority
+    const normalCardBonus = (card.v / 13) * 150; // Scale 0-150 based on card value
+    score += normalCardBonus;
+    
+    // Extra bonus for getting rid of high-value cards early
+    if (card.v >= 10) {
+      score += 75; // Additional bonus for 10, 12, 13
+    }
+    
+    // In early/mid game, prioritize normal cards even more aggressively
+    if (phase === 'EARLY' || phase === 'MID') {
+      score += 50;
+      if (card.v >= 10) {
+        score += 50; // Extra bonus in early/mid game for high values
+      }
+    }
+  } else {
+    // PENALTY for special cards unless they're strategically needed
+    score -= 50;
+    
+    // Only give bonuses to special cards in specific strategic situations
+    if (isAce(card)) {
+      // Ace of Spades gets bonus only during penalties
+      if (isAceOfSpades(card) && gameState.activePenaltyCount > 0) {
+        score += SCORING_WEIGHTS.aceControlValue;
+      }
+      // Regular aces get bonus only in late game or for suit control when needed
+      else if (phase === 'LATE' || aiHand.length <= 3) {
+        score += SCORING_WEIGHTS.aceControlValue * 0.5;
+      }
+      // Otherwise, aces get penalty for being special cards
+    }
+    
+    if (isPenaltyCard(card) && !isAce(card)) {
+      // Penalty cards only get bonus during active penalties
+      if (gameState.activePenaltyCount > 0) {
+        score += SCORING_WEIGHTS.penaltyNeutralization;
+      }
+    }
+    
+    if (isSkipCard(card)) {
+      // Skip cards only get bonus in late game or against opponents with few cards
+      if (minOpponentCards <= 3 || phase === 'LATE') {
+        score += SCORING_WEIGHTS.skipChainPotential;
+      }
+    }
   }
 
-  if (result.type === NextActionType.REDUCE_PENALTY) {
-    score += (result.drawCards || 0) * 3;
+  // Action type bonus from rules (reduced for special cards)
+  const actionBonus = SCORING_WEIGHTS.actionTypeBonus[result.type] || 0;
+  if (isNormalCard(card)) {
+    score += actionBonus;
+  } else {
+    score += actionBonus * 0.5; // Reduced bonus for special cards
   }
 
-  if (result.type === NextActionType.CHOOSE_SUIT) {
-    score += SCORING_WEIGHTS.aceControlValue;
-  }
+  // Strategic bonuses based on game state (only for special cards when appropriate)
+  if (!isNormalCard(card)) {
+    if (result.type === NextActionType.TRANSFER_PENALTY) {
+      score += (result.penaltyCards || 0) * 5;
+    }
 
-  if (result.type === NextActionType.SKIP_TURN) {
-    score += minOpponentCards <= 2 ? SCORING_WEIGHTS.opponentDisruption * 2 : SCORING_WEIGHTS.skipChainPotential;
+    if (result.type === NextActionType.REDUCE_PENALTY) {
+      score += (result.drawCards || 0) * 3;
+    }
+
+    if (result.type === NextActionType.SKIP_TURN) {
+      score += minOpponentCards <= 2 ? SCORING_WEIGHTS.opponentDisruption * 2 : SCORING_WEIGHTS.skipChainPotential;
+    }
   }
 
   // Finishing potential
@@ -102,12 +160,21 @@ const evaluateCard = (card: Card, gameState: GameState, playerId: string): numbe
     score += SCORING_WEIGHTS.finishingPotential * 2;
   }
 
-  // Phase-specific adjustments
-  if (phase === 'EARLY') {
-    score += SCORING_WEIGHTS.handReduction * 1.5;
-  } else if (phase === 'LATE') {
-    score += SCORING_WEIGHTS.finishingPotential * 2;
-    score += SCORING_WEIGHTS.opponentDisruption * 2;
+  // Phase-specific adjustments for normal cards
+  if (isNormalCard(card)) {
+    if (phase === 'EARLY') {
+      score += SCORING_WEIGHTS.handReduction * 1.5;
+      // In early game, prioritize getting rid of high-value normal cards even more
+      if (card.v >= 10) {
+        score += 100;
+      }
+    } else if (phase === 'LATE') {
+      score += SCORING_WEIGHTS.finishingPotential;
+      // In late game, still prioritize high-value normal cards
+      if (card.v >= 10) {
+        score += 50;
+      }
+    }
   }
 
   return score;
@@ -119,7 +186,7 @@ const drawAndPlaySequence = (
   playerId: string,
   maxDraws: number = 20
 ): ActionCard[] => {
-  const actions: ActionCardType[] = [];
+  const actions: ActionCard[] = [];
   let deckIndex = 0;
   let currentState = { ...gameState };
   let playerHand = [...gameState.players[playerId].hand];
@@ -856,3 +923,34 @@ export const analyzeAdvancedCombos = (
     finishingSequences: finishingSequences.sort((a, b) => b.finishingPotential - a.finishingPotential),
   };
 };
+
+
+
+// normarl cards should be  played first also normal cards with higer value must be played first
+// special cards should be played atlast only when required here { v: 13, s: 'H' } must be played instead of  { v: 15, s: 'H' } since special cars are penaltycards[2,3,50] turnskipping cards [8,11]
+
+// test.only('should play a high value normal cards first', async () => {
+//  const gameState = createGameState({
+//  players: {
+//  ai_player: {
+//  hand: [{ v: 9, s: 'H' },{ v: 4, s: 'H' },{ v: 13, s: 'H' },{ v: 15, s: 'H' }], (consecutive value, same suit)
+//  penaltyCount: 0,
+//  isReady: true,
+//  score: 0,
+//  },
+//  human_player: {
+//  hand: Array(5).fill({ v: 4, s: 'D' }),
+//  penaltyCount: 0,
+//  isReady: true,
+//  score: 0,
+//  },
+//  },
+//  currentCard: { v: 6, s: 'H' },
+//  playedCards: [{ v: 6, s: 'H' }],
+//  });
+// const move = await handleAIMove(gameState);
+//  expect(move.cards).toHaveLength(1);
+//  expect(move.cards[0].type).toBe('PLAY');
+//  expect(move.cards[0].v).toBe(13);
+//  expect(move.cards[0].s).toBe('H');
+//  });
