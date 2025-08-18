@@ -229,7 +229,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       ]);
     });
 
-    test.skip('chains drawn skipping card with existing playable card 15 ', async () => {
+    test('chains drawn skipping card with existing playable card 15 ', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {

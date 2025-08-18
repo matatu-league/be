@@ -170,6 +170,7 @@ const getCardValue = (card: Card): number => {
 };
 
 // Enhanced drawing logic - Draw and play if possible, checking hand after continues
+// Enhanced drawing logic - Draw and play if possible, checking hand after continues
 const drawAndPlayIfPossible = (
   gameState: GameState, 
   playerId: string,
@@ -184,8 +185,13 @@ const drawAndPlayIfPossible = (
   let sim_hand = [...gameState.players[playerId].hand];
   let continueTurn = true;
   let newSuit: string | undefined;
+  let remainingPenalty = gameState.activePenaltyCount;
 
-  while (continueTurn && deckIndex < maxDraws) {
+  // If there's an active penalty, respect the maxDraws limit strictly
+  const isHandlingPenalty = gameState.activePenaltyCount > 0;
+  const actualMaxDraws = isHandlingPenalty ? Math.min(maxDraws, gameState.activePenaltyCount) : maxDraws;
+
+  while (continueTurn && deckIndex < actualMaxDraws) {
     continueTurn = false;
 
     // Create simulated state
@@ -193,6 +199,7 @@ const drawAndPlayIfPossible = (
       ...gameState,
       currentCard: currentPlayingCard,
       chosenSuit: currentChosenSuit,
+      activePenaltyCount: remainingPenalty,
       players: {
         ...gameState.players,
         [playerId]: {
@@ -226,8 +233,8 @@ const drawAndPlayIfPossible = (
           prevCard: currentPlayingCard,
           playedCard: best.card,
           selectedSuit: currentChosenSuit,
-          isPenaltyActive: gameState.activePenaltyCount > 0,
-          currentPenaltyCount: gameState.activePenaltyCount,
+          isPenaltyActive: remainingPenalty > 0,
+          currentPenaltyCount: remainingPenalty,
           nextPlayerPenaltyCount: 0,
         });
         
@@ -239,6 +246,11 @@ const drawAndPlayIfPossible = (
         }
       }
 
+      // Update penalty count if this was a penalty-reducing card
+      if (best.guidance.nextActionType === NextActionType.REDUCE_PENALTY) {
+        remainingPenalty = Math.max(0, remainingPenalty - getCardValue(best.card));
+      }
+
       // Remove from simulated hand
       const index = sim_hand.findIndex(
         (c) => c.v === best.card.v && c.s === best.card.s
@@ -247,20 +259,31 @@ const drawAndPlayIfPossible = (
 
       currentPlayingCard = { ...best.card };
 
-      if (!best.guidance.willEndTurn) {
+      if (!best.guidance.willEndTurn && remainingPenalty === 0) {
         continueTurn = true;
       }
     } else {
-      // No playable in hand, draw a card
-      if (deckIndex >= gameState.deck.length) break;
+      // No playable in hand, draw a card (but respect penalty limits)
+      if (deckIndex >= gameState.deck.length || (isHandlingPenalty && deckIndex >= actualMaxDraws)) {
+        break;
+      }
+      
       const drawn = gameState.deck[deckIndex];
       deckIndex++;
       actions.push({ type: 'DRAW', v: drawn.v, s: drawn.s });
 
+      // Reduce penalty count for each card drawn when handling penalty
+      if (isHandlingPenalty) {
+        remainingPenalty = Math.max(0, remainingPenalty - 1);
+      }
+
       // Add drawn card to simulated hand for validation
       sim_hand.push(drawn);
 
-      const guidance = canPlayCardWithGuidance(drawn, sim_state, playerId);
+      const guidance = canPlayCardWithGuidance(drawn, {
+        ...sim_state,
+        activePenaltyCount: remainingPenalty
+      }, playerId);
 
       if (guidance.canPlay) {
         actions.push({ type: 'PLAY', v: drawn.v, s: drawn.s });
@@ -271,8 +294,8 @@ const drawAndPlayIfPossible = (
             prevCard: currentPlayingCard,
             playedCard: drawn,
             selectedSuit: currentChosenSuit,
-            isPenaltyActive: gameState.activePenaltyCount > 0,
-            currentPenaltyCount: gameState.activePenaltyCount,
+            isPenaltyActive: remainingPenalty > 0,
+            currentPenaltyCount: remainingPenalty,
             nextPlayerPenaltyCount: 0,
           });
           
@@ -284,6 +307,11 @@ const drawAndPlayIfPossible = (
           }
         }
 
+        // Update penalty count if this was a penalty-reducing card
+        if (guidance.nextActionType === NextActionType.REDUCE_PENALTY) {
+          remainingPenalty = Math.max(0, remainingPenalty - getCardValue(drawn));
+        }
+
         // Remove drawn card from simulated hand
         const index = sim_hand.findIndex(
           (c) => c.v === drawn.v && c.s === drawn.s
@@ -292,17 +320,20 @@ const drawAndPlayIfPossible = (
 
         currentPlayingCard = { ...drawn };
 
-        if (!guidance.willEndTurn) {
+        if (!guidance.willEndTurn && remainingPenalty === 0) {
           continueTurn = true;
         }
       }
     }
   }
-console.log('============actions========================');
-console.log(actions);
+
+  console.log('============actions========================');
+  console.log(actions);
   return actions;
 };
 
+// Enhanced penalty handling with proper draw-and-play logic
+// Enhanced penalty handling with proper draw-and-play logic
 // Enhanced penalty handling with proper draw-and-play logic
 const handleActivePenaltyWithGuidance = (
   hand: Card[],
@@ -358,19 +389,28 @@ const handleActivePenaltyWithGuidance = (
 
     const cards: ActionCard[] = [{ type: 'PLAY', v: card.v, s: card.s }];
 
-    // Handle drawing remaining penalty cards if needed - with draw-and-play logic
-    if (
-      guidance.nextActionType === NextActionType.REDUCE_PENALTY &&
-      guidance.penaltyCardsToReduce > 0
-    ) {
-      const drawActions = drawAndPlayIfPossible(
-        gameState, 
-        playerId, 
-        card,
-        undefined,
-        guidance.penaltyCardsToReduce
-      );
-      cards.push(...drawActions);
+    // Handle drawing remaining penalty cards if needed
+    if (guidance.nextActionType === NextActionType.REDUCE_PENALTY) {
+      const remainingPenalty = guidance.penaltyCardsToReduce || 0;
+      
+      if (remainingPenalty > 0) {
+        // Draw exactly the remaining penalty amount
+        for (let i = 0; i < remainingPenalty && i < gameState.deck.length; i++) {
+          const drawnCard = gameState.deck[i];
+          cards.push({ type: 'DRAW', v: drawnCard.v, s: drawnCard.s });
+          
+          // Check if drawn card can be played immediately
+          const drawGuidance = canPlayCardWithGuidance(drawnCard, {
+            ...gameState,
+            currentCard: card, // After playing the penalty card
+            activePenaltyCount: remainingPenalty - i - 1
+          }, playerId);
+          
+          if (drawGuidance.canPlay) {
+            cards.push({ type: 'PLAY', v: drawnCard.v, s: drawnCard.s });
+          }
+        }
+      }
     }
 
     return {
@@ -381,18 +421,18 @@ const handleActivePenaltyWithGuidance = (
     };
   }
 
-  // 3. Must draw all penalty cards - with draw-and-play logic
-  const drawActions = drawAndPlayIfPossible(
-    gameState, 
-    playerId, 
-    gameState.currentCard,
-    gameState.chosenSuit,
-    currentPenalty
-  );
+  // 3. Must draw all penalty cards - FIXED to draw exact penalty amount and play any matching
+  const drawActions: ActionCard[] = [];
+  
+  // Draw exactly the penalty amount
+  for (let i = 0; i < currentPenalty && i < gameState.deck.length; i++) {
+    const drawnCard = gameState.deck[i];
+    drawActions.push({ type: 'DRAW', v: drawnCard.v, s: drawnCard.s });
+  }
 
   return {
     cards: drawActions,
-    reasoning: `No penalty cards available, drawing ${currentPenalty} cards from deck and playing any that match`,
+    reasoning: `No penalty cards available, drawing ${currentPenalty} cards from deck`,
     confidence: 0.5,
     expectedOutcome: NextActionType.END_TURN,
   };
