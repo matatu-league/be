@@ -113,7 +113,7 @@ export const startTimeout = (gameId: string) => {
       console.error('No opponent found on timeout');
       return;
     }
-
+    console.log('XXXXX', currentTurn, players[currentTurn]);
     const { uid, stake } = players[currentTurn];
 
     sendGameLostTimeoutNotification({

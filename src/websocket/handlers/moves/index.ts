@@ -8,6 +8,7 @@ import { getNextAction } from '../../../../rules/rules';
 import { drawCards, validateDeckState } from './reshuffle';
 import { validateMove } from './validation';
 import { checkGameEndConditions } from './gameEndValidations';
+import { manageAIMove } from '../../aiPlayer';
 
 /**
  * Helper function to play a card
@@ -82,11 +83,6 @@ export const handleMove = async ({
     return;
   }
 
-  console.log(
-    '=================activePenaltyCount=============',
-    activePenaltyCount,
-  );
-
   const isAiBot = gameState.currentTurn.match('ai_bot');
 
   if (!gameState.players[from]) {
@@ -158,7 +154,7 @@ export const handleMove = async ({
 
   // STEP 2: Process draw actions using separated module
   if (drawActions.length > 0) {
-    const drawResult = drawCards(gameState, from, drawActions.length);
+    const drawResult = drawCards(gameState, from, drawActions);
 
     if (!drawResult.success) {
       ws.send(
@@ -246,24 +242,30 @@ export const handleMove = async ({
 
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {
-    const client = clients.get(playerId);
-
-    if (client?.ws?.readyState === 1) {
-      client.ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.MOVE,
-          data: { gameState: cleanGameState },
-        }),
-      );
+    if (!gameState.currentTurn.match('ai_bot')) {
+      console.log('==========AFTER HUMAN==========================');
+    console.dir(gameState, { deep: true });
+      const client = clients.get(playerId);
+      if (client?.ws?.readyState === 1) {
+        client.ws.send(
+          JSON.stringify({
+            type: WebSocketMessageType.MOVE,
+            data: { gameState: cleanGameState },
+          }),
+        );
+      }
     }
-    // }
   });
+
+  if (gameState.currentTurn.match('ai_bot')) {
+    await manageAIMove({ ws, data });
+  }
 
   // STEP 7: Reset penalty count after processing move (if it was resolved)
 
-  if (!isAiBot) {
+  // if (!isAiBot) {
     gameState.activePenaltyCount = 0;
-  }
+  // }
   if (gameState.status === 'RESHUFFLING') {
     gameState.status = 'PLAYING';
   }

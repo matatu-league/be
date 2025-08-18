@@ -1,7 +1,13 @@
-// Complete Matatu AI Implementation - Fixed Suit Selection
-// Single handleMove function with corrected Ace-only suit selection
+// Complete Matatu AI Implementation - Fixed Drawing and Playing Logic
+// Now properly implements draw-and-play-if-possible mechanics with suit selection for Aces
 
-import { getNextAction } from '../../../rules/rules';
+import { getNextAction, NextActionType } from '../../../rules/rules';
+import {
+  canPlayCardWithGuidance,
+  validateMoveSequence,
+  getAIActionRecommendation,
+  PlayabilityResult,
+} from './enhanced-card-validator';
 
 // Types based on the documentation
 interface Card {
@@ -66,6 +72,15 @@ interface ComboSequence {
   probability: number;
   value: number;
   finishingPotential: number;
+  actionTypes: NextActionType[];
+}
+
+interface AIMove {
+  cards: ActionCard[];
+  newSuit?: string;
+  reasoning: string;
+  confidence: number;
+  expectedOutcome: NextActionType;
 }
 
 // Constants from documentation
@@ -88,7 +103,7 @@ const AI_CONFIG = {
   memoryRetention: 'PERFECT' as const,
 };
 
-// Scoring weights for move evaluation
+// Enhanced scoring weights based on NextAction guidance
 const SCORING_WEIGHTS = {
   handReduction: 10,
   comboSetup: 15,
@@ -97,8 +112,16 @@ const SCORING_WEIGHTS = {
   finishingPotential: 30,
   valueReduction: 8,
   skipChainPotential: 20,
-  aceControlValue: 18, // Renamed from jokerControlValue
-  penaltyNeutralization: 35, // New weight for Ace of Spades penalty neutralization
+  aceControlValue: 18,
+  penaltyNeutralization: 35,
+  actionTypeBonus: {
+    [NextActionType.CHOOSE_SUIT]: 15,
+    [NextActionType.TRANSFER_PENALTY]: 30,
+    [NextActionType.REDUCE_PENALTY]: 20,
+    [NextActionType.SKIP_TURN]: 25,
+    [NextActionType.END_TURN]: 5,
+    [NextActionType.INVALID_MOVE]: -100,
+  },
 };
 
 // Global AI state (persists across moves)
@@ -135,11 +158,8 @@ const isSkipCard = (card: Card): boolean => SKIP_VALUES.includes(card.v);
 
 const isAce = (card: Card): boolean => card.v === ACE_VALUE;
 
-const isAceOfSpades = (card: Card): boolean => 
+const isAceOfSpades = (card: Card): boolean =>
   card.v === ACE_VALUE && card.s === 'S';
-
-// Fixed: Only Aces can trigger suit selection, not jokers
-const canTriggerSuitSelection = (card: Card): boolean => isAce(card);
 
 const isMasterCard = (card: Card): boolean => isAceOfSpades(card);
 
@@ -147,6 +167,935 @@ const getCardValue = (card: Card): number => {
   if (isJoker(card)) return 50;
   if (card.v === ACE_VALUE) return 15;
   return card.v;
+};
+
+// Enhanced drawing logic - Draw and play if possible, checking hand after continues
+const drawAndPlayIfPossible = (
+  gameState: GameState, 
+  playerId: string,
+  currentCard: Card,
+  chosenSuit?: string,
+  maxDraws: number = 20
+): ActionCard[] => {
+  const actions: ActionCard[] = [];
+  let deckIndex = 0;
+  let currentPlayingCard = { ...currentCard };
+  let currentChosenSuit = chosenSuit;
+  let sim_hand = [...gameState.players[playerId].hand];
+  let continueTurn = true;
+  let newSuit: string | undefined;
+
+  while (continueTurn && deckIndex < maxDraws) {
+    continueTurn = false;
+
+    // Create simulated state
+    const sim_state = {
+      ...gameState,
+      currentCard: currentPlayingCard,
+      chosenSuit: currentChosenSuit,
+      players: {
+        ...gameState.players,
+        [playerId]: {
+          ...gameState.players[playerId],
+          hand: sim_hand,
+        },
+      },
+    };
+
+    // Check for playable cards in hand
+    const playable_analyses = sim_hand
+      .map((card) => ({
+        card,
+        guidance: canPlayCardWithGuidance(card, sim_state, playerId),
+      }))
+      .filter(({ guidance }) => guidance.canPlay);
+
+    if (playable_analyses.length > 0) {
+      // Select and play the best card from hand
+      playable_analyses.sort(
+        (a, b) =>
+          evaluateMoveWithGuidance(b.card, sim_state, playerId) -
+          evaluateMoveWithGuidance(a.card, sim_state, playerId)
+      );
+      const best = playable_analyses[0];
+      actions.push({ type: 'PLAY', v: best.card.v, s: best.card.s });
+
+      // Handle Ace case specifically
+      if (best.card.v === ACE_VALUE) {
+        const nextAction = getNextAction({
+          prevCard: currentPlayingCard,
+          playedCard: best.card,
+          selectedSuit: currentChosenSuit,
+          isPenaltyActive: gameState.activePenaltyCount > 0,
+          currentPenaltyCount: gameState.activePenaltyCount,
+          nextPlayerPenaltyCount: 0,
+        });
+        
+        if (nextAction.type === NextActionType.CHOOSE_SUIT && !best.guidance.isLastCard) {
+          newSuit = selectOptimalSuitForAI(gameState, playerId);
+          currentChosenSuit = newSuit;
+          // Store the newSuit on the actions array to be accessed later
+          (actions as any).newSuit = newSuit;
+        }
+      }
+
+      // Remove from simulated hand
+      const index = sim_hand.findIndex(
+        (c) => c.v === best.card.v && c.s === best.card.s
+      );
+      if (index !== -1) sim_hand.splice(index, 1);
+
+      currentPlayingCard = { ...best.card };
+
+      if (!best.guidance.willEndTurn) {
+        continueTurn = true;
+      }
+    } else {
+      // No playable in hand, draw a card
+      if (deckIndex >= gameState.deck.length) break;
+      const drawn = gameState.deck[deckIndex];
+      deckIndex++;
+      actions.push({ type: 'DRAW', v: drawn.v, s: drawn.s });
+
+      // Add drawn card to simulated hand for validation
+      sim_hand.push(drawn);
+
+      const guidance = canPlayCardWithGuidance(drawn, sim_state, playerId);
+
+      if (guidance.canPlay) {
+        actions.push({ type: 'PLAY', v: drawn.v, s: drawn.s });
+        
+        // Handle Ace case specifically for drawn cards
+        if (drawn.v === ACE_VALUE) {
+          const nextAction = getNextAction({
+            prevCard: currentPlayingCard,
+            playedCard: drawn,
+            selectedSuit: currentChosenSuit,
+            isPenaltyActive: gameState.activePenaltyCount > 0,
+            currentPenaltyCount: gameState.activePenaltyCount,
+            nextPlayerPenaltyCount: 0,
+          });
+          
+          if (nextAction.type === NextActionType.CHOOSE_SUIT && !guidance.isLastCard) {
+            newSuit = selectOptimalSuitForAI(gameState, playerId);
+            currentChosenSuit = newSuit;
+            // Store the newSuit on the actions array to be accessed later
+            (actions as any).newSuit = newSuit;
+          }
+        }
+
+        // Remove drawn card from simulated hand
+        const index = sim_hand.findIndex(
+          (c) => c.v === drawn.v && c.s === drawn.s
+        );
+        if (index !== -1) sim_hand.splice(index, 1);
+
+        currentPlayingCard = { ...drawn };
+
+        if (!guidance.willEndTurn) {
+          continueTurn = true;
+        }
+      }
+    }
+  }
+console.log('============actions========================');
+console.log(actions);
+  return actions;
+};
+
+// Enhanced penalty handling with proper draw-and-play logic
+const handleActivePenaltyWithGuidance = (
+  hand: Card[],
+  gameState: GameState,
+  playerId: string,
+): AIMove | null => {
+  const currentPenalty = gameState.activePenaltyCount;
+
+  if (currentPenalty === 0) return null;
+
+  // 1. Check for Ace of Spades (penalty neutralizer)
+  const aceOfSpades = hand.find((card) => isAceOfSpades(card));
+  if (aceOfSpades) {
+    const guidance = canPlayCardWithGuidance(aceOfSpades, gameState, playerId);
+
+    if (
+      guidance.canPlay &&
+      guidance.nextActionType === NextActionType.END_TURN
+    ) {
+      return {
+        cards: [{ type: 'PLAY', v: aceOfSpades.v, s: aceOfSpades.s }],
+        reasoning: `Ace of Spades neutralizes ${currentPenalty} penalty cards completely`,
+        confidence: 0.95,
+        expectedOutcome: NextActionType.END_TURN,
+      };
+    }
+  }
+
+  // 2. Check for penalty cards that can reduce or transfer
+  const penaltyOptions: Array<{ card: Card; guidance: PlayabilityResult }> = [];
+
+  for (const card of hand) {
+    if (isPenaltyCard(card)) {
+      const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+      if (
+        guidance.canPlay &&
+        (guidance.nextActionType === NextActionType.REDUCE_PENALTY ||
+          guidance.nextActionType === NextActionType.TRANSFER_PENALTY)
+      ) {
+        penaltyOptions.push({ card, guidance });
+      }
+    }
+  }
+
+  // Sort by strategic value
+  penaltyOptions.sort(
+    (a, b) => b.guidance.strategicValue - a.guidance.strategicValue,
+  );
+
+  if (penaltyOptions.length > 0) {
+    const bestOption = penaltyOptions[0];
+    const { card, guidance } = bestOption;
+
+    const cards: ActionCard[] = [{ type: 'PLAY', v: card.v, s: card.s }];
+
+    // Handle drawing remaining penalty cards if needed - with draw-and-play logic
+    if (
+      guidance.nextActionType === NextActionType.REDUCE_PENALTY &&
+      guidance.penaltyCardsToReduce > 0
+    ) {
+      const drawActions = drawAndPlayIfPossible(
+        gameState, 
+        playerId, 
+        card,
+        undefined,
+        guidance.penaltyCardsToReduce
+      );
+      cards.push(...drawActions);
+    }
+
+    return {
+      cards,
+      reasoning: guidance.message,
+      confidence: 0.8,
+      expectedOutcome: guidance.nextActionType,
+    };
+  }
+
+  // 3. Must draw all penalty cards - with draw-and-play logic
+  const drawActions = drawAndPlayIfPossible(
+    gameState, 
+    playerId, 
+    gameState.currentCard,
+    gameState.chosenSuit,
+    currentPenalty
+  );
+
+  return {
+    cards: drawActions,
+    reasoning: `No penalty cards available, drawing ${currentPenalty} cards from deck and playing any that match`,
+    confidence: 0.5,
+    expectedOutcome: NextActionType.END_TURN,
+  };
+};
+
+// Enhanced combo detection with NextAction analysis
+const detectCombosWithGuidance = (
+  hand: Card[],
+  gameState: GameState,
+  playerId: string,
+): ComboSequence[] => {
+  const combos: ComboSequence[] = [];
+
+  // Skip chain detection
+  const skipCards = hand.filter((card) => isSkipCard(card));
+  if (skipCards.length >= 2) {
+    const skipCombo = analyzeSkipChainWithGuidance(
+      skipCards,
+      gameState,
+      playerId,
+    );
+    if (skipCombo) combos.push(skipCombo);
+  }
+
+  // Penalty stack detection
+  const penaltyCards = hand.filter((card) => isPenaltyCard(card));
+  if (penaltyCards.length >= 2) {
+    const penaltyCombo = analyzePenaltyStackWithGuidance(
+      penaltyCards,
+      gameState,
+      playerId,
+    );
+    if (penaltyCombo) combos.push(penaltyCombo);
+  }
+
+  // Suit run detection
+  SUITS.forEach((suit) => {
+    const suitCards = hand
+      .filter((card) => card.s === suit)
+      .sort((a, b) => a.v - b.v);
+    if (suitCards.length >= 3) {
+      const suitCombo = analyzeSuitRunWithGuidance(
+        suitCards,
+        gameState,
+        playerId,
+      );
+      if (suitCombo) combos.push(suitCombo);
+    }
+  });
+
+  return combos.sort((a, b) => b.value - a.value);
+};
+
+const analyzeSkipChainWithGuidance = (
+  skipCards: Card[],
+  gameState: GameState,
+  playerId: string,
+): ComboSequence | null => {
+  const actionTypes: NextActionType[] = [];
+  const validSkips: Card[] = [];
+  let totalValue = 0;
+
+  for (const card of skipCards) {
+    const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+    if (
+      guidance.canPlay &&
+      guidance.nextActionType === NextActionType.SKIP_TURN
+    ) {
+      validSkips.push(card);
+      actionTypes.push(guidance.nextActionType);
+      totalValue += guidance.strategicValue;
+    }
+  }
+
+  if (validSkips.length < 2) return null;
+
+  const probability = calculateChainProbabilityWithGuidance(
+    validSkips,
+    gameState,
+    playerId,
+  );
+  const finishingPotential = validSkips.length >= 3 ? 100 : 50;
+
+  return {
+    cards: validSkips,
+    probability,
+    value: totalValue,
+    finishingPotential,
+    actionTypes,
+  };
+};
+
+const analyzePenaltyStackWithGuidance = (
+  penaltyCards: Card[],
+  gameState: GameState,
+  playerId: string,
+): ComboSequence | null => {
+  const actionTypes: NextActionType[] = [];
+  const validPenalties: Card[] = [];
+  let totalValue = 0;
+
+  for (const card of penaltyCards) {
+    const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+    if (
+      guidance.canPlay &&
+      (guidance.nextActionType === NextActionType.TRANSFER_PENALTY ||
+        guidance.nextActionType === NextActionType.REDUCE_PENALTY)
+    ) {
+      validPenalties.push(card);
+      actionTypes.push(guidance.nextActionType);
+      totalValue += guidance.strategicValue;
+    }
+  }
+
+  if (validPenalties.length < 2) return null;
+
+  const probability = calculateChainProbabilityWithGuidance(
+    validPenalties,
+    gameState,
+    playerId,
+  );
+  const finishingPotential = 20; // Defensive combo
+
+  return {
+    cards: validPenalties,
+    probability,
+    value: totalValue,
+    finishingPotential,
+    actionTypes,
+  };
+};
+
+const analyzeSuitRunWithGuidance = (
+  suitCards: Card[],
+  gameState: GameState,
+  playerId: string,
+): ComboSequence | null => {
+  const actionTypes: NextActionType[] = [];
+  const validCards: Card[] = [];
+  let totalValue = 0;
+
+  for (const card of suitCards) {
+    const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+    if (guidance.canPlay) {
+      validCards.push(card);
+      actionTypes.push(guidance.nextActionType);
+      totalValue += guidance.strategicValue;
+    }
+  }
+
+  if (validCards.length < 3) return null;
+
+  const probability = calculateChainProbabilityWithGuidance(
+    validCards,
+    gameState,
+    playerId,
+  );
+  const finishingPotential = validCards.length >= 4 ? 80 : 40;
+
+  return {
+    cards: validCards,
+    probability,
+    value: totalValue,
+    finishingPotential,
+    actionTypes,
+  };
+};
+
+const calculateChainProbabilityWithGuidance = (
+  cards: Card[],
+  gameState: GameState,
+  playerId: string,
+): number => {
+  if (cards.length === 0) return 0;
+
+  let probability = 1;
+  for (const card of cards) {
+    const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+    if (!guidance.canPlay) {
+      probability *= 0.1; // Heavy penalty for invalid moves
+    } else {
+      // Bonus for beneficial action types
+      const actionBonus =
+        SCORING_WEIGHTS.actionTypeBonus[guidance.nextActionType] || 0;
+      probability *= Math.min(1.0, 0.8 + actionBonus / 100);
+    }
+  }
+
+  return probability;
+};
+
+// Enhanced move evaluation with NextAction guidance
+const evaluateMoveWithGuidance = (
+  card: Card,
+  gameState: GameState,
+  playerId: string,
+): number => {
+  const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+
+  if (!guidance.canPlay) return -1000; // Invalid moves get heavily penalized
+
+  const phase = getGamePhase(gameState, playerId);
+  const aiHand = gameState.players[playerId]?.hand || [];
+  const opponents = Object.entries(gameState.players)
+    .filter(([id]) => id !== playerId)
+    .map(([, player]) => player);
+
+  const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
+
+  let score = guidance.strategicValue; // Start with the guidance strategic value
+
+  // Base value for playing vs drawing
+  score += SCORING_WEIGHTS.handReduction;
+
+  // Action type bonus
+  score += SCORING_WEIGHTS.actionTypeBonus[guidance.nextActionType] || 0;
+
+  // Specific bonuses based on guidance flags
+  if (guidance.willTransferPenalty) {
+    score += guidance.penaltyCardsToTransfer * 5;
+  }
+
+  if (guidance.willReducePenalty) {
+    const reductionValue =
+      gameState.activePenaltyCount - guidance.penaltyCardsToReduce;
+    score += reductionValue * 3;
+  }
+
+  if (guidance.requiresSuitChoice && !guidance.isLastCard) {
+    score += SCORING_WEIGHTS.aceControlValue;
+
+    // Bonus for dead suit manipulation potential
+    const deadSuits = findDeadSuits(gameState);
+    if (deadSuits.length > 0) {
+      score += SCORING_WEIGHTS.aceControlValue * 0.8;
+    }
+  }
+
+  if (guidance.willSkipNextTurn) {
+    // High value if opponent is close to winning
+    if (minOpponentCards <= 2) {
+      score += SCORING_WEIGHTS.opponentDisruption * 2;
+    } else {
+      score += SCORING_WEIGHTS.skipChainPotential;
+    }
+  }
+
+  // Finishing potential
+  if (guidance.isLastCard) {
+    score += SCORING_WEIGHTS.finishingPotential * 2;
+  }
+
+  // Phase-specific adjustments
+  if (phase === 'EARLY') {
+    score += SCORING_WEIGHTS.handReduction * 1.5;
+    score += SCORING_WEIGHTS.valueReduction * 1.5;
+  } else if (phase === 'LATE') {
+    score += SCORING_WEIGHTS.finishingPotential * 2;
+    score += SCORING_WEIGHTS.opponentDisruption * 2;
+  }
+
+  // Risk assessment
+  const riskPenalty = assessCardRisk(card, gameState);
+  score -= riskPenalty * SCORING_WEIGHTS.riskMinimization;
+
+  return score;
+};
+
+// Enhanced Ace strategy with NextAction guidance
+const planAceStrategyWithGuidance = (
+  hand: Card[],
+  gameState: GameState,
+  playerId: string,
+): AIMove | null => {
+  const aces = hand.filter((card) => isAce(card));
+  if (aces.length === 0) return null;
+
+  const isPenaltyActive = gameState.activePenaltyCount > 0;
+  const aceOfSpades = aces.find((ace) => isAceOfSpades(ace));
+
+  // Check Ace of Spades for penalty neutralization
+  if (isPenaltyActive && aceOfSpades) {
+    const guidance = canPlayCardWithGuidance(aceOfSpades, gameState, playerId);
+
+    if (
+      guidance.canPlay &&
+      guidance.nextActionType === NextActionType.END_TURN
+    ) {
+      return {
+        cards: [{ type: 'PLAY', v: aceOfSpades.v, s: aceOfSpades.s }],
+        reasoning: 'Ace of Spades neutralizes active penalty completely',
+        confidence: 0.95,
+        expectedOutcome: NextActionType.END_TURN,
+      };
+    }
+  }
+
+  // Find best Ace for suit selection (if no penalty active)
+  if (!isPenaltyActive) {
+    for (const ace of aces) {
+      const guidance = canPlayCardWithGuidance(ace, gameState, playerId);
+
+      if (
+        guidance.canPlay &&
+        guidance.nextActionType === NextActionType.CHOOSE_SUIT
+      ) {
+        let newSuit: string | undefined;
+
+        if (guidance.requiresSuitChoice) {
+          newSuit = selectOptimalSuitForAI(gameState, playerId);
+        }
+
+        return {
+          cards: [{ type: 'PLAY', v: ace.v, s: ace.s }],
+          newSuit,
+          reasoning: `Ace for strategic suit control${
+            newSuit ? ` requesting ${newSuit}` : ''
+          }`,
+          confidence: 0.85,
+          expectedOutcome: NextActionType.CHOOSE_SUIT,
+        };
+      }
+    }
+  }
+
+  // Fallback: use any Ace that can be played
+  for (const ace of aces) {
+    const guidance = canPlayCardWithGuidance(ace, gameState, playerId);
+    if (guidance.canPlay) {
+      let newSuit: string | undefined;
+      if (guidance.requiresSuitChoice && !guidance.isLastCard) {
+        newSuit = selectOptimalSuitForAI(gameState, playerId);
+      }
+      return {
+        cards: [{ type: 'PLAY', v: ace.v, s: ace.s }],
+        newSuit,
+        reasoning: 'Ace for hand value reduction' + (newSuit ? `, requesting ${newSuit}` : ''),
+        confidence: 0.7,
+        expectedOutcome: guidance.nextActionType,
+      };
+    }
+  }
+
+  return null;
+};
+
+// Enhanced skip chain planning with proper draw-and-play follow-up
+const planSkipChainWithGuidance = (
+  hand: Card[],
+  gameState: GameState,
+  playerId: string,
+): AIMove | null => {
+  const skipCards = hand.filter((card) => isSkipCard(card));
+  if (skipCards.length === 0) return null;
+
+  // Find the best skip card to play
+  let bestSkipCard: Card | null = null;
+  let bestGuidance: PlayabilityResult | null = null;
+  let bestScore = -1;
+
+  for (const skipCard of skipCards) {
+    const guidance = canPlayCardWithGuidance(skipCard, gameState, playerId);
+    if (
+      guidance.canPlay &&
+      guidance.nextActionType === NextActionType.SKIP_TURN
+    ) {
+      const score = evaluateMoveWithGuidance(skipCard, gameState, playerId);
+      if (score > bestScore) {
+        bestScore = score;
+        bestSkipCard = skipCard;
+        bestGuidance = guidance;
+      }
+    }
+  }
+
+  if (!bestSkipCard || !bestGuidance) return null;
+
+  const cards: ActionCard[] = [
+    { type: 'PLAY', v: bestSkipCard.v, s: bestSkipCard.s }
+  ];
+
+  // After playing skip card, check if AI can continue playing or must draw
+  const remainingHand = hand.filter(card => 
+    !(card.v === bestSkipCard.v && card.s === bestSkipCard.s)
+  );
+
+  // Simulate the game state after playing the skip card
+  const simulatedState = {
+    ...gameState,
+    currentCard: bestSkipCard,
+    chosenSuit: undefined,
+    players: {
+      ...gameState.players,
+      [playerId]: {
+        ...gameState.players[playerId],
+        hand: remainingHand,
+      },
+    },
+  };
+
+  // Check what can be played after the skip
+  const playableAfterSkip = remainingHand.filter(card => {
+    const guidance = canPlayCardWithGuidance(card, simulatedState, playerId);
+    return guidance.canPlay;
+  });
+
+  if (playableAfterSkip.length === 0) {
+    // No cards can be played after skip, use draw-and-play logic
+    const drawActions = drawAndPlayIfPossible(
+      simulatedState, 
+      playerId, 
+      bestSkipCard
+    );
+    cards.push(...drawActions);
+    
+    return {
+      cards,
+      reasoning: `Skip card (${bestSkipCard.v} of ${bestSkipCard.s}) to disrupt opponent, then draw and play matching cards`,
+      confidence: 0.85,
+      expectedOutcome: NextActionType.SKIP_TURN,
+    };
+  } else {
+    // AI can continue playing - find the best follow-up card
+    const scoredCards = playableAfterSkip.map(card => ({
+      card,
+      score: evaluateMoveWithGuidance(card, simulatedState, playerId),
+    }));
+
+    scoredCards.sort((a, b) => b.score - a.score);
+    const bestFollowUp = scoredCards[0].card;
+    
+    cards.push({ type: 'PLAY', v: bestFollowUp.v, s: bestFollowUp.s });
+    
+    return {
+      cards,
+      reasoning: `Skip card (${bestSkipCard.v} of ${bestSkipCard.s}) to disrupt opponent, then continue with ${bestFollowUp.v} of ${bestFollowUp.s}`,
+      confidence: 0.85,
+      expectedOutcome: NextActionType.SKIP_TURN,
+    };
+  }
+};
+
+// Enhanced finishing sequence planning with NextAction guidance
+const planFinishingSequenceWithGuidance = (
+  hand: Card[],
+  gameState: GameState,
+  playerId: string,
+): AIMove | null => {
+  if (hand.length > 3) return null; // Only for endgame
+
+  // Get AI recommendation for best move
+  const playableCards = hand.filter((card) => {
+    const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+    return guidance.canPlay;
+  });
+
+  if (playableCards.length === 0) return null;
+
+  const recommendation = getAIActionRecommendation(
+    playableCards,
+    gameState,
+    playerId,
+  );
+
+  if (!recommendation.recommendedCard) return null;
+
+  const card = recommendation.recommendedCard;
+  const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+
+  let newSuit: string | undefined;
+  if (guidance.requiresSuitChoice && !guidance.isLastCard) {
+    newSuit = selectOptimalSuitForAI(gameState, playerId);
+  }
+
+  return {
+    cards: [{ type: 'PLAY', v: card.v, s: card.s }],
+    newSuit,
+    reasoning: recommendation.recommendedSuit
+      ? `${recommendation.reasoning}, selecting ${newSuit} as optimal suit`
+      : recommendation.reasoning,
+    confidence: 0.85,
+    expectedOutcome: guidance.nextActionType,
+  };
+};
+
+// Enhanced emergency disruption with proper follow-up logic
+const planEmergencyDisruptionWithGuidance = (
+  hand: Card[],
+  gameState: GameState,
+  playerId: string,
+): AIMove | null => {
+  const opponents = Object.values(gameState.players).filter(
+    (p) => p !== gameState.players[playerId],
+  );
+  const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
+
+  // Only trigger emergency if opponent is very close to winning
+  if (minOpponentCards > 2) return null;
+
+  // Prioritize skip cards for emergency disruption
+  const skipCards = hand.filter(card => isSkipCard(card));
+  if (skipCards.length > 0) {
+    const skipMove = planSkipChainWithGuidance(hand, gameState, playerId);
+    if (skipMove) return skipMove;
+  }
+
+  // Look for other disruptive cards
+  const disruptiveCards = hand.filter((card) => {
+    const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+    return (
+      guidance.canPlay &&
+      (guidance.willTransferPenalty ||
+        guidance.requiresSuitChoice)
+    );
+  });
+
+  if (disruptiveCards.length === 0) return null;
+
+  // Sort by disruption potential
+  const scoredCards = disruptiveCards.map((card) => ({
+    card,
+    guidance: canPlayCardWithGuidance(card, gameState, playerId),
+    score: evaluateMoveWithGuidance(card, gameState, playerId),
+  }));
+
+  scoredCards.sort((a, b) => b.score - a.score);
+  const bestCard = scoredCards[0];
+
+  let newSuit: string | undefined;
+  if (bestCard.guidance.requiresSuitChoice && !bestCard.guidance.isLastCard) {
+    const deadSuits = findDeadSuits(gameState);
+    newSuit =
+      deadSuits.length > 0
+        ? deadSuits[0]
+        : selectOptimalSuitForAI(gameState, playerId);
+  }
+
+  return {
+    cards: [{ type: 'PLAY', v: bestCard.card.v, s: bestCard.card.s }],
+    newSuit,
+    reasoning: `Emergency disruption: ${bestCard.guidance.message}` + (newSuit ? `, selecting ${newSuit}` : ''),
+    confidence: 0.8,
+    expectedOutcome: bestCard.guidance.nextActionType,
+  };
+};
+
+// Enhanced regular move selection with proper draw-and-play logic
+const selectBestRegularMoveWithGuidance = (
+  hand: Card[],
+  gameState: GameState,
+  playerId: string,
+): AIMove | null => {
+  const playableCards = hand.filter((card) => {
+    const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+    return guidance.canPlay;
+  });
+
+  if (playableCards.length > 0) {
+    // Score each playable card using enhanced evaluation
+    const scoredCards = playableCards.map((card) => ({
+      card,
+      guidance: canPlayCardWithGuidance(card, gameState, playerId),
+      score: evaluateMoveWithGuidance(card, gameState, playerId),
+    }));
+
+    // Add controlled randomization (1% error rate)
+    const shouldMakeError = Math.random() < AI_CONFIG.errorRate;
+    if (shouldMakeError && scoredCards.length > 1) {
+      scoredCards.sort((a, b) => b.score - a.score);
+      const secondBest = scoredCards[1];
+      return createMoveFromCard(secondBest, gameState, playerId, hand);
+    }
+
+    // Select best move
+    const bestMove = scoredCards.reduce((best, current) =>
+      current.score > best.score ? current : best,
+    );
+
+    return createMoveFromCard(bestMove, gameState, playerId, hand);
+  }
+
+  // No playable cards - use draw-and-play logic
+  const drawActions = drawAndPlayIfPossible(
+    gameState, 
+    playerId, 
+    gameState.currentCard,
+    gameState.chosenSuit
+  );
+
+  let newSuit: string | undefined;
+  if (drawActions.length > 0 && drawActions[drawActions.length - 1].type === 'PLAY') {
+    const lastPlayed = drawActions[drawActions.length - 1];
+    if (lastPlayed.v === ACE_VALUE && gameState.players[playerId].hand.length > 1) {
+      newSuit = (drawActions as any).newSuit || selectOptimalSuitForAI(gameState, playerId);
+    }
+  }
+
+  return {
+    cards: drawActions.length > 0 ? drawActions : [
+      {
+        type: 'DRAW',
+        v: 2, // Fallback if deck is empty (shouldn't happen)
+        s: 'H',
+        count: 1,
+      },
+    ],
+    newSuit,
+    reasoning: 'No valid plays available, drawing cards and playing any that match' + (newSuit ? `, selecting ${newSuit}` : ''),
+    confidence: 0.5,
+    expectedOutcome: NextActionType.END_TURN,
+  };
+};
+
+// Helper function to create a move from a selected card, with proper draw-and-play handling
+const createMoveFromCard = (
+  moveData: { card: Card; guidance: PlayabilityResult; score: number },
+  gameState: GameState,
+  playerId: string,
+  fullHand: Card[]
+): AIMove => {
+  const { card, guidance } = moveData;
+  
+  // Check if this is a skip card
+  if (guidance.nextActionType === NextActionType.SKIP_TURN) {
+    // Handle skip card with proper follow-up logic
+    const cards: ActionCard[] = [
+      { type: 'PLAY', v: card.v, s: card.s }
+    ];
+
+    // Simulate state after playing skip card
+    const remainingHand = fullHand.filter(handCard => 
+      !(handCard.v === card.v && handCard.s === card.s)
+    );
+
+    const simulatedState = {
+      ...gameState,
+      currentCard: card, // Current card becomes the skip card
+      chosenSuit: undefined,
+      players: {
+        ...gameState.players,
+        [playerId]: {
+          ...gameState.players[playerId],
+          hand: remainingHand,
+        },
+      },
+    };
+
+    // Check what can be played after the skip
+    const playableAfterSkip = remainingHand.filter(handCard => {
+      const afterGuidance = canPlayCardWithGuidance(handCard, simulatedState, playerId);
+      return afterGuidance.canPlay;
+    });
+
+    if (playableAfterSkip.length === 0) {
+      // Must draw after skip - use draw-and-play logic
+      const drawActions = drawAndPlayIfPossible(
+        simulatedState, 
+        playerId, 
+        card
+      );
+      
+      cards.push(...drawActions);
+      
+      return {
+        cards,
+        reasoning: `Skip card (${card.v} of ${card.s}), then draw and play matching cards`,
+        confidence: 0.8,
+        expectedOutcome: NextActionType.SKIP_TURN,
+      };
+    } else {
+      // Can continue playing
+      const scoredFollowUps = playableAfterSkip.map(followCard => ({
+        card: followCard,
+        score: evaluateMoveWithGuidance(followCard, simulatedState, playerId),
+      }));
+
+      scoredFollowUps.sort((a, b) => b.score - a.score);
+      const bestFollowUp = scoredFollowUps[0].card;
+      
+      cards.push({ type: 'PLAY', v: bestFollowUp.v, s: bestFollowUp.s });
+      
+      return {
+        cards,
+        reasoning: `Skip card (${card.v} of ${card.s}), then continue with ${bestFollowUp.v} of ${bestFollowUp.s}`,
+        confidence: 0.8,
+        expectedOutcome: NextActionType.SKIP_TURN,
+      };
+    }
+  }
+
+  // Regular non-skip card
+  let newSuit: string | undefined;
+  if (guidance.requiresSuitChoice && !guidance.isLastCard) {
+    newSuit = selectOptimalSuitForAI(gameState, playerId);
+  }
+
+  return {
+    cards: [{ type: 'PLAY', v: card.v, s: card.s }],
+    newSuit,
+    reasoning: guidance.message + (newSuit ? `, selecting ${newSuit}` : ''),
+    confidence: 0.8,
+    expectedOutcome: guidance.nextActionType,
+  };
 };
 
 const getGamePhase = (
@@ -165,192 +1114,39 @@ const getGamePhase = (
   return 'MID';
 };
 
-// Card memory and tracking functions
-const updateCardMemory = (gameState: GameState): void => {
-  cardMemory.playedCards.clear();
-  cardMemory.remainingBySuit.clear();
-
-  // Count played cards
-  gameState.playedCards.forEach((card) => {
-    const key = getCardKey(card);
-    cardMemory.playedCards.set(key, (cardMemory.playedCards.get(key) || 0) + 1);
-  });
-
-  // Calculate remaining cards by suit
-  SUITS.forEach((suit) => {
-    const totalInSuit = getTotalCardsInSuit(suit);
-    const playedInSuit = gameState.playedCards.filter(
-      (card) => card.s === suit,
-    ).length;
-    const inHands = Object.values(gameState.players)
-      .flatMap((p) => p.hand)
-      .filter((card) => card.s === suit).length;
-
-    cardMemory.remainingBySuit.set(suit, totalInSuit - playedInSuit - inHands);
-  });
-
-  // Update opponent possible cards
-  updateOpponentPossibleCards(gameState);
-};
-
-const getTotalCardsInSuit = (suit: string): number => {
-  if (JOKER_SUITS.includes(suit)) return 2; // 2 jokers per color
-  return 13; // Standard suit has 13 cards
-};
-
-const updateOpponentPossibleCards = (gameState: GameState): void => {
-  cardMemory.opponentPossibleCards.clear();
-
-  // Analyze what opponents might have based on their play patterns
-  Object.entries(gameState.players).forEach(([id, player]) => {
-    // Add probable cards based on game state analysis
-    player.hand.forEach(() => {
-      SUITS.forEach((suit) => {
-        for (let value = 2; value <= 15; value++) {
-          const cardKey = `${value}_${suit}`;
-          if (!cardMemory.playedCards.has(cardKey)) {
-            cardMemory.opponentPossibleCards.add(cardKey);
-          }
-        }
-      });
-    });
-  });
-};
-
-// Opponent modeling functions
-const updateOpponentProfile = (gameState: GameState): void => {
-  const recentCards = gameState.playedCards.slice(-5); // Last 5 moves
-
-  recentCards.forEach((card) => {
-    // Update suit preferences
-    const currentPref = opponentProfile.suitPreferences.get(card.s) || 0;
-    opponentProfile.suitPreferences.set(card.s, currentPref + 1);
-
-    // Analyze special card usage timing
-    if (isPenaltyCard(card) || isSkipCard(card)) {
-      const phase = getGamePhase(gameState, gameState.currentTurn);
-      if (phase === 'EARLY') {
-        opponentProfile.specialCardTendency = 'EARLY';
-      } else if (phase === 'LATE') {
-        opponentProfile.specialCardTendency = 'LATE';
-      }
-    }
-  });
-
-  // Determine play style based on aggression
-  const recentAggression = recentCards.some(
-    (card) => isPenaltyCard(card) || isSkipCard(card),
-  );
-
-  if (recentAggression) {
-    opponentProfile.playStyle = 'AGGRESSIVE';
-  } else {
-    opponentProfile.playStyle = 'DEFENSIVE';
-  }
-};
-
-const canPlayCard = (
-  card: Card,
-  prevCard: Card,
-  selectedSuit?: string,
-): boolean => {
-  const result = getNextAction({
-    prevCard,
-    playedCard: card,
-    selectedSuit,
-    isPenaltyActive: false,
-    currentPenaltyCount: 0,
-    nextPlayerPenaltyCount: 0,
-  });
-
-  return result.valid;
-};
-
-// Fixed: Ace strategy planning (not joker)
-const planAceStrategy = (
-  hand: Card[],
+// Helper functions
+const selectOptimalSuitForAI = (
   gameState: GameState,
-): { card: Card; requestSuit?: string; neutralizesPenalty: boolean } | null => {
-  const aces = hand.filter((card) => isAce(card));
-  if (aces.length === 0) return null;
-
-  const isPenaltyActive = gameState.activePenaltyCount > 0;
-  const aceOfSpades = aces.find(ace => isAceOfSpades(ace));
-  
-  // Prioritize Ace of Spades if penalty is active
-  if (isPenaltyActive && aceOfSpades) {
-    return { 
-      card: aceOfSpades, 
-      neutralizesPenalty: true,
-      // No suit selection when neutralizing penalty
-    };
-  }
-
-  // Choose best non-Spades Ace for suit selection (if no penalty)
-  if (!isPenaltyActive) {
-    const nonSpadesAces = aces.filter(ace => !isAceOfSpades(ace));
-    const bestAce = nonSpadesAces.length > 0 ? nonSpadesAces[0] : aces[0];
-    
-    // Check if this would be the last card (no suit selection for last card)
-    const remainingCards = hand.length - 1;
-    if (remainingCards === 0) {
-      return { 
-        card: bestAce, 
-        neutralizesPenalty: false,
-        // No suit selection for last card
-      };
-    }
-
-    // Strategic suit selection
-    const requestSuit = selectOptimalSuit(hand, gameState);
-    return { 
-      card: bestAce, 
-      requestSuit,
-      neutralizesPenalty: false,
-    };
-  }
-
-  // Fallback: use any available Ace
-  return { 
-    card: aces[0], 
-    neutralizesPenalty: isPenaltyActive && isAceOfSpades(aces[0]),
-  };
-};
-
-const selectOptimalSuit = (hand: Card[], gameState: GameState): string => {
+  playerId: string,
+): string => {
+  const playerHand = gameState.players[playerId]?.hand || [];
   const suitCounts = new Map<string, number>();
   const suitValues = new Map<string, number>();
 
-  // Count cards and values by suit in AI hand (excluding jokers and the Ace being played)
-  hand.forEach((card) => {
-    if (!JOKER_SUITS.includes(card.s) && !isAce(card)) {
+  // Count cards and values by suit (excluding jokers and aces)
+  playerHand.forEach((card) => {
+    if (!JOKER_SUITS.includes(card.s) && card.v !== ACE_VALUE) {
       suitCounts.set(card.s, (suitCounts.get(card.s) || 0) + 1);
-      suitValues.set(
-        card.s,
-        (suitValues.get(card.s) || 0) + getCardValue(card),
-      );
+      suitValues.set(card.s, (suitValues.get(card.s) || 0) + card.v);
     }
   });
 
-  // Find dead suits for bluffing
+  // Check for dead suits to exploit
   const deadSuits = findDeadSuits(gameState);
-
-  // Strategic decision based on AI profile
   const shouldBluff = Math.random() < AI_CONFIG.bluffFrequency;
 
   if (shouldBluff && deadSuits.length > 0) {
-    // Request dead suit to force opponent to draw
     return deadSuits[Math.floor(Math.random() * deadSuits.length)];
   }
 
-  // Find AI's strongest suit (excluding Spades if we want to avoid penalties)
+  // Find AI's strongest suit
   let bestSuit = 'H';
   let bestScore = 0;
 
   ['H', 'D', 'S', 'C'].forEach((suit) => {
     const count = suitCounts.get(suit) || 0;
     const value = suitValues.get(suit) || 0;
-    const score = count * 2 + value / 50; // Prioritize quantity over value
+    const score = count * 3 + value / 50; // Prioritize quantity over value
 
     if (score > bestScore) {
       bestScore = score;
@@ -361,365 +1157,22 @@ const selectOptimalSuit = (hand: Card[], gameState: GameState): string => {
   return bestSuit;
 };
 
-// Fixed: Handle active penalties with proper Ace of Spades logic
-const handleActivePenalty = (
-  hand: Card[],
-  gameState: GameState,
-): { cards: ActionCard[]; newSuit?: string } | null => {
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
-  const currentPenalty = gameState.activePenaltyCount;
+const findDeadSuits = (gameState: GameState): string[] => {
+  const deadSuits: string[] = [];
 
-  // Try Ace of Spades first (neutralizes penalty completely)
-  const aceOfSpades = hand.find(card => isAceOfSpades(card));
-  if (aceOfSpades) {
-    return {
-      cards: [
-        {
-          type: 'PLAY',
-          v: aceOfSpades.v,
-          s: aceOfSpades.s,
-        },
-      ],
-      // No suit selection when neutralizing penalty
-    };
-  }
-
-  // Try other penalty card stacking/partial intercept
-  const penaltyCards = hand.filter((card) => {
-    if (!isPenaltyCard(card)) return false;
-
-    const result = getNextAction({
-      prevCard: currentCard,
-      playedCard: card,
-      selectedSuit: chosenSuit,
-      isPenaltyActive: true,
-      currentPenaltyCount: currentPenalty,
-      nextPlayerPenaltyCount: 0,
-    });
-
-    return result.valid;
-  });
-
-  if (penaltyCards.length > 0) {
-    // Use the best penalty card available
-    const bestPenaltyCard = penaltyCards.reduce((best, card) =>
-      getCardValue(card) > getCardValue(best) ? card : best,
-    );
-    
-    const penaltyValue = getCardValue(bestPenaltyCard);
-    const remainingPenalty = Math.max(0, currentPenalty - penaltyValue);
-    
-    const cards: ActionCard[] = [
-      {
-        type: 'PLAY',
-        v: bestPenaltyCard.v,
-        s: bestPenaltyCard.s,
-      }
-    ];
-    
-    // Add draw cards for remaining penalty
-    for (let i = 0; i < remainingPenalty; i++) {
-      const deckCard = gameState.deck[i] || { v: 2, s: 'H' };
-      cards.push({
-        type: 'DRAW',
-        v: deckCard.v,
-        s: deckCard.s,
-      });
-    }
-    
-    return { cards };
-  }
-
-  // Must draw all penalty cards
-  const drawCards: ActionCard[] = [];
-  for (let i = 0; i < currentPenalty; i++) {
-    const deckCard = gameState.deck[i] || { v: 2, s: 'H' };
-    drawCards.push({
-      type: 'DRAW',
-      v: deckCard.v,
-      s: deckCard.s,
-    });
-  }
-  
-  return { cards: drawCards };
-};
-
-// Combo detection and planning
-const detectCombos = (hand: Card[], gameState: GameState): ComboSequence[] => {
-  const combos: ComboSequence[] = [];
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
-
-  // Skip chain detection
-  const skipCards = hand.filter((card) => isSkipCard(card));
-  if (skipCards.length >= 2) {
-    const skipCombo = analyzeSkipChain(skipCards, currentCard, chosenSuit);
-    if (skipCombo) combos.push(skipCombo);
-  }
-
-  // Suit run detection
   SUITS.forEach((suit) => {
-    const suitCards = hand
-      .filter((card) => card.s === suit)
-      .sort((a, b) => a.v - b.v);
-    if (suitCards.length >= 3) {
-      const suitCombo = analyzeSuitRun(suitCards, currentCard, chosenSuit);
-      if (suitCombo) combos.push(suitCombo);
+    if (JOKER_SUITS.includes(suit)) return; // Skip joker suits
+
+    const remaining = cardMemory.remainingBySuit.get(suit) || 0;
+    const totalSuit = 13; // Standard suit has 13 cards
+
+    // Consider suit dead if less than 20% remains
+    if (remaining / totalSuit < 0.2) {
+      deadSuits.push(suit);
     }
   });
 
-  // Value run detection
-  const valueGroups = new Map<number, Card[]>();
-  hand.forEach((card) => {
-    if (!valueGroups.has(card.v)) valueGroups.set(card.v, []);
-    valueGroups.get(card.v)!.push(card);
-  });
-
-  valueGroups.forEach((cards, value) => {
-    if (cards.length >= 2) {
-      const valueCombo = analyzeValueRun(cards, currentCard, chosenSuit);
-      if (valueCombo) combos.push(valueCombo);
-    }
-  });
-
-  // Penalty stack combinations
-  const penaltyCards = hand.filter((card) => isPenaltyCard(card));
-  if (penaltyCards.length >= 2) {
-    const penaltyCombo = analyzePenaltyStack(
-      penaltyCards,
-      currentCard,
-      chosenSuit,
-    );
-    if (penaltyCombo) combos.push(penaltyCombo);
-  }
-
-  return combos.sort((a, b) => b.value - a.value);
-};
-
-const analyzeSkipChain = (
-  skipCards: Card[],
-  currentCard: Card,
-  chosenSuit?: string,
-): ComboSequence | null => {
-  const validSkips = skipCards.filter((card) =>
-    canPlayCard(card, currentCard, chosenSuit),
-  );
-  if (validSkips.length < 2) return null;
-
-  const probability = calculateChainProbability(
-    validSkips,
-    currentCard,
-    chosenSuit,
-  );
-  const value = validSkips.length * SCORING_WEIGHTS.skipChainPotential;
-  const finishingPotential = validSkips.length >= 3 ? 100 : 50;
-
-  return {
-    cards: validSkips,
-    probability,
-    value,
-    finishingPotential,
-  };
-};
-
-const analyzeSuitRun = (
-  suitCards: Card[],
-  currentCard: Card,
-  chosenSuit?: string,
-): ComboSequence | null => {
-  const playableCards = suitCards.filter((card) =>
-    canPlayCard(card, currentCard, chosenSuit),
-  );
-  if (playableCards.length < 3) return null;
-
-  const probability = calculateChainProbability(
-    playableCards,
-    currentCard,
-    chosenSuit,
-  );
-  const value = playableCards.length * SCORING_WEIGHTS.comboSetup;
-  const finishingPotential = playableCards.length >= 4 ? 80 : 40;
-
-  return {
-    cards: playableCards,
-    probability,
-    value,
-    finishingPotential,
-  };
-};
-
-const analyzeValueRun = (
-  valueCards: Card[],
-  currentCard: Card,
-  chosenSuit?: string,
-): ComboSequence | null => {
-  const playableCards = valueCards.filter((card) =>
-    canPlayCard(card, currentCard, chosenSuit),
-  );
-  if (playableCards.length < 2) return null;
-
-  const probability = calculateChainProbability(
-    playableCards,
-    currentCard,
-    chosenSuit,
-  );
-  const value = playableCards.length * SCORING_WEIGHTS.comboSetup;
-  const finishingPotential = playableCards.length >= 3 ? 60 : 30;
-
-  return {
-    cards: playableCards,
-    probability,
-    value,
-    finishingPotential,
-  };
-};
-
-const analyzePenaltyStack = (
-  penaltyCards: Card[],
-  currentCard: Card,
-  chosenSuit?: string,
-): ComboSequence | null => {
-  const playableCards = penaltyCards.filter((card) =>
-    canPlayCard(card, currentCard, chosenSuit),
-  );
-  if (playableCards.length < 2) return null;
-
-  const probability = calculateChainProbability(
-    playableCards,
-    currentCard,
-    chosenSuit,
-  );
-  const value = playableCards.length * SCORING_WEIGHTS.opponentDisruption;
-  const finishingPotential = 20; // Defensive combo
-
-  return {
-    cards: playableCards,
-    probability,
-    value,
-    finishingPotential,
-  };
-};
-
-const calculateChainProbability = (
-  cards: Card[],
-  currentCard: Card,
-  chosenSuit?: string,
-): number => {
-  if (cards.length === 0) return 0;
-
-  // Simulate playing each card in sequence
-  let prevCard = currentCard;
-  let probability = 1;
-
-  for (const card of cards) {
-    const result = getNextAction({
-      prevCard,
-      playedCard: card,
-      selectedSuit: chosenSuit,
-      isPenaltyActive: false,
-      currentPenaltyCount: 0,
-      nextPlayerPenaltyCount: 0,
-    });
-
-    if (!result.valid) {
-      probability *= 0.1; // Heavy penalty for invalid moves
-    }
-
-    prevCard = card;
-  }
-
-  return probability;
-};
-
-// Strategic evaluation functions
-const evaluateMove = (
-  card: Card,
-  gameState: GameState,
-  playerId: string,
-): number => {
-  const phase = getGamePhase(gameState, playerId);
-  const aiHand = gameState.players[playerId]?.hand || [];
-  const opponents = Object.entries(gameState.players)
-    .filter(([id]) => id !== playerId)
-    .map(([, player]) => player);
-
-  const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
-
-  let score = 0;
-
-  // Base value for playing vs drawing
-  score += SCORING_WEIGHTS.handReduction;
-
-  // Hand value reduction bonus
-  const cardValue = getCardValue(card);
-  score += (cardValue / 15) * SCORING_WEIGHTS.valueReduction;
-
-  // Combo setup evaluation
-  const combos = detectCombos(aiHand, gameState);
-  const enablesCombo = combos.some((combo) =>
-    combo.cards.some((c) => getCardKey(c) === getCardKey(card)),
-  );
-  if (enablesCombo) {
-    score += SCORING_WEIGHTS.comboSetup;
-  }
-
-  // Opponent disruption evaluation
-  if (minOpponentCards <= 2) {
-    if (isSkipCard(card)) {
-      score += SCORING_WEIGHTS.opponentDisruption * 2;
-    }
-    if (isPenaltyCard(card)) {
-      score += SCORING_WEIGHTS.opponentDisruption * 1.5;
-    }
-  }
-
-  // Skip chain potential
-  const skipCards = aiHand.filter((c) => isSkipCard(c));
-  if (isSkipCard(card) && skipCards.length >= 2) {
-    score += SCORING_WEIGHTS.skipChainPotential;
-  }
-
-  // Ace control value and penalty neutralization
-  if (isAce(card)) {
-    score += SCORING_WEIGHTS.aceControlValue;
-    
-    // Bonus for penalty neutralization with Ace of Spades
-    if (isAceOfSpades(card) && gameState.activePenaltyCount > 0) {
-      score += SCORING_WEIGHTS.penaltyNeutralization;
-    }
-
-    // Bonus for dead suit manipulation
-    const deadSuits = findDeadSuits(gameState);
-    if (deadSuits.length > 0 && !isAceOfSpades(card)) {
-      score += SCORING_WEIGHTS.aceControlValue * 0.5;
-    }
-  }
-
-  // Finishing potential
-  if (aiHand.length <= 3) {
-    score += SCORING_WEIGHTS.finishingPotential;
-
-    // Extra bonus for skip chains in endgame
-    if (isSkipCard(card) && aiHand.length <= 2) {
-      score += SCORING_WEIGHTS.finishingPotential * 2;
-    }
-  }
-
-  // Risk assessment
-  const riskPenalty = assessCardRisk(card, gameState);
-  score -= riskPenalty * SCORING_WEIGHTS.riskMinimization;
-
-  // Phase-specific adjustments
-  if (phase === 'EARLY') {
-    score += SCORING_WEIGHTS.handReduction * 1.5;
-    score += SCORING_WEIGHTS.valueReduction * 1.5;
-  } else if (phase === 'LATE') {
-    score += SCORING_WEIGHTS.finishingPotential * 2;
-    score += SCORING_WEIGHTS.opponentDisruption * 2;
-  }
-
-  return score;
+  return deadSuits;
 };
 
 const assessCardRisk = (card: Card, gameState: GameState): number => {
@@ -744,267 +1197,93 @@ const assessCardRisk = (card: Card, gameState: GameState): number => {
     }
   }
 
-  // Special card waste risk
-  if (isSkipCard(card) || isAce(card)) {
-    const aiHand = gameState.players[gameState.currentTurn]?.hand || [];
-    const opponents = Object.values(gameState.players).filter(
-      (p) => p !== gameState.players[gameState.currentTurn],
-    );
-    const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
-
-    if (minOpponentCards > 5 && aiHand.length > 5) {
-      risk += 1; // Wasting special cards early
-    }
-  }
-
   return risk;
 };
 
-const findDeadSuits = (gameState: GameState): string[] => {
-  const deadSuits: string[] = [];
+const updateCardMemory = (gameState: GameState): void => {
+  cardMemory.playedCards.clear();
+  cardMemory.remainingBySuit.clear();
 
-  SUITS.forEach((suit) => {
-    const remaining = cardMemory.remainingBySuit.get(suit) || 0;
-    const totalSuit = getTotalCardsInSuit(suit);
-
-    // Consider suit dead if less than 20% remains
-    if (remaining / totalSuit < 0.2) {
-      deadSuits.push(suit);
-    }
+  // Count played cards
+  gameState.playedCards.forEach((card) => {
+    const key = getCardKey(card);
+    cardMemory.playedCards.set(key, (cardMemory.playedCards.get(key) || 0) + 1);
   });
 
-  return deadSuits;
+  // Calculate remaining cards by suit
+  SUITS.forEach((suit) => {
+    const totalInSuit = JOKER_SUITS.includes(suit) ? 2 : 13;
+    const playedInSuit = gameState.playedCards.filter(
+      (card) => card.s === suit,
+    ).length;
+    const inHands = Object.values(gameState.players)
+      .flatMap((p) => p.hand)
+      .filter((card) => card.s === suit).length;
+
+    cardMemory.remainingBySuit.set(suit, totalInSuit - playedInSuit - inHands);
+  });
 };
 
-// Advanced strategy functions
-const planSkipChain = (
-  hand: Card[],
-  gameState: GameState,
-): ActionCard[] | null => {
-  const skipCards = hand.filter((card) => isSkipCard(card));
-  if (skipCards.length < 2) return null;
+const updateOpponentProfile = (gameState: GameState): void => {
+  const recentCards = gameState.playedCards.slice(-5);
 
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
+  recentCards.forEach((card) => {
+    const currentPref = opponentProfile.suitPreferences.get(card.s) || 0;
+    opponentProfile.suitPreferences.set(card.s, currentPref + 1);
 
-  // Find valid skip chain sequence
-  const validChain: Card[] = [];
-  let testCard = currentCard;
-
-  for (const skipCard of skipCards) {
-    if (canPlayCard(skipCard, testCard, chosenSuit)) {
-      validChain.push(skipCard);
-      testCard = skipCard;
-    }
-  }
-
-  if (validChain.length >= 2) {
-    return validChain.map((card) => ({
-      type: 'PLAY' as const,
-      v: card.v,
-      s: card.s,
-    }));
-  }
-
-  return null;
-};
-
-const planEmergencyDisruption = (
-  hand: Card[],
-  gameState: GameState,
-): { cards: ActionCard[]; newSuit?: string } | null => {
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
-
-  // Prioritize skip cards
-  const skipCards = hand.filter(
-    (card) => isSkipCard(card) && canPlayCard(card, currentCard, chosenSuit),
-  );
-
-  if (skipCards.length > 0) {
-    // Use all available skip cards
-    const cards = skipCards.map((card) => ({
-      type: 'PLAY' as const,
-      v: card.v,
-      s: card.s,
-    }));
-    return { cards };
-  }
-
-  // Use penalty cards
-  const penaltyCards = hand.filter(
-    (card) => isPenaltyCard(card) && canPlayCard(card, currentCard, chosenSuit),
-  );
-
-  if (penaltyCards.length > 0) {
-    const bestPenalty = penaltyCards.reduce((best, card) =>
-      getCardValue(card) > getCardValue(best) ? card : best,
-    );
-
-    return {
-      cards: [
-        {
-          type: 'PLAY',
-          v: bestPenalty.v,
-          s: bestPenalty.s,
-        },
-      ],
-    };
-  }
-
-  // Fixed: Use Ace for suit control (not joker)
-  const aces = hand.filter((card) => isAce(card));
-
-  if (aces.length > 0) {
-    const suitChanger = aces[0];
-    const deadSuits = findDeadSuits(gameState);
-    const requestSuit = deadSuits.length > 0 ? deadSuits[0] : 'S';
-
-    // Check if this would be the last card (no suit selection for last card)
-    const remainingCards = hand.length - 1;
-    const newSuit = remainingCards === 0 ? undefined : requestSuit;
-
-    return {
-      cards: [
-        {
-          type: 'PLAY',
-          v: suitChanger.v,
-          s: suitChanger.s,
-        },
-      ],
-      newSuit,
-    };
-  }
-
-  return null;
-};
-
-const planFinishingSequence = (
-  hand: Card[],
-  gameState: GameState,
-): { cards: ActionCard[]; newSuit?: string } | null => {
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
-
-  // Try to find a sequence that empties the hand
-  const playableCards = hand.filter((card) =>
-    canPlayCard(card, currentCard, chosenSuit),
-  );
-
-  if (playableCards.length === 0) return null;
-
-  // For single card situations, just play it if possible
-  if (hand.length === 1 && playableCards.length === 1) {
-    const card = playableCards[0];
-    let newSuit: string | undefined = undefined;
-    
-    // Fixed: Only Aces can trigger suit selection, and not when it's the last card
-    if (isAce(card)) {
-      // No suit selection for last card
-      newSuit = undefined;
-    }
-    
-    return {
-      cards: [{
-        type: 'PLAY',
-        v: card.v,
-        s: card.s,
-      }],
-      newSuit,
-    };
-  }
-
-  // Rest of the original logic for multi-card sequences...
-  const skipCards = playableCards.filter((card) => isSkipCard(card));
-  if (skipCards.length >= hand.length - 1) {
-    // Can finish with skip chain
-    const finishingCards = [...skipCards];
-
-    // Add final non-skip card if possible
-    const nonSkipCards = hand.filter((card) => !isSkipCard(card));
-    if (nonSkipCards.length === 1) {
-      const finalCard = nonSkipCards[0];
-      if (skipCards.length > 0) {
-        const lastSkip = skipCards[skipCards.length - 1];
-        if (canPlayCard(finalCard, lastSkip)) {
-          finishingCards.push(finalCard);
-        }
+    if (isPenaltyCard(card) || isSkipCard(card)) {
+      const phase = getGamePhase(gameState, gameState.currentTurn);
+      if (phase === 'EARLY') {
+        opponentProfile.specialCardTendency = 'EARLY';
+      } else if (phase === 'LATE') {
+        opponentProfile.specialCardTendency = 'LATE';
       }
     }
-
-    return {
-      cards: finishingCards.map((card) => ({
-        type: 'PLAY' as const,
-        v: card.v,
-        s: card.s,
-      })),
-    };
-  }
-
-  // Try optimal card ordering for finish
-  const optimalSequence = calculateOptimalFinishingOrder(hand, gameState);
-  if (optimalSequence.length >= 1) {
-    const firstCard = optimalSequence[0];
-    let newSuit: string | undefined = undefined;
-    
-    // Fixed: Check if Ace and not last card for suit selection
-    if (isAce(firstCard) && hand.length > 1) {
-      newSuit = selectOptimalSuit(hand, gameState);
-    }
-    
-    return {
-      cards: [{
-        type: 'PLAY' as const,
-        v: firstCard.v,
-        s: firstCard.s,
-      }],
-      newSuit,
-    };
-  }
-
-  return null;
+  });
 };
 
-const calculateOptimalFinishingOrder = (
-  hand: Card[],
+const createMoveData = (
   gameState: GameState,
-): Card[] => {
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
+  aiMove: AIMove,
+  playerId: string,
+): MoveData => {
+  const opponentId =
+    Object.keys(gameState.players).find((id) => id !== playerId) || 'opponent';
 
-  // Simple greedy approach for now - can be enhanced with dynamic programming
-  const sequence: Card[] = [];
-  let remainingCards = [...hand];
-  let lastPlayed = currentCard;
-
-  while (remainingCards.length > 0) {
-    const playableCards = remainingCards.filter((card) =>
-      canPlayCard(
-        card,
-        lastPlayed,
-        sequence.length === 0 ? chosenSuit : undefined,
-      ),
-    );
-
-    if (playableCards.length === 0) break;
-
-    // Select best card based on strategy
-    const bestCard = playableCards.reduce((best, card) => {
-      const score = evaluateMove(card, gameState, gameState.currentTurn);
-      const bestScore = evaluateMove(best, gameState, gameState.currentTurn);
-      return score > bestScore ? card : best;
-    });
-
-    sequence.push(bestCard);
-    remainingCards = remainingCards.filter(
-      (card) => getCardKey(card) !== getCardKey(bestCard),
-    );
-    lastPlayed = bestCard;
-  }
-
-  return sequence;
+  return {
+    gameId: gameState.gameId,
+    from: playerId,
+    to: opponentId,
+    cards: aiMove.cards,
+    newSuit: aiMove.newSuit,
+    activePenaltyCount: calculateNewPenaltyCount(aiMove, gameState),
+  };
 };
 
+const calculateNewPenaltyCount = (
+  aiMove: AIMove,
+  gameState: GameState,
+): number => {
+  // For penalty transfers, the penalty count should come from the AI move's reasoning
+  if (aiMove.expectedOutcome === NextActionType.TRANSFER_PENALTY) {
+    // Maintain current count for transfers
+    return gameState.activePenaltyCount;
+  }
+  
+  if (aiMove.expectedOutcome === NextActionType.REDUCE_PENALTY) {
+    const drawCards = aiMove.cards.filter(card => card.type === 'DRAW').length;
+    return Math.max(0, gameState.activePenaltyCount - drawCards);
+  }
+  
+  if (aiMove.expectedOutcome === NextActionType.END_TURN) {
+    return 0; // Turn ends, penalty cleared
+  }
+  
+  // For all other cases, maintain the current penalty count
+  return gameState.activePenaltyCount;
+};
+
+// Updated shouldExecuteSkipChain to be more aggressive when opponent is close to winning
 const shouldExecuteSkipChain = (
   gameState: GameState,
   playerId: string,
@@ -1014,326 +1293,162 @@ const shouldExecuteSkipChain = (
   );
   const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
   const phase = getGamePhase(gameState, playerId);
+  
+  // Always execute skip chains if opponent has 2 or fewer cards
+  if (minOpponentCards <= 2) return true;
+  
+  // Execute in late game
+  if (phase === 'LATE') return true;
+  
+  // Execute if opponent has significantly fewer cards
+  const aiCards = gameState.players[playerId]?.hand.length || 0;
+  if (minOpponentCards < aiCards - 3) return true;
 
-  // Execute skip chains in endgame or when opponent is threatening
-  return phase === 'LATE' || minOpponentCards <= 2;
+  return false;
 };
 
-// Fixed: Check if should use Ace (not joker)
+// Validation function to ensure move follows NextAction requirements
+const validateAIMove = (
+  aiMove: AIMove, 
+  gameState: GameState, 
+  playerId: string
+): boolean => {
+  if (aiMove.cards.length === 0) return false;
+
+  let currentState = { ...gameState };
+  
+  for (let i = 0; i < aiMove.cards.length; i++) {
+    const actionCard = aiMove.cards[i];
+    
+    if (actionCard.type === 'PLAY') {
+      const card = { v: actionCard.v, s: actionCard.s };
+      const guidance = canPlayCardWithGuidance(card, currentState, playerId);
+      
+      if (!guidance.canPlay) {
+        console.warn(`Invalid play detected: ${card.v} of ${card.s}`, guidance.message);
+        return false;
+      }
+      
+      // Update state for next card validation
+      currentState.currentCard = card;
+      if (guidance.requiresSuitChoice && aiMove.newSuit) {
+        currentState.chosenSuit = aiMove.newSuit;
+      }
+      
+      // If this card requires ending turn, no more actions should follow
+      if (guidance.willEndTurn && i < aiMove.cards.length - 1) {
+        console.warn(`Card ends turn but more actions follow: ${card.v} of ${card.s}`);
+        return false;
+      }
+    }
+    // DRAW actions don't need validation as they're always valid
+  }
+  
+  return true;
+};
+
+// Main decision function with enhanced draw-and-play logic
+const makeDecisionWithGuidance = (
+  gameState: GameState,
+  playerId: string,
+): AIMove => {
+  // Update internal models
+  updateCardMemory(gameState);
+  updateOpponentProfile(gameState);
+
+  const aiHand = gameState.players[playerId]?.hand || [];
+  const isPenaltyActive = gameState.activePenaltyCount > 0;
+
+  // 1. Handle active penalties first
+  if (isPenaltyActive) {
+    const penaltyMove = handleActivePenaltyWithGuidance(
+      aiHand,
+      gameState,
+      playerId,
+    );
+    if (penaltyMove) return penaltyMove;
+  }
+
+  // 2. Emergency disruption if opponent about to win (prioritize skip cards)
+  const opponents = Object.values(gameState.players).filter(
+    (p) => p !== gameState.players[playerId],
+  );
+  const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
+  if (minOpponentCards <= 2) {
+    const emergencyMove = planEmergencyDisruptionWithGuidance(
+      aiHand,
+      gameState,
+      playerId,
+    );
+    if (emergencyMove) return emergencyMove;
+  }
+
+  const phase = getGamePhase(gameState, playerId);
+
+  // 3. Endgame finishing strategy
+  if (phase === 'LATE' && aiHand.length <= 3) {
+    const finishingMove = planFinishingSequenceWithGuidance(
+      aiHand,
+      gameState,
+      playerId,
+    );
+    if (finishingMove) return finishingMove;
+  }
+
+  // 4. Check for skip chain opportunities
+  if (shouldExecuteSkipChain(gameState, playerId)) {
+    const skipChain = planSkipChainWithGuidance(aiHand, gameState, playerId);
+    if (skipChain) return skipChain;
+  }
+
+  // 5. Ace strategy
+  const aceStrategy = planAceStrategyWithGuidance(aiHand, gameState, playerId);
+  if (aceStrategy && shouldUseAce(gameState, playerId)) {
+    return aceStrategy;
+  }
+
+  // 6. Regular move selection (includes draw-and-play logic)
+  const regularMove = selectBestRegularMoveWithGuidance(
+    aiHand,
+    gameState,
+    playerId,
+  );
+  if (regularMove) return regularMove;
+
+  // 7. Final fallback (shouldn't reach here with proper draw-and-play logic)
+  return {
+    cards: [
+      {
+        type: 'DRAW',
+        v: 2,
+        s: 'H',
+        count: 1,
+      },
+    ],
+    reasoning: 'Emergency fallback - this should not happen with proper draw-and-play logic',
+    confidence: 0.1,
+    expectedOutcome: NextActionType.END_TURN,
+  };
+};
+
 const shouldUseAce = (gameState: GameState, playerId: string): boolean => {
   const phase = getGamePhase(gameState, playerId);
   const aiHand = gameState.players[playerId]?.hand || [];
   const deadSuits = findDeadSuits(gameState);
   const isPenaltyActive = gameState.activePenaltyCount > 0;
 
-  // Use Ace of Spades immediately if penalty is active
-  if (isPenaltyActive) return true;
-
-  // Use Ace if we can exploit dead suits or in endgame
-  return deadSuits.length > 0 || phase === 'LATE' || aiHand.length <= 5;
-};
-
-const selectBestRegularMove = (
-  hand: Card[],
-  gameState: GameState,
-  playerId: string,
-): ActionCard | null => {
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
-
-  const playableCards = hand.filter((card) =>
-    canPlayCard(card, currentCard, chosenSuit),
-  );
-
-  if (playableCards.length === 0) return null;
-
-  // Score each playable card
-  const scoredCards = playableCards.map((card) => ({
-    card,
-    score: evaluateMove(card, gameState, playerId),
-  }));
-
-  // Add controlled randomization (1% error rate)
-  const shouldMakeError = Math.random() < AI_CONFIG.errorRate;
-  if (shouldMakeError && scoredCards.length > 1) {
-    // Occasionally pick second-best move
-    scoredCards.sort((a, b) => b.score - a.score);
-    const secondBest = scoredCards[1];
-    return {
-      type: 'PLAY',
-      v: secondBest.card.v,
-      s: secondBest.card.s,
-    };
-  }
-
-  // Select best move
-  const bestMove = scoredCards.reduce((best, current) =>
-    current.score > best.score ? current : best,
-  );
-
-  return {
-    type: 'PLAY',
-    v: bestMove.card.v,
-    s: bestMove.card.s,
-  };
-};
-
-const createMoveData = (
-  gameState: GameState,
-  cards: ActionCard[],
-  playerId: string,
-  newSuit?: string,
-): MoveData => {
-  // Find opponent ID (assuming 2-player game)
-  const opponentId =
-    Object.keys(gameState.players).find((id) => id !== playerId) || 'opponent';
-
-  return {
-    gameId: gameState.gameId,
-    from: playerId,
-    to: cards[0]?.type === 'DRAW' ? 'deck' : opponentId,
-    cards,
-    newSuit,
-    activePenaltyCount: gameState.activePenaltyCount,
-  };
-};
-
-// Advanced psychological timing
-const calculateThinkingTime = (
-  gameState: GameState,
-  moveComplexity: number,
-): number => {
-  const baseTime = 1000; // 1 second base
-  const complexityMultiplier = moveComplexity * 500; // Up to 2.5 seconds for complex moves
-  const randomVariation = Math.random() * 1000; // Up to 1 second random
-
-  const phase = getGamePhase(gameState, gameState.currentTurn);
-  const phaseMultiplier = phase === 'LATE' ? 1.5 : 1;
-
-  return Math.min(
-    baseTime + complexityMultiplier * phaseMultiplier + randomVariation,
-    4000, // Maximum 4 seconds
+  return (
+    isPenaltyActive ||
+    deadSuits.length > 0 ||
+    phase === 'LATE' ||
+    aiHand.length <= 5
   );
 };
 
-const getMoveComplexity = (hand: Card[], gameState: GameState): number => {
-  let complexity = 0;
-
-  // More cards = more complexity
-  complexity += hand.length / 20;
-
-  // Special cards add complexity
-  const specialCards = hand.filter(
-    (card) =>
-      isSkipCard(card) || isAce(card) || isPenaltyCard(card),
-  );
-  complexity += specialCards.length / 10;
-
-  // Active penalties add complexity
-  if (gameState.activePenaltyCount > 0) {
-    complexity += 0.5;
-  }
-
-  // Endgame adds complexity
-  const phase = getGamePhase(gameState, gameState.currentTurn);
-  if (phase === 'LATE') {
-    complexity += 0.3;
-  }
-
-  return Math.min(complexity, 1); // Cap at 1.0
-};
-
-const generateMoveReasoning = (
-  move: MoveData,
-  gameState: GameState,
-): string => {
-  const playCards = move.cards.filter((c) => c.type === 'PLAY');
-
-  if (playCards.length === 0) {
-    return 'No valid plays available, drawing cards';
-  }
-
-  if (playCards.length > 1) {
-    const hasSkips = playCards.some((c) => isSkipCard({ v: c.v, s: c.s }));
-    const hasPenalties = playCards.some((c) =>
-      isPenaltyCard({ v: c.v, s: c.s }),
-    );
-
-    if (hasSkips) {
-      return 'Executing skip chain for turn control and finishing potential';
-    }
-    if (hasPenalties) {
-      return 'Stacking penalty cards for defensive/offensive advantage';
-    }
-    return 'Playing combo sequence for hand optimization';
-  }
-
-  const card = playCards[0];
-  const cardObj = { v: card.v, s: card.s };
-
-  if (isSkipCard(cardObj)) {
-    const opponents = Object.values(gameState.players).filter(
-      (p) => p !== gameState.players[gameState.currentTurn],
-    );
-    const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
-
-    if (minOpponentCards <= 2) {
-      return "Skip card to disrupt opponent's finishing attempt";
-    }
-    return 'Skip card for tempo control';
-  }
-
-  if (isAce(cardObj)) {
-    if (isAceOfSpades(cardObj) && gameState.activePenaltyCount > 0) {
-      return 'Ace of Spades to neutralize active penalty';
-    }
-    
-    const deadSuits = findDeadSuits(gameState);
-    if (move.newSuit && deadSuits.includes(move.newSuit)) {
-      return 'Ace with dead suit request to force opponent drawing';
-    }
-    
-    if (move.newSuit) {
-      return 'Ace for strategic suit control';
-    }
-    
-    return 'Ace for hand value reduction';
-  }
-
-  if (isPenaltyCard(cardObj)) {
-    return 'Penalty card for opponent disruption';
-  }
-
-  return 'Optimal regular card play for hand value reduction';
-};
-
-// Main decision making function
-const makeMove = (gameState: GameState, playerId: string): MoveData => {
-  // Update internal models
-  updateCardMemory(gameState);
-  updateOpponentProfile(gameState);
-
-  const aiHand = gameState.players[playerId]?.hand || [];
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
-  const isPenaltyActive = gameState.activePenaltyCount > 0;
-
-  // Check for emergency situations
-  const opponents = Object.values(gameState.players).filter(
-    (p) => p !== gameState.players[playerId],
-  );
-  const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
-
-  // Emergency disruption if opponent is about to win
-  if (minOpponentCards <= 1) {
-    const emergencyMove = planEmergencyDisruption(aiHand, gameState);
-    if (emergencyMove) {
-      return createMoveData(
-        gameState,
-        emergencyMove.cards,
-        playerId,
-        emergencyMove.newSuit,
-      );
-    }
-  }
-
-  // Handle active penalties
-  if (isPenaltyActive) {
-    const penaltyMove = handleActivePenalty(aiHand, gameState);
-    if (penaltyMove) {
-      return createMoveData(
-        gameState,
-        penaltyMove.cards,
-        playerId,
-        penaltyMove.newSuit,
-      );
-    }
-  }
-
-  // Plan optimal move based on game phase and strategy
-  const phase = getGamePhase(gameState, playerId);
-
-  if (phase === 'LATE' && aiHand.length <= 3) {
-    // Endgame finishing strategy
-    const finishingMove = planFinishingSequence(aiHand, gameState);
-    if (finishingMove) {
-      return createMoveData(
-        gameState,
-        finishingMove.cards,
-        playerId,
-        finishingMove.newSuit,
-      );
-    }
-  }
-
-  // Check for skip chain opportunities
-  const skipChain = planSkipChain(aiHand, gameState);
-  if (skipChain && shouldExecuteSkipChain(gameState, playerId)) {
-    return createMoveData(gameState, skipChain, playerId);
-  }
-
-  // Fixed: Check for Ace strategy (not joker)
-  const aceStrategy = planAceStrategy(aiHand, gameState);
-  if (aceStrategy && shouldUseAce(gameState, playerId)) {
-    const cards: ActionCard[] = [
-      {
-        type: 'PLAY',
-        v: aceStrategy.card.v,
-        s: aceStrategy.card.s,
-      },
-    ];
-    return createMoveData(
-      gameState,
-      cards,
-      playerId,
-      aceStrategy.requestSuit,
-    );
-  }
-
-  // Regular move selection
-  const bestMove = selectBestRegularMove(aiHand, gameState, playerId);
-  if (bestMove) {
-    let newSuit: string | undefined = undefined;
-    
-    // Fixed: Only Aces can trigger suit selection, and not when it's the last card
-    if (isAce({ v: bestMove.v, s: bestMove.s })) {
-      const remainingCards = aiHand.length - 1;
-      if (remainingCards > 0 && !isAceOfSpades({ v: bestMove.v, s: bestMove.s })) {
-        newSuit = selectOptimalSuit(aiHand, gameState);
-      }
-      // Note: Ace of Spades during penalty doesn't trigger suit selection
-      // Note: Last card Ace doesn't trigger suit selection
-    }
-    
-    return createMoveData(gameState, [bestMove], playerId, newSuit);
-  }
-
-  // Fallback: draw cards
-  return createMoveData(
-    gameState,
-    [
-      {
-        type: 'DRAW',
-        v: currentCard.v,
-        s: currentCard.s,
-        count: 1,
-      },
-    ],
-    playerId,
-  );
-};
-
-/**
- * Main AI function - handles a single move decision
- *
- * @param gameState - Current game state
- * @returns Promise<MoveData> - The AI's move decision
- */
-export const handleMove = async (gameState: GameState): Promise<MoveData> => {
-  // Determine AI player ID - assumes the AI is the user whose turn it is
+// Main AI function with validation and enhanced draw-and-play logic
+export const handleAIMove = async (gameState: GameState): Promise<MoveData> => {
   const aiPlayerId = gameState.currentTurn;
 
-  // Validate that it's actually the AI's turn
   if (!gameState.players[aiPlayerId]) {
     throw new Error(`Invalid AI player ID: ${aiPlayerId}`);
   }
@@ -1342,23 +1457,103 @@ export const handleMove = async (gameState: GameState): Promise<MoveData> => {
   const complexity = getMoveComplexity(aiHand, gameState);
   const thinkingTime = calculateThinkingTime(gameState, complexity);
 
-  // Simulate thinking time for human-like behavior
+  // Simulate thinking time
   await new Promise((resolve) => setTimeout(resolve, thinkingTime));
 
-  const move = makeMove(gameState, aiPlayerId);
+  let aiMove = makeDecisionWithGuidance(gameState, aiPlayerId);
+  
+  // Validate the move
+  if (!validateAIMove(aiMove, gameState, aiPlayerId)) {
+    console.warn('AI move failed validation, falling back to draw-and-play');
+    
+    // Fallback to draw-and-play logic
+    const drawActions = drawAndPlayIfPossible(
+      gameState, 
+      aiPlayerId, 
+      gameState.currentCard,
+      gameState.chosenSuit
+    );
+    
+    let newSuit: string | undefined;
+    if (drawActions.length > 0 && drawActions[drawActions.length - 1].type === 'PLAY') {
+      const lastPlayed = drawActions[drawActions.length - 1];
+      const simHand = [...gameState.players[aiPlayerId].hand];
+      if (lastPlayed.v === ACE_VALUE && simHand.length > 1) {
+        newSuit = (drawActions as any).newSuit || selectOptimalSuitForAI(gameState, aiPlayerId);
+      }
+    }
+    
+    aiMove = {
+      cards: drawActions.length > 0 ? drawActions : [
+        {
+          type: 'DRAW',
+          v: 2, // Emergency fallback
+          s: 'H',
+          count: 1,
+        },
+      ],
+      newSuit,
+      reasoning: 'Fallback: drawing cards and playing any that match' + (newSuit ? `, selecting ${newSuit}` : ''),
+      confidence: 0.3,
+      expectedOutcome: newSuit ? NextActionType.CHOOSE_SUIT : NextActionType.END_TURN,
+    };
+  }
+  
+  const moveData = createMoveData(gameState, aiMove, aiPlayerId);
 
-  // Log move for debugging and learning
+  const { moveTimeout, waitTimeout, ...cleanGame } = gameState;
+
+  // Log move for debugging
   moveHistory.push({
-    gameState: JSON.parse(JSON.stringify(gameState)),
-    move,
+    gameState: JSON.parse(JSON.stringify(cleanGame)),
+    move: moveData,
     timestamp: Date.now(),
-    reasoning: generateMoveReasoning(move, gameState),
+    reasoning: aiMove.reasoning,
   });
 
-  return move;
+  return moveData;
 };
 
-// Optional: Reset AI state for new games
+const getMoveComplexity = (hand: Card[], gameState: GameState): number => {
+  let complexity = 0;
+
+  complexity += hand.length / 20;
+
+  const specialCards = hand.filter(
+    (card) => isSkipCard(card) || isAce(card) || isPenaltyCard(card),
+  );
+  complexity += specialCards.length / 10;
+
+  if (gameState.activePenaltyCount > 0) {
+    complexity += 0.5;
+  }
+
+  const phase = getGamePhase(gameState, gameState.currentTurn);
+  if (phase === 'LATE') {
+    complexity += 0.3;
+  }
+
+  return Math.min(complexity, 1);
+};
+
+const calculateThinkingTime = (
+  gameState: GameState,
+  moveComplexity: number,
+): number => {
+  const baseTime = 1000;
+  const complexityMultiplier = moveComplexity * 500;
+  const randomVariation = Math.random() * 1000;
+
+  const phase = getGamePhase(gameState, gameState.currentTurn);
+  const phaseMultiplier = phase === 'LATE' ? 1.5 : 1;
+
+  return Math.min(
+    baseTime + complexityMultiplier * phaseMultiplier + randomVariation,
+    4000,
+  );
+};
+
+// Reset function for new games
 export const resetAI = (): void => {
   cardMemory = {
     playedCards: new Map(),
@@ -1377,7 +1572,7 @@ export const resetAI = (): void => {
   moveHistory = [];
 };
 
-// Optional: Get AI assessment of current game state
+// Get AI assessment of current game state
 export const getGameAssessment = (
   gameState: GameState,
 ): {
@@ -1429,7 +1624,7 @@ export const getGameAssessment = (
   };
 };
 
-// Advanced combo analyzer for complex sequences
+// Advanced combo analyzer for complex sequences - Enhanced with NextAction guidance
 export const analyzeAdvancedCombos = (
   hand: Card[],
   gameState: GameState,
@@ -1439,85 +1634,152 @@ export const analyzeAdvancedCombos = (
   suitRuns: ComboSequence[];
   finishingSequences: ComboSequence[];
 } => {
-  const currentCard = gameState.currentCard;
-  const chosenSuit = gameState.chosenSuit;
+  const playerId = gameState.currentTurn;
 
   const skipChains: ComboSequence[] = [];
   const penaltyStacks: ComboSequence[] = [];
   const suitRuns: ComboSequence[] = [];
   const finishingSequences: ComboSequence[] = [];
 
-  // Analyze skip chains
+  // Analyze skip chains with NextAction guidance
   const skipCards = hand.filter((card) => isSkipCard(card));
   for (let i = 2; i <= skipCards.length; i++) {
     const chain = skipCards.slice(0, i);
-    const probability = calculateChainProbability(
-      chain,
-      currentCard,
-      chosenSuit,
-    );
-    if (probability > 0.5) {
-      skipChains.push({
-        cards: chain,
-        probability,
-        value: i * SCORING_WEIGHTS.skipChainPotential,
-        finishingPotential: i >= 3 ? 90 : 60,
-      });
+    const actionTypes: NextActionType[] = [];
+
+    // Check if all cards in chain can be played with SKIP_TURN action
+    const allValid = chain.every((card) => {
+      const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+      if (
+        guidance.canPlay &&
+        guidance.nextActionType === NextActionType.SKIP_TURN
+      ) {
+        actionTypes.push(guidance.nextActionType);
+        return true;
+      }
+      return false;
+    });
+
+    if (allValid) {
+      const probability = calculateChainProbabilityWithGuidance(
+        chain,
+        gameState,
+        playerId,
+      );
+      if (probability > 0.5) {
+        skipChains.push({
+          cards: chain,
+          probability,
+          value: i * SCORING_WEIGHTS.skipChainPotential,
+          finishingPotential: i >= 3 ? 90 : 60,
+          actionTypes,
+        });
+      }
     }
   }
 
-  // Analyze penalty stacks
+  // Analyze penalty stacks with NextAction guidance
   const penaltyCards = hand.filter((card) => isPenaltyCard(card));
   for (let i = 2; i <= penaltyCards.length; i++) {
     const stack = penaltyCards.slice(0, i);
-    const probability = calculateChainProbability(
-      stack,
-      currentCard,
-      chosenSuit,
-    );
-    if (probability > 0.3) {
-      penaltyStacks.push({
-        cards: stack,
-        probability,
-        value: i * SCORING_WEIGHTS.opponentDisruption,
-        finishingPotential: 20,
-      });
+    const actionTypes: NextActionType[] = [];
+
+    const allValid = stack.every((card) => {
+      const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+      if (
+        guidance.canPlay &&
+        (guidance.nextActionType === NextActionType.TRANSFER_PENALTY ||
+          guidance.nextActionType === NextActionType.REDUCE_PENALTY)
+      ) {
+        actionTypes.push(guidance.nextActionType);
+        return true;
+      }
+      return false;
+    });
+
+    if (allValid) {
+      const probability = calculateChainProbabilityWithGuidance(
+        stack,
+        gameState,
+        playerId,
+      );
+      if (probability > 0.3) {
+        penaltyStacks.push({
+          cards: stack,
+          probability,
+          value: i * SCORING_WEIGHTS.opponentDisruption,
+          finishingPotential: 20,
+          actionTypes,
+        });
+      }
     }
   }
 
-  // Analyze suit runs
+  // Analyze suit runs with NextAction guidance
   ['H', 'D', 'S', 'C'].forEach((suit) => {
     const suitCards = hand
       .filter((card) => card.s === suit)
       .sort((a, b) => a.v - b.v);
 
     if (suitCards.length >= 3) {
-      const probability = calculateChainProbability(
-        suitCards,
-        currentCard,
-        chosenSuit,
-      );
-      if (probability > 0.4) {
-        suitRuns.push({
-          cards: suitCards,
-          probability,
-          value: suitCards.length * SCORING_WEIGHTS.comboSetup,
-          finishingPotential: suitCards.length >= 5 ? 70 : 40,
-        });
+      const actionTypes: NextActionType[] = [];
+
+      const allValid = suitCards.every((card) => {
+        const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+        if (guidance.canPlay) {
+          actionTypes.push(guidance.nextActionType);
+          return true;
+        }
+        return false;
+      });
+
+      if (allValid) {
+        const probability = calculateChainProbabilityWithGuidance(
+          suitCards,
+          gameState,
+          playerId,
+        );
+        if (probability > 0.4) {
+          suitRuns.push({
+            cards: suitCards,
+            probability,
+            value: suitCards.length * SCORING_WEIGHTS.comboSetup,
+            finishingPotential: suitCards.length >= 5 ? 70 : 40,
+            actionTypes,
+          });
+        }
       }
     }
   });
 
-  // Analyze finishing sequences (when hand size <= 5)
+  // Analyze finishing sequences (when hand size <= 5) with NextAction guidance
   if (hand.length <= 5) {
-    const finishingSeq = calculateOptimalFinishingOrder(hand, gameState);
-    if (finishingSeq.length >= hand.length - 1) {
-      finishingSequences.push({
-        cards: finishingSeq,
-        probability: 0.8,
-        value: SCORING_WEIGHTS.finishingPotential * 2,
-        finishingPotential: 100,
-      });
+    const playableCards = hand.filter((card) => {
+      const guidance = canPlayCardWithGuidance(card, gameState, playerId);
+      return guidance.canPlay;
+    });
+
+    if (playableCards.length >= hand.length - 1) {
+      // Try to find a sequence that can finish the game
+      const sequenceValidation = validateMoveSequence(
+        playableCards,
+        gameState,
+        playerId,
+      );
+
+      if (sequenceValidation.isValid) {
+        const actionTypes = sequenceValidation.sequence.map(
+          (result) => result.nextActionType,
+        );
+
+        finishingSequences.push({
+          cards: playableCards,
+          probability: 0.8,
+          value: SCORING_WEIGHTS.finishingPotential * 2,
+          finishingPotential: 100,
+          actionTypes,
+        });
+      }
     }
   }
 

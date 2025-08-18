@@ -65,6 +65,8 @@ export const validateActionCardList = (
   cards: ActionCardType[]
 ): { isValid: boolean; error?: string } => {
   if (cards.length === 0) {
+    console.warn('Must play at least one card');
+    
     return { isValid: false, error: 'Must play at least one card' };
   }
   
@@ -101,6 +103,7 @@ export const validateActionCardList = (
       
       // Single skip card is not allowed (skip cards cannot be the last card)
       if (isSkip) {
+        console.warn(`Skip card (value ${card.v}) cannot be played alone. Skip cards must be followed by another card.`);
         return { 
           isValid: false, 
           error: `Skip card (value ${card.v}) cannot be played alone. Skip cards must be followed by another card.` 
@@ -115,6 +118,8 @@ export const validateActionCardList = (
     const isLastSkip = lastCard.v === 8 || lastCard.v === 11;
     
     if (isLastSkip) {
+      console.warn(`Skip card (value ${lastCard.v}) cannot be the last card in the sequence.` );
+      
       return { 
         isValid: false, 
         error: `Skip card (value ${lastCard.v}) cannot be the last card in the sequence.` 
@@ -128,6 +133,7 @@ export const validateActionCardList = (
       
       // If current card is normal (not skip), no card can follow it
       if (!isCurrentSkip) {
+        console.warn(`Normal card (value ${currentCard.v}) at position ${i + 1} cannot be followed by another card. Normal cards are final cards.` );
         return { 
           isValid: false, 
           error: `Normal card (value ${currentCard.v}) at position ${i + 1} cannot be followed by another card. Normal cards are final cards.` 
@@ -160,6 +166,7 @@ export const validateActionCardList = (
       // Check if there are only DRAW cards between consecutive PLAY cards
       const betweenCards = cards.slice(currentIndex + 1, nextIndex);
       const hasNonDrawBetween = betweenCards.some(card => card.type !== 'DRAW');
+      console.warn(`Only DRAW cards can appear between PLAY cards.` );
       
       if (hasNonDrawBetween) {
         return { 
@@ -170,6 +177,7 @@ export const validateActionCardList = (
       
       // If current PLAY card is normal and there's another PLAY card after it, that's invalid
       if (!isCurrentSkip) {
+        console.warn(`Normal card (value ${currentCard.v}) cannot be followed by another PLAY card. Normal cards are final cards.` );
         return { 
           isValid: false, 
           error: `Normal card (value ${currentCard.v}) cannot be followed by another PLAY card. Normal cards are final cards.` 
@@ -185,6 +193,7 @@ export const validateActionCardList = (
     // If the last PLAY card is a skip card, there must be at least one DRAW card after it
     if (isLastPlaySkip) {
       const drawsAfterLastPlay = drawIndices.some(index => index > lastPlayIndex);
+      console.warn(`Skip card (value ${lastPlayCard.v}) cannot be the final card. It must be followed by a DRAW card.` );
       if (!drawsAfterLastPlay) {
         return { 
           isValid: false, 
@@ -251,13 +260,15 @@ export const validateMove = (
   
   // Basic validations
   if (!player) {
-    console.log('Player not found in game');
+    console.warn('Player not found in game');
     
     return { isValid: false, error: 'Player not found in game' };
   }
+
+  // LOG
   
   if (gameState.currentTurn !== playerId) {
-    console.log('Not your turn');
+    console.warn('Not your turn');
     return { isValid: false, error: 'Not your turn' };
   }
   
@@ -267,21 +278,21 @@ export const validateMove = (
   // Validate card ownership
   // const ownershipResult = validateCardOwnership(player.hand, playCards);
   // if (!ownershipResult.isValid) {
-  //   console.log('ownershipResult.isValid');
+  //   console.warn('ownershipResult.isValid');
   //   return ownershipResult;
   // }
   
   // Validate action card list structure (now handles both PLAY and DRAW cards)
   const actionListResult = validateActionCardList(cards);
   if (!actionListResult.isValid) {
-    console.log('actionListResult.isValid');
+    console.warn('actionListResult.isValid', cards);
     return actionListResult;
   }
   
   // Validate suit selection
   const suitResult = validateSuitSelection(playCards, newSuit);
   if (!suitResult.isValid) {
-    console.log('suitResult.isValid');
+    console.warn('suitResult.isValid');
     return suitResult;
   }
   
@@ -313,7 +324,7 @@ export const validateMove = (
         nextPlayerPenaltyCount: 0,
       });
     
-      // console.log('Validation params:', {
+      // console.warn('Validation params:', {
       //   prevCard: previous,
       //   playedCard: current,
       //   isPenaltyActive: currentPenaltyCount > 0,
@@ -322,9 +333,9 @@ export const validateMove = (
       // });
     
       if (!nextAction.valid) {
-        console.log('Validation failed for card at position');
+        console.warn('Validation failed for card at position');
         
-        console.log(`Validation failed for card at position ${i + 1}:`, nextAction.message);
+        console.warn(`Validation failed for card at position ${i + 1}:`, nextAction.message);
     
         return {
           isValid: false,

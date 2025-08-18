@@ -4,6 +4,7 @@ import { clients, gameStates, playerGameMap } from '../state';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
 import { validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
+import { resetAI } from '../aiPlayer/player';
 
 interface EndGameProps {
   gameId: string;
@@ -28,6 +29,7 @@ export const endGame = async ({
   additionalData = {},
 }: EndGameProps): Promise<void> => {
   const gameState = gameStates.get(gameId);
+  resetAI()
   console.log('GAME_OVER 0000');
 
   if (!gameState) return;

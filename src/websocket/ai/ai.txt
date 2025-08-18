@@ -1,198 +1,131 @@
-# Matatu Hard AI Player - README (Raw Text Documentation)
+const drawAndPlayIfPossible = (
+  gameState: GameState, 
+  playerId: string,
+  currentCard: Card,
+  chosenSuit?: string,
+  maxDraws: number = 20
+): ActionCard[] => {
+  const actions: ActionCard[] = [];
+  let deckIndex = 0;
+  let currentPlayingCard = { ...currentCard };
+  let currentChosenSuit = chosenSuit;
+  let sim_hand = [...gameState.players[playerId].hand];
+  let continueTurn = true;
+  let newSuit: string | undefined;
 
-## Objective
+  while (continueTurn && deckIndex < maxDraws) {
+    continueTurn = false;
 
-Build a HARD AI player that is difficult to beat in the game of Matatu. The AI should simulate real human strategy, make smart predictions, control game flow, and finish with a calculated edge — whether by normal play or via cutting logic.
+    // Create simulated state
+    const sim_state = {
+      ...gameState,
+      currentCard: currentPlayingCard,
+      chosenSuit: currentChosenSuit,
+      players: {
+        ...gameState.players,
+        [playerId]: {
+          ...gameState.players[playerId],
+          hand: sim_hand,
+        },
+      },
+    };
 
----
+    // Check for playable cards in hand
+    const playable_analyses = sim_hand
+      .map((card) => ({
+        card,
+        guidance: canPlayCardWithGuidance(card, sim_state, playerId),
+      }))
+      .filter(({ guidance }) => guidance.canPlay);
 
-## Game Summary
+    if (playable_analyses.length > 0) {
+      // Select and play the best card from hand
+      playable_analyses.sort(
+        (a, b) =>
+          evaluateMoveWithGuidance(b.card, sim_state, playerId) -
+          evaluateMoveWithGuidance(a.card, sim_state, playerId)
+      );
+      const best = playable_analyses[0];
+      actions.push({ type: 'PLAY', v: best.card.v, s: best.card.s });
 
-- The first player to finish all their cards wins.
-- If a cutting card (usually value 7) is played, the player with the **lowest total value of played cards** wins.
-- AI should play in a way that:
-  - Reduces its card values quickly.
-  - Preserves control cards until the most disruptive or final moments.
-  - Uses Joker and skip mechanics intelligently.
-  - Predicts opponent behavior and sabotages their finishing plans.
+      // Handle Ace case specifically
+      if (best.card.v === ACE_VALUE) {
+        const nextAction = getNextAction({
+          prevCard: currentPlayingCard,
+          playedCard: best.card,
+          selectedSuit: currentChosenSuit,
+          isPenaltyActive: gameState.activePenaltyCount > 0,
+          currentPenaltyCount: gameState.activePenaltyCount,
+          nextPlayerPenaltyCount: 0,
+        });
+        
+        if (nextAction.type === NextActionType.CHOOSE_SUIT && !best.guidance.isLastCard) {
+          newSuit = selectOptimalSuitForAI(gameState, playerId);
+          currentChosenSuit = newSuit;
+          // Store the newSuit on the actions array to be accessed later
+          (actions as any).newSuit = newSuit;
+        }
+      }
 
----
+      // Remove from simulated hand
+      const index = sim_hand.findIndex(
+        (c) => c.v === best.card.v && c.s === best.card.s
+      );
+      if (index !== -1) sim_hand.splice(index, 1);
 
-## AI Access Permissions
+      currentPlayingCard = { ...best.card };
 
-| Resource                     | Access     |
-|-----------------------------|------------|
-| AI hand cards               | ✅ Full access |
-| Played cards history        | ✅ Full access |
-| Opponent card count         | ✅ Number only |
-| Deck count (remaining)      | ✅ Number only |
-| Reshuffle count             | ✅ Full access |
-| Opponent card values        | ❌ Not visible |
-| Deck card values            | ❌ Not visible |
-| Suit requests from opponent | ✅ Full access |
+      if (!best.guidance.willEndTurn) {
+        continueTurn = true;
+      }
+    } else {
+      // No playable in hand, draw a card
+      if (deckIndex >= gameState.deck.length) break;
+      const drawn = gameState.deck[deckIndex];
+      deckIndex++;
+      actions.push({ type: 'DRAW', v: drawn.v, s: drawn.s });
 
----
+      // Add drawn card to simulated hand for validation
+      sim_hand.push(drawn);
 
-## Strategic Core Behaviors
+      const guidance = canPlayCardWithGuidance(drawn, sim_state, playerId);
 
-### 1. High-Value Card Reduction
-- AI should prioritize playing high-value cards early in the game **unless** they are control cards (e.g. 15, skip, penalty, Joker).
-- Jokers and control cards should be played later unless they guarantee control or a finish.
+      if (guidance.canPlay) {
+        actions.push({ type: 'PLAY', v: drawn.v, s: drawn.s });
+        
+        // Handle Ace case specifically for drawn cards
+        if (drawn.v === ACE_VALUE) {
+          const nextAction = getNextAction({
+            prevCard: currentPlayingCard,
+            playedCard: drawn,
+            selectedSuit: currentChosenSuit,
+            isPenaltyActive: gameState.activePenaltyCount > 0,
+            currentPenaltyCount: gameState.activePenaltyCount,
+            nextPlayerPenaltyCount: 0,
+          });
+          
+          if (nextAction.type === NextActionType.CHOOSE_SUIT && !guidance.isLastCard) {
+            newSuit = selectOptimalSuitForAI(gameState, playerId);
+            currentChosenSuit = newSuit;
+            // Store the newSuit on the actions array to be accessed later
+            (actions as any).newSuit = newSuit;
+          }
+        }
 
-### 2. Smart Opening Play
-- If AI starts the game with a **skip card** and a **cutting card**, it should:
-  - Play the skip first.
-  - Immediately follow with the cutting card if it leads to a strong position or finish.
+        // Remove drawn card from simulated hand
+        const index = sim_hand.findIndex(
+          (c) => c.v === drawn.v && c.s === drawn.s
+        );
+        if (index !== -1) sim_hand.splice(index, 1);
 
-### 3. Cutting Logic
-- AI should play a cutting card only when:
-  - It has the lowest total value hand (after card value pre-check).
-  - It can finish within 1-2 moves after cutting.
-  - Opponent has a high number of cards and has already played several high-value cards.
+        currentPlayingCard = { ...drawn };
 
-- AI should **avoid cutting** when:
-  - Its hand value is higher than the estimated opponent’s.
-  - Opponent has fewer cards.
-  - It lacks a secure finish or control.
-  - Risk of loss is greater post-cut.
+        if (!guidance.willEndTurn) {
+          continueTurn = true;
+        }
+      }
+    }
+  }
 
----
-
-## Finishing Strategy
-
-- Save control cards like **skip, penalty, and Joker** for the final 1–3 moves if possible.
-- Use them as a combo:
-  - Skip → Penalty → Joker or 15 → Finish
-- Always evaluate whether a Joker or skip play can lead to **opponent block**.
-- If opponent is about to win:
-  - Prioritize **control interruption** over combo preservation.
-  - Sacrifice combo to play skip/penalty/Joker if it delays or stops the win.
-
----
-
-## Opponent Assumption Engine
-
-AI should make smart predictions based on the following:
-
-### Cutting Detection
-- Opponent requests the suit matching the cutting suit.
-- Reshuffle count ≥ 1 (increased card cycling pressure).
-- Deck size is small.
-- Opponent requests a suit in the same color group (e.g., Clubs when cutting is Spades).
-- AI lacks Joker in the requested suit.
-
-### Master Card Suspicion (Value 15)
-- Opponent has 8+ cards.
-- Has made repeated passive plays.
-- Not many 15s have been played yet.
-- Opponent is stalling instead of attempting suit shifts or action plays.
-
-### Suit Bluffing
-- AI may intentionally **request a suit it doesn't have**:
-  - To confuse the opponent.
-  - When leading and seeking control.
-  - When trying to disrupt the opponent’s suit chain.
-
----
-
-## Combo and Chain Planning
-
-- Plan 2–3 turn chains using cards like:
-  - Skip → Skip → Penalty
-  - Penalty → 7 → Joker
-- Prefer multi-card finishes where legal.
-- If cutting has occurred, chain lowest-value cards toward finish.
-
----
-
-## Defensive Play
-
-If the opponent is about to win (1–2 cards remaining):
-
-- Break combo and:
-  - Play a skip, penalty, or suit-switching Joker immediately.
-  - Disrupt expected flow even if it sacrifices value.
-
-Fallback Plan:
-- If no valid move or combo path exists:
-  - Play the **lowest-value card** to minimize total cutting score.
-  - Avoid giving the opponent their requested suit unless it forces a win.
-
----
-
-## Joker and 7 Management
-
-- Only use Joker early if:
-  - Suit control is required immediately.
-  - Opponent is clearly setting up a cutting win.
-- If holding both Joker and 7 matching cutting suit:
-  - Pre-calculate finishing potential.
-  - Use Joker last for control or combo if AI is ahead.
-- If total deck cards are < 80 and AI holds a `7` matching the cutting suit:
-  - Prioritize playing the `7` early.
-
----
-
-## AI Modules Overview
-
-1. **GameStateAnalyzer**
-   - Tracks game phase, deck count, reshuffles, suits played/requested.
-
-2. **OpponentModel**
-   - Builds assumptions based on opponent requests, passive/active behavior, card count.
-
-3. **CardValueCalculator**
-   - Calculates total value of AI hand and predicts finish viability.
-
-4. **TurnPlanner**
-   - Constructs possible future turns and ranks them based on win probability and disruption.
-
-5. **SuitControlManager**
-   - Decides when and how to use Jokers or request unheld suits.
-
----
-
-## AI Behavior Summary
-
-- High-value reduction: ✅
-- Bluff suit requests: ✅
-- Cutting risk management: ✅
-- Smart finishing combos: ✅
-- Late-game disruption: ✅
-- Opponent modeling and prediction: ✅
-- Control card preservation and timing: ✅
-- Defensive play with fallback and sacrifice logic: ✅
-- Avoiding unnecessary feeding of opponent requests: ✅
-
----
-
-## Testing Guidelines
-
-- Simulate 10,000+ games against mid-level AI.
-- Track metrics like:
-  - Win rate
-  - Control card usage efficiency
-  - Wrong assumptions (false positives)
-  - Finishing combos executed successfully
-  - Cutting loss vs cutting win ratio
-
-### Target Results
-
-- Win rate ≥ 60%
-- Control cards used efficiently > 85%
-- Combo finish success rate ≥ 70%
-- Wrong cutting decisions < 5%
-- Suit bluffing success rate ≥ 65%
-
----
-
-## Final Notes
-
-This Hard AI logic is designed to make the AI:
-- Predictive, not just reactive
-- Disruptive in defense
-- Finisher in offense
-- Adaptive to board state, opponent pressure, and game phase
-
-All logic should be designed to reflect **human intuition and unpredictability** with **controlled aggression**.
-
+  return actions;
+};
