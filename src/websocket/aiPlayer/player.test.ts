@@ -272,6 +272,49 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       ]);
     });
 
+    test('chains drawn skipping card with existing playable card Penalty card ', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [{ v: 2, s: 'S' }], // 2♠ cannot play on 6♥ (different suit, not consecutive)
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(5).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          { v: 8, s: 'D' },
+          { v: 50, s: 'R' },
+          { v: 2, s: 'D' },
+          { v: 5, s: 'C' },
+          { v: 9, s: 'H' },
+          { v: 12, s: 'S' },
+          { v: 3, s: 'D' },
+        ],
+        playedCards: [{ v: 12, s: 'D' }],
+        currentCard: { v: 12, s: 'D' },
+      });
+
+      const move = await handleAIMove(gameState);
+
+      console.log('==move=======',move);
+    
+      
+      expect(move.activePenaltyCount).toBe(5),
+      expect(move.cards).toEqual([
+        { type: 'DRAW', v: 8, s: 'D' },
+        { type: 'PLAY', v: 8, s: 'D' },
+        { type: 'DRAW', v: 50, s: 'R' },
+        { type: 'PLAY', v: 50, s: 'R' },
+      ]);
+    });
+
     test('should play same suit card', async () => {
       const gameState = createGameState({
         players: {

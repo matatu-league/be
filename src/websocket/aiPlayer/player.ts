@@ -92,6 +92,23 @@ const BLACK_SUITS = ['S', 'C'];
 const SKIP_VALUES = [8, 11];
 const ACE_VALUE = 15;
 const JOKER_VALUE = 50;
+let currentChosenSuit: string | undefined;
+let remainingPenalty: number;
+
+
+
+// Returns how much penalty this card adds
+const getPenaltyValue = (card: Card) => {
+  // Example: card values 50 = Draw 5, 51 = Draw 2, etc. Adjust as per your game rules
+  if (card.v === 50) return 5;
+  if (card.v === 51) return 2;
+  if (card.v === 52) return 1;
+  // Add more cases for your other penalty cards
+  return 0; // non-penalty cards
+};
+
+// Checks if a card is a penalty card
+// const isPenaltyCard = (card: Card) => getPenaltyValue(card) > 0;
 
 // AI Configuration - Maximum Difficulty
 const AI_CONFIG = {
@@ -170,31 +187,30 @@ const getCardValue = (card: Card): number => {
 };
 
 // Enhanced drawing logic - Draw and play if possible, checking hand after continues
-// Enhanced drawing logic - Draw and play if possible, checking hand after continues
 const drawAndPlayIfPossible = (
-  gameState: GameState, 
+  gameState: GameState,
   playerId: string,
   currentCard: Card,
   chosenSuit?: string,
-  maxDraws: number = 20
+  maxDraws: number = 20,
 ): ActionCard[] => {
   const actions: ActionCard[] = [];
   let deckIndex = 0;
   let currentPlayingCard = { ...currentCard };
-  let currentChosenSuit = chosenSuit;
+  currentChosenSuit = chosenSuit;
   let sim_hand = [...gameState.players[playerId].hand];
   let continueTurn = true;
   let newSuit: string | undefined;
-  let remainingPenalty = gameState.activePenaltyCount;
+  remainingPenalty = gameState.activePenaltyCount;
 
-  // If there's an active penalty, respect the maxDraws limit strictly
-  const isHandlingPenalty = gameState.activePenaltyCount > 0;
-  const actualMaxDraws = isHandlingPenalty ? Math.min(maxDraws, gameState.activePenaltyCount) : maxDraws;
+  const isHandlingPenalty = remainingPenalty > 0;
+  const actualMaxDraws = isHandlingPenalty
+    ? Math.min(maxDraws, remainingPenalty)
+    : maxDraws;
 
   while (continueTurn && deckIndex < actualMaxDraws) {
     continueTurn = false;
 
-    // Create simulated state
     const sim_state = {
       ...gameState,
       currentCard: currentPlayingCard,
@@ -209,7 +225,6 @@ const drawAndPlayIfPossible = (
       },
     };
 
-    // Check for playable cards in hand
     const playable_analyses = sim_hand
       .map((card) => ({
         card,
@@ -218,16 +233,20 @@ const drawAndPlayIfPossible = (
       .filter(({ guidance }) => guidance.canPlay);
 
     if (playable_analyses.length > 0) {
-      // Select and play the best card from hand
       playable_analyses.sort(
         (a, b) =>
           evaluateMoveWithGuidance(b.card, sim_state, playerId) -
-          evaluateMoveWithGuidance(a.card, sim_state, playerId)
+          evaluateMoveWithGuidance(a.card, sim_state, playerId),
       );
       const best = playable_analyses[0];
+
       actions.push({ type: 'PLAY', v: best.card.v, s: best.card.s });
 
-      // Handle Ace case specifically
+      // ✅ Update penalty if this card is a penalty card
+      if (isPenaltyCard(best.card)) {
+        remainingPenalty += getPenaltyValue(best.card); // Add penalty to activePenaltyCount
+      }
+
       if (best.card.v === ACE_VALUE) {
         const nextAction = getNextAction({
           prevCard: currentPlayingCard,
@@ -237,58 +256,60 @@ const drawAndPlayIfPossible = (
           currentPenaltyCount: remainingPenalty,
           nextPlayerPenaltyCount: 0,
         });
-        
-        if (nextAction.type === NextActionType.CHOOSE_SUIT && !best.guidance.isLastCard) {
+
+        if (nextAction.type === NextActionType.CHOOSE_SUIT) {
           newSuit = selectOptimalSuitForAI(gameState, playerId);
           currentChosenSuit = newSuit;
-          // Store the newSuit on the actions array to be accessed later
-          (actions as any).newSuit = newSuit;
         }
       }
 
-      // Update penalty count if this was a penalty-reducing card
+      // Reduce penalty if card reduces it
       if (best.guidance.nextActionType === NextActionType.REDUCE_PENALTY) {
-        remainingPenalty = Math.max(0, remainingPenalty - getCardValue(best.card));
+        remainingPenalty = Math.max(
+          0,
+          remainingPenalty - getCardValue(best.card),
+        );
       }
 
-      // Remove from simulated hand
-      const index = sim_hand.findIndex(
-        (c) => c.v === best.card.v && c.s === best.card.s
+      sim_hand = sim_hand.filter(
+        (c) => !(c.v === best.card.v && c.s === best.card.s),
       );
-      if (index !== -1) sim_hand.splice(index, 1);
 
       currentPlayingCard = { ...best.card };
 
-      if (!best.guidance.willEndTurn && remainingPenalty === 0) {
+      if (!isSkipCard(best.card) && !best.guidance.willEndTurn) {
+        continueTurn = false;
+      } else if (
+        isSkipCard(best.card) &&
+        !best.guidance.willEndTurn &&
+        remainingPenalty === 0
+      ) {
         continueTurn = true;
       }
     } else {
-      // No playable in hand, draw a card (but respect penalty limits)
-      if (deckIndex >= gameState.deck.length || (isHandlingPenalty && deckIndex >= actualMaxDraws)) {
-        break;
-      }
-      
-      const drawn = gameState.deck[deckIndex];
-      deckIndex++;
+      if (deckIndex >= gameState.deck.length) break;
+      const drawn = gameState.deck[deckIndex++];
       actions.push({ type: 'DRAW', v: drawn.v, s: drawn.s });
-
-      // Reduce penalty count for each card drawn when handling penalty
-      if (isHandlingPenalty) {
-        remainingPenalty = Math.max(0, remainingPenalty - 1);
-      }
-
-      // Add drawn card to simulated hand for validation
       sim_hand.push(drawn);
 
-      const guidance = canPlayCardWithGuidance(drawn, {
-        ...sim_state,
-        activePenaltyCount: remainingPenalty
-      }, playerId);
+      const guidance = canPlayCardWithGuidance(
+        drawn,
+        { ...sim_state, activePenaltyCount: remainingPenalty },
+        playerId,
+      );
 
       if (guidance.canPlay) {
         actions.push({ type: 'PLAY', v: drawn.v, s: drawn.s });
-        
-        // Handle Ace case specifically for drawn cards
+
+        if (isPenaltyCard(drawn)) {
+          remainingPenalty += getPenaltyValue(drawn); // Add penalty for drawn card
+        }
+
+        sim_hand = sim_hand.filter(
+          (c) => !(c.v === drawn.v && c.s === drawn.s),
+        );
+        currentPlayingCard = { ...drawn };
+
         if (drawn.v === ACE_VALUE) {
           const nextAction = getNextAction({
             prevCard: currentPlayingCard,
@@ -298,37 +319,27 @@ const drawAndPlayIfPossible = (
             currentPenaltyCount: remainingPenalty,
             nextPlayerPenaltyCount: 0,
           });
-          
-          if (nextAction.type === NextActionType.CHOOSE_SUIT && !guidance.isLastCard) {
+          if (nextAction.type === NextActionType.CHOOSE_SUIT) {
             newSuit = selectOptimalSuitForAI(gameState, playerId);
             currentChosenSuit = newSuit;
-            // Store the newSuit on the actions array to be accessed later
-            (actions as any).newSuit = newSuit;
           }
         }
 
-        // Update penalty count if this was a penalty-reducing card
-        if (guidance.nextActionType === NextActionType.REDUCE_PENALTY) {
-          remainingPenalty = Math.max(0, remainingPenalty - getCardValue(drawn));
-        }
-
-        // Remove drawn card from simulated hand
-        const index = sim_hand.findIndex(
-          (c) => c.v === drawn.v && c.s === drawn.s
-        );
-        if (index !== -1) sim_hand.splice(index, 1);
-
-        currentPlayingCard = { ...drawn };
-
-        if (!guidance.willEndTurn && remainingPenalty === 0) {
+        if (!isSkipCard(drawn)) {
+          continueTurn = false;
+        } else if (isSkipCard(drawn) && remainingPenalty === 0) {
           continueTurn = true;
         }
       }
     }
   }
 
-  console.log('============actions========================');
-  console.log(actions);
+  console.log(
+    '============actions========================',
+    actions,
+    'activePenaltyCount:',
+    remainingPenalty,
+  );
   return actions;
 };
 
@@ -392,20 +403,28 @@ const handleActivePenaltyWithGuidance = (
     // Handle drawing remaining penalty cards if needed
     if (guidance.nextActionType === NextActionType.REDUCE_PENALTY) {
       const remainingPenalty = guidance.penaltyCardsToReduce || 0;
-      
+
       if (remainingPenalty > 0) {
         // Draw exactly the remaining penalty amount
-        for (let i = 0; i < remainingPenalty && i < gameState.deck.length; i++) {
+        for (
+          let i = 0;
+          i < remainingPenalty && i < gameState.deck.length;
+          i++
+        ) {
           const drawnCard = gameState.deck[i];
           cards.push({ type: 'DRAW', v: drawnCard.v, s: drawnCard.s });
-          
+
           // Check if drawn card can be played immediately
-          const drawGuidance = canPlayCardWithGuidance(drawnCard, {
-            ...gameState,
-            currentCard: card, // After playing the penalty card
-            activePenaltyCount: remainingPenalty - i - 1
-          }, playerId);
-          
+          const drawGuidance = canPlayCardWithGuidance(
+            drawnCard,
+            {
+              ...gameState,
+              currentCard: card, // After playing the penalty card
+              activePenaltyCount: remainingPenalty - i - 1,
+            },
+            playerId,
+          );
+
           if (drawGuidance.canPlay) {
             cards.push({ type: 'PLAY', v: drawnCard.v, s: drawnCard.s });
           }
@@ -423,7 +442,7 @@ const handleActivePenaltyWithGuidance = (
 
   // 3. Must draw all penalty cards - FIXED to draw exact penalty amount and play any matching
   const drawActions: ActionCard[] = [];
-  
+
   // Draw exactly the penalty amount
   for (let i = 0; i < currentPenalty && i < gameState.deck.length; i++) {
     const drawnCard = gameState.deck[i];
@@ -769,7 +788,9 @@ const planAceStrategyWithGuidance = (
       return {
         cards: [{ type: 'PLAY', v: ace.v, s: ace.s }],
         newSuit,
-        reasoning: 'Ace for hand value reduction' + (newSuit ? `, requesting ${newSuit}` : ''),
+        reasoning:
+          'Ace for hand value reduction' +
+          (newSuit ? `, requesting ${newSuit}` : ''),
         confidence: 0.7,
         expectedOutcome: guidance.nextActionType,
       };
@@ -811,12 +832,12 @@ const planSkipChainWithGuidance = (
   if (!bestSkipCard || !bestGuidance) return null;
 
   const cards: ActionCard[] = [
-    { type: 'PLAY', v: bestSkipCard.v, s: bestSkipCard.s }
+    { type: 'PLAY', v: bestSkipCard.v, s: bestSkipCard.s },
   ];
 
   // After playing skip card, check if AI can continue playing or must draw
-  const remainingHand = hand.filter(card => 
-    !(card.v === bestSkipCard.v && card.s === bestSkipCard.s)
+  const remainingHand = hand.filter(
+    (card) => !(card.v === bestSkipCard.v && card.s === bestSkipCard.s),
   );
 
   // Simulate the game state after playing the skip card
@@ -834,7 +855,7 @@ const planSkipChainWithGuidance = (
   };
 
   // Check what can be played after the skip
-  const playableAfterSkip = remainingHand.filter(card => {
+  const playableAfterSkip = remainingHand.filter((card) => {
     const guidance = canPlayCardWithGuidance(card, simulatedState, playerId);
     return guidance.canPlay;
   });
@@ -842,12 +863,12 @@ const planSkipChainWithGuidance = (
   if (playableAfterSkip.length === 0) {
     // No cards can be played after skip, use draw-and-play logic
     const drawActions = drawAndPlayIfPossible(
-      simulatedState, 
-      playerId, 
-      bestSkipCard
+      simulatedState,
+      playerId,
+      bestSkipCard,
     );
     cards.push(...drawActions);
-    
+
     return {
       cards,
       reasoning: `Skip card (${bestSkipCard.v} of ${bestSkipCard.s}) to disrupt opponent, then draw and play matching cards`,
@@ -856,16 +877,16 @@ const planSkipChainWithGuidance = (
     };
   } else {
     // AI can continue playing - find the best follow-up card
-    const scoredCards = playableAfterSkip.map(card => ({
+    const scoredCards = playableAfterSkip.map((card) => ({
       card,
       score: evaluateMoveWithGuidance(card, simulatedState, playerId),
     }));
 
     scoredCards.sort((a, b) => b.score - a.score);
     const bestFollowUp = scoredCards[0].card;
-    
+
     cards.push({ type: 'PLAY', v: bestFollowUp.v, s: bestFollowUp.s });
-    
+
     return {
       cards,
       reasoning: `Skip card (${bestSkipCard.v} of ${bestSkipCard.s}) to disrupt opponent, then continue with ${bestFollowUp.v} of ${bestFollowUp.s}`,
@@ -933,7 +954,7 @@ const planEmergencyDisruptionWithGuidance = (
   if (minOpponentCards > 2) return null;
 
   // Prioritize skip cards for emergency disruption
-  const skipCards = hand.filter(card => isSkipCard(card));
+  const skipCards = hand.filter((card) => isSkipCard(card));
   if (skipCards.length > 0) {
     const skipMove = planSkipChainWithGuidance(hand, gameState, playerId);
     if (skipMove) return skipMove;
@@ -944,8 +965,7 @@ const planEmergencyDisruptionWithGuidance = (
     const guidance = canPlayCardWithGuidance(card, gameState, playerId);
     return (
       guidance.canPlay &&
-      (guidance.willTransferPenalty ||
-        guidance.requiresSuitChoice)
+      (guidance.willTransferPenalty || guidance.requiresSuitChoice)
     );
   });
 
@@ -973,7 +993,9 @@ const planEmergencyDisruptionWithGuidance = (
   return {
     cards: [{ type: 'PLAY', v: bestCard.card.v, s: bestCard.card.s }],
     newSuit,
-    reasoning: `Emergency disruption: ${bestCard.guidance.message}` + (newSuit ? `, selecting ${newSuit}` : ''),
+    reasoning:
+      `Emergency disruption: ${bestCard.guidance.message}` +
+      (newSuit ? `, selecting ${newSuit}` : ''),
     confidence: 0.8,
     expectedOutcome: bestCard.guidance.nextActionType,
   };
@@ -1016,31 +1038,44 @@ const selectBestRegularMoveWithGuidance = (
 
   // No playable cards - use draw-and-play logic
   const drawActions = drawAndPlayIfPossible(
-    gameState, 
-    playerId, 
+    gameState,
+    playerId,
     gameState.currentCard,
-    gameState.chosenSuit
+    gameState.chosenSuit,
   );
 
   let newSuit: string | undefined;
-  if (drawActions.length > 0 && drawActions[drawActions.length - 1].type === 'PLAY') {
+  if (
+    drawActions.length > 0 &&
+    drawActions[drawActions.length - 1].type === 'PLAY'
+  ) {
     const lastPlayed = drawActions[drawActions.length - 1];
-    if (lastPlayed.v === ACE_VALUE && gameState.players[playerId].hand.length > 1) {
-      newSuit = (drawActions as any).newSuit || selectOptimalSuitForAI(gameState, playerId);
+    if (
+      lastPlayed.v === ACE_VALUE &&
+      gameState.players[playerId].hand.length > 1
+    ) {
+      newSuit =
+        (drawActions as any).newSuit ||
+        selectOptimalSuitForAI(gameState, playerId);
     }
   }
 
   return {
-    cards: drawActions.length > 0 ? drawActions : [
-      {
-        type: 'DRAW',
-        v: 2, // Fallback if deck is empty (shouldn't happen)
-        s: 'H',
-        count: 1,
-      },
-    ],
+    cards:
+      drawActions.length > 0
+        ? drawActions
+        : [
+            {
+              type: 'DRAW',
+              v: 2, // Fallback if deck is empty (shouldn't happen)
+              s: 'H',
+              count: 1,
+            },
+          ],
     newSuit,
-    reasoning: 'No valid plays available, drawing cards and playing any that match' + (newSuit ? `, selecting ${newSuit}` : ''),
+    reasoning:
+      'No valid plays available, drawing cards and playing any that match' +
+      (newSuit ? `, selecting ${newSuit}` : ''),
     confidence: 0.5,
     expectedOutcome: NextActionType.END_TURN,
   };
@@ -1051,20 +1086,18 @@ const createMoveFromCard = (
   moveData: { card: Card; guidance: PlayabilityResult; score: number },
   gameState: GameState,
   playerId: string,
-  fullHand: Card[]
+  fullHand: Card[],
 ): AIMove => {
   const { card, guidance } = moveData;
-  
+
   // Check if this is a skip card
   if (guidance.nextActionType === NextActionType.SKIP_TURN) {
     // Handle skip card with proper follow-up logic
-    const cards: ActionCard[] = [
-      { type: 'PLAY', v: card.v, s: card.s }
-    ];
+    const cards: ActionCard[] = [{ type: 'PLAY', v: card.v, s: card.s }];
 
     // Simulate state after playing skip card
-    const remainingHand = fullHand.filter(handCard => 
-      !(handCard.v === card.v && handCard.s === card.s)
+    const remainingHand = fullHand.filter(
+      (handCard) => !(handCard.v === card.v && handCard.s === card.s),
     );
 
     const simulatedState = {
@@ -1081,21 +1114,21 @@ const createMoveFromCard = (
     };
 
     // Check what can be played after the skip
-    const playableAfterSkip = remainingHand.filter(handCard => {
-      const afterGuidance = canPlayCardWithGuidance(handCard, simulatedState, playerId);
+    const playableAfterSkip = remainingHand.filter((handCard) => {
+      const afterGuidance = canPlayCardWithGuidance(
+        handCard,
+        simulatedState,
+        playerId,
+      );
       return afterGuidance.canPlay;
     });
 
     if (playableAfterSkip.length === 0) {
       // Must draw after skip - use draw-and-play logic
-      const drawActions = drawAndPlayIfPossible(
-        simulatedState, 
-        playerId, 
-        card
-      );
-      
+      const drawActions = drawAndPlayIfPossible(simulatedState, playerId, card);
+
       cards.push(...drawActions);
-      
+
       return {
         cards,
         reasoning: `Skip card (${card.v} of ${card.s}), then draw and play matching cards`,
@@ -1104,16 +1137,16 @@ const createMoveFromCard = (
       };
     } else {
       // Can continue playing
-      const scoredFollowUps = playableAfterSkip.map(followCard => ({
+      const scoredFollowUps = playableAfterSkip.map((followCard) => ({
         card: followCard,
         score: evaluateMoveWithGuidance(followCard, simulatedState, playerId),
       }));
 
       scoredFollowUps.sort((a, b) => b.score - a.score);
       const bestFollowUp = scoredFollowUps[0].card;
-      
+
       cards.push({ type: 'PLAY', v: bestFollowUp.v, s: bestFollowUp.s });
-      
+
       return {
         cards,
         reasoning: `Skip card (${card.v} of ${card.s}), then continue with ${bestFollowUp.v} of ${bestFollowUp.s}`,
@@ -1295,8 +1328,8 @@ const createMoveData = (
     from: playerId,
     to: opponentId,
     cards: aiMove.cards,
-    newSuit: aiMove.newSuit,
-    activePenaltyCount: calculateNewPenaltyCount(aiMove, gameState),
+    newSuit: aiMove.newSuit || currentChosenSuit,
+    activePenaltyCount: calculateNewPenaltyCount(aiMove, gameState) || remainingPenalty || 0,
   };
 };
 
@@ -1309,16 +1342,18 @@ const calculateNewPenaltyCount = (
     // Maintain current count for transfers
     return gameState.activePenaltyCount;
   }
-  
+
   if (aiMove.expectedOutcome === NextActionType.REDUCE_PENALTY) {
-    const drawCards = aiMove.cards.filter(card => card.type === 'DRAW').length;
+    const drawCards = aiMove.cards.filter(
+      (card) => card.type === 'DRAW',
+    ).length;
     return Math.max(0, gameState.activePenaltyCount - drawCards);
   }
-  
+
   if (aiMove.expectedOutcome === NextActionType.END_TURN) {
     return 0; // Turn ends, penalty cleared
   }
-  
+
   // For all other cases, maintain the current penalty count
   return gameState.activePenaltyCount;
 };
@@ -1333,13 +1368,13 @@ const shouldExecuteSkipChain = (
   );
   const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
   const phase = getGamePhase(gameState, playerId);
-  
+
   // Always execute skip chains if opponent has 2 or fewer cards
   if (minOpponentCards <= 2) return true;
-  
+
   // Execute in late game
   if (phase === 'LATE') return true;
-  
+
   // Execute if opponent has significantly fewer cards
   const aiCards = gameState.players[playerId]?.hand.length || 0;
   if (minOpponentCards < aiCards - 3) return true;
@@ -1349,41 +1384,46 @@ const shouldExecuteSkipChain = (
 
 // Validation function to ensure move follows NextAction requirements
 const validateAIMove = (
-  aiMove: AIMove, 
-  gameState: GameState, 
-  playerId: string
+  aiMove: AIMove,
+  gameState: GameState,
+  playerId: string,
 ): boolean => {
   if (aiMove.cards.length === 0) return false;
 
   let currentState = { ...gameState };
-  
+
   for (let i = 0; i < aiMove.cards.length; i++) {
     const actionCard = aiMove.cards[i];
-    
+
     if (actionCard.type === 'PLAY') {
       const card = { v: actionCard.v, s: actionCard.s };
       const guidance = canPlayCardWithGuidance(card, currentState, playerId);
-      
+
       if (!guidance.canPlay) {
-        console.warn(`Invalid play detected: ${card.v} of ${card.s}`, guidance.message);
+        console.warn(
+          `Invalid play detected: ${card.v} of ${card.s}`,
+          guidance.message,
+        );
         return false;
       }
-      
+
       // Update state for next card validation
       currentState.currentCard = card;
       if (guidance.requiresSuitChoice && aiMove.newSuit) {
         currentState.chosenSuit = aiMove.newSuit;
       }
-      
+
       // If this card requires ending turn, no more actions should follow
       if (guidance.willEndTurn && i < aiMove.cards.length - 1) {
-        console.warn(`Card ends turn but more actions follow: ${card.v} of ${card.s}`);
+        console.warn(
+          `Card ends turn but more actions follow: ${card.v} of ${card.s}`,
+        );
         return false;
       }
     }
     // DRAW actions don't need validation as they're always valid
   }
-  
+
   return true;
 };
 
@@ -1465,7 +1505,8 @@ const makeDecisionWithGuidance = (
         count: 1,
       },
     ],
-    reasoning: 'Emergency fallback - this should not happen with proper draw-and-play logic',
+    reasoning:
+      'Emergency fallback - this should not happen with proper draw-and-play logic',
     confidence: 0.1,
     expectedOutcome: NextActionType.END_TURN,
   };
@@ -1501,44 +1542,56 @@ export const handleAIMove = async (gameState: GameState): Promise<MoveData> => {
   await new Promise((resolve) => setTimeout(resolve, thinkingTime));
 
   let aiMove = makeDecisionWithGuidance(gameState, aiPlayerId);
-  
+
   // Validate the move
   if (!validateAIMove(aiMove, gameState, aiPlayerId)) {
     console.warn('AI move failed validation, falling back to draw-and-play');
-    
+
     // Fallback to draw-and-play logic
     const drawActions = drawAndPlayIfPossible(
-      gameState, 
-      aiPlayerId, 
+      gameState,
+      aiPlayerId,
       gameState.currentCard,
-      gameState.chosenSuit
+      gameState.chosenSuit,
     );
-    
+
     let newSuit: string | undefined;
-    if (drawActions.length > 0 && drawActions[drawActions.length - 1].type === 'PLAY') {
+    if (
+      drawActions.length > 0 &&
+      drawActions[drawActions.length - 1].type === 'PLAY'
+    ) {
       const lastPlayed = drawActions[drawActions.length - 1];
       const simHand = [...gameState.players[aiPlayerId].hand];
       if (lastPlayed.v === ACE_VALUE && simHand.length > 1) {
-        newSuit = (drawActions as any).newSuit || selectOptimalSuitForAI(gameState, aiPlayerId);
+        newSuit =
+          (drawActions as any).newSuit ||
+          selectOptimalSuitForAI(gameState, aiPlayerId);
       }
     }
-    
+
     aiMove = {
-      cards: drawActions.length > 0 ? drawActions : [
-        {
-          type: 'DRAW',
-          v: 2, // Emergency fallback
-          s: 'H',
-          count: 1,
-        },
-      ],
+      cards:
+        drawActions.length > 0
+          ? drawActions
+          : [
+              {
+                type: 'DRAW',
+                v: 2, // Emergency fallback
+                s: 'H',
+                count: 1,
+              },
+            ],
       newSuit,
-      reasoning: 'Fallback: drawing cards and playing any that match' + (newSuit ? `, selecting ${newSuit}` : ''),
+      reasoning:
+        'Fallback: drawing cards and playing any that match' +
+        (newSuit ? `, selecting ${newSuit}` : ''),
       confidence: 0.3,
-      expectedOutcome: newSuit ? NextActionType.CHOOSE_SUIT : NextActionType.END_TURN,
+      expectedOutcome: newSuit
+        ? NextActionType.CHOOSE_SUIT
+        : NextActionType.END_TURN,
     };
   }
-  
+
   const moveData = createMoveData(gameState, aiMove, aiPlayerId);
 
   const { moveTimeout, waitTimeout, ...cleanGame } = gameState;
@@ -1551,6 +1604,7 @@ export const handleAIMove = async (gameState: GameState): Promise<MoveData> => {
     reasoning: aiMove.reasoning,
   });
 
+  currentChosenSuit = undefined;
   return moveData;
 };
 
