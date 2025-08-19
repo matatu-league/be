@@ -1,6 +1,7 @@
 // Matatu AI Tests for handleAIMove function - Using Real Functions (No Mocking)
 // Comprehensive test suite covering all major decision paths
 
+import { log } from 'console';
 import {
   handleAIMove,
   getGameAssessment,
@@ -520,7 +521,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       }
     });
 
-    test.only('should Face the full Penalty', async () => {
+    test('should Face the full Penalty', async () => {
       const gameState = createGameState({
         activePenaltyCount: 2,
         players: {
@@ -682,6 +683,90 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       expect(move.cards[0].type).toBe('PLAY');
       expect(move.cards[0].v).toBe(11);
       expect(move.cards[1].type).toBe('DRAW');
+    });
+
+    test('should play skip cards strategically', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [
+              { v: 11, s: 'S' },
+              { v: 8, s: 'S' },
+              { v: 5, s: 'C' },
+              { v: 7, s: 'C' },
+            ], // Skip card and regular card same suit
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(8).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck:[
+          { v: 5, s: 'C' },
+          { v: 11, s: 'C' },
+          { v: 11, s: 'D' },
+        ],
+        playedCards: [{ v: 10, s: 'S' }],
+        currentCard: { v: 10, s: 'S' },
+      });
+
+      const move = await handleAIMove(gameState);
+
+      expect(move.cards).toEqual([ { type: 'PLAY', v: 11, s: 'S' }, { type: 'PLAY', v: 8, s: 'S' }, { type: 'DRAW', v: 5, s: 'C' } ]);
+
+    });
+
+    test('should play skip cards strategically', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [
+              { v: 11, s: 'S' },
+              { v: 5, s: 'D' },
+              { v: 8, s: 'S' },
+              { v: 11, s: 'C' },
+              { v: 8, s: 'D' },
+              { v: 8, s: 'C' },
+              { v: 11, s: 'D' },
+
+            ], // Skip card and regular card same suit
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(8).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck:[
+          { v: 5, s: 'H' },
+          { v: 11, s: 'C' },
+          { v: 11, s: 'D' },
+        ],
+        playedCards: [{ v: 10, s: 'S' }],
+        currentCard: { v: 10, s: 'S' },
+      });
+
+      const move = await handleAIMove(gameState);
+
+      expect(move.cards).toEqual([
+        { type: 'PLAY', v: 11, s: 'S' },
+        { type: 'PLAY', v: 8, s: 'S' },
+        { type: 'PLAY', v: 8, s: 'D' },
+        { type: 'PLAY', v: 8, s: 'C' },
+        { type: 'PLAY', v: 11, s: 'C' },
+        { type: 'PLAY', v: 11, s: 'D' },
+        { type: 'PLAY', v: 5, s: 'D' }
+      ]);
+
     });
   });
 

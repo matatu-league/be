@@ -72,7 +72,7 @@ mongoose
 
 startBonusCron(activeConnections);
 
-cron.schedule('0 0 * * 1', async () => {
+cron.schedule('59 23 * * 0', async () => {
   await resetWeeklyRankings();
 });
 

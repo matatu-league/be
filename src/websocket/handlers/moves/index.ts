@@ -257,15 +257,11 @@ export const handleMove = async ({
     }
   });
 
-  if (gameState.currentTurn.match('ai_bot')) {
-    await manageAIMove({ ws, data });
-  }
-
-  // STEP 7: Reset penalty count after processing move (if it was resolved)
 
   // if (!isAiBot) {
     gameState.activePenaltyCount = 0;
   // }
+  
   if (gameState.status === 'RESHUFFLING') {
     gameState.status = 'PLAYING';
   }

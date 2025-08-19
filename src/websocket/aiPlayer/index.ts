@@ -7,21 +7,24 @@ import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
 
 export const manageAIMove = async ({ ws, data }) => {
-  //   if (!data.to.match('ai_bot')) {
-  //     return;
-  //   }
 
   const gameState = gameStates.get(data.gameId);
+
+  console.log('============data========================', gameState);
+
+
   if (
     gameState?.currentTurn.match('ai_bot') &&
     gameState?.status !== 'GAME_OVER'
   ) {
     const moveData = await handleAIMove(gameState);
-    console.log('===AI MOVE===', moveData);
+
+    console.log('=====AI===MOVE==', moveData);
+
 
     await handleMove({ ws, data: moveData });
-    console.log('==========AFTER AI MOVE==========================');
-    console.dir(gameState, { deep: true });
+    console.log('====AFTER==AI=====', gameState);
+    // console.dir(gameState, { deep: true });
   }
 };
 
