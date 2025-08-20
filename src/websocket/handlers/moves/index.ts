@@ -265,7 +265,7 @@ export const handleMove = async ({
   if (gameState.currentTurn.match('ai_bot')) {
     console.log('====BEFORE==AI=====', gameState);
 
-    await manageAIMove({ ws, gameId });
+    await manageAIMove({ ws, data });
   }
 
   if (gameState.activePenaltyCount) {

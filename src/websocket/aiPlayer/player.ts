@@ -315,6 +315,9 @@ const planEnhancedSkipChain = (
     actions.push({ type: 'PLAY', v: followUpCard.v, s: followUpCard.s });
   } else {
     // Must draw after the chain
+    console.log('===============Must draw after the chain=====================');
+    console.log(gameState.deck);
+    console.log('====================================');
     if (gameState.deck.length > 0) {
       const drawnCard = gameState.deck[0];
       actions.push({ type: 'DRAW', v: drawnCard.v, s: drawnCard.s });
