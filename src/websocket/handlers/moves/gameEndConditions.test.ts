@@ -29,17 +29,27 @@ const gameId = 'test-game-1';
 const persistentGameState: GameState = {
   id: gameId,
   deck: [
-    { v: 2, s: 'H' },
-    { v: 5, s: 'H' },
-    { v: 7, s: 'C' },
-    { v: 9, s: 'D' },
+    { v: 15, s: 'C' }, { v: 8, s: 'C' },  { v: 12, s: 'C' },
+    { v: 11, s: 'C' }, { v: 50, s: 'R' }, { v: 9, s: 'C' },
+    { v: 10, s: 'S' }, { v: 9, s: 'H' },  { v: 6, s: 'C' },
+    { v: 2, s: 'C' },  { v: 3, s: 'H' },  { v: 9, s: 'S' },
+    { v: 12, s: 'H' }, { v: 11, s: 'S' }, { v: 9, s: 'D' },
+    { v: 11, s: 'D' }, { v: 8, s: 'S' },  { v: 4, s: 'H' },
+    { v: 6, s: 'D' },  { v: 13, s: 'D' }, { v: 4, s: 'S' },
+    { v: 3, s: 'D' },  { v: 6, s: 'S' },  { v: 5, s: 'S' },
+    { v: 5, s: 'D' },  { v: 4, s: 'C' },  { v: 2, s: 'D' },
+    { v: 4, s: 'D' },  { v: 5, s: 'C' },  { v: 5, s: 'H' },
+    { v: 8, s: 'H' },  { v: 7, s: 'S' },  { v: 3, s: 'C' },
+    { v: 6, s: 'H' },  { v: 10, s: 'C' }, { v: 2, s: 'S' },
+    { v: 12, s: 'D' }, { v: 13, s: 'H' }, { v: 7, s: 'C' }
   ],
-  playedCards: [{ v: 10, type: 'PLAY', s: 'H' }],
+  playedCards: [ { v: 7, s: 'H' }, { v: 10, s: 'H' } ],
+  currentCard: { v: 10, s: 'H', index: 32, type: 'PLAY' },
   players: {
-    player1: { hand: [], id: 'player1', uid: 'player1' },
-    ai_bot: { hand: [], id: 'ai_bot', uid: 'ai_bot' },
+    player1: { hand: [ { v: 9, s: 'H' }, { v: 5, s: 'H' } ], id: 'player1', uid: 'player1' },
+    ai_bot: { hand: [ { v: 11, s: 'H' }, { v: 2, s: 'H' } ], id: 'ai_bot', uid: 'ai_bot' },
   },
-  currentTurn: 'player1',
+  currentTurn: 'ai_bot',
   status: 'PLAYING',
 };
 
@@ -88,7 +98,7 @@ describe('Player + AI draw flow', () => {
     });
 
     console.log('============== XXXX=================');
-    console.log(JSON.stringify(gameState.players), gameState);
+    console.log(gameState, JSON.stringify(gameState.players), gameState);
     console.log('====================================');
 
     // Human draw assertions

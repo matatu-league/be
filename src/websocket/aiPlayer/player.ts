@@ -1173,6 +1173,7 @@ const shouldUseAce = (gameState: GameState, playerId: string): boolean => {
 };
 
 // Create move data for game engine (unchanged)
+// Create move data for game engine (FIXED)
 const createMoveData = (
   gameState: GameState,
   aiMove: AIMove,
@@ -1181,11 +1182,22 @@ const createMoveData = (
   const opponentId =
     Object.keys(gameState.players).find((id) => id !== playerId) || 'opponent';
 
+  // Check if this is a game-ending move by calculating final hand size
+  const currentHand = gameState.players[playerId].hand;
+  const drawActions = aiMove.cards.filter((card) => card.type === 'DRAW');
+  const playActions = aiMove.cards.filter((card) => card.type === 'PLAY');
+  const finalHandSize = currentHand.length + drawActions.length - playActions.length;
+  const isGameEnding = finalHandSize <= 0;
+
   // Calculate new penalty count based on the actual cards played
   let newPenaltyCount = 0;
+  let effectiveNewSuit = aiMove.newSuit;
 
-  const playActions = aiMove.cards.filter((card) => card.type === 'PLAY');
-  if (playActions.length > 0) {
+  // If game is ending, special effects don't trigger
+  if (isGameEnding) {
+    newPenaltyCount = 0;
+    effectiveNewSuit = undefined; // No suit selection when game ends
+  } else if (playActions.length > 0) {
     const lastPlayedCard = playActions[playActions.length - 1];
 
     const actionResult = getNextAction({
@@ -1207,7 +1219,7 @@ const createMoveData = (
     from: playerId,
     to: opponentId,
     cards: aiMove.cards,
-    newSuit: aiMove.newSuit,
+    newSuit: effectiveNewSuit,
     activePenaltyCount: newPenaltyCount,
   };
 };

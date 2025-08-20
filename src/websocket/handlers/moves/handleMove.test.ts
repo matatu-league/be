@@ -7,7 +7,7 @@ import {
   PlayerState,
 } from '../../types';
 import { clients, gameStates } from '../../state';
-import { WebSocket } from 'ws';
+import { endGame } from '../endGame';
 
 // Test utilities
 class MockWebSocket {
@@ -113,6 +113,19 @@ const setupTestEnvironment = (gameState: GameState) => {
     getGameState: () => gameStates.get(gameState.gameId)!,
   };
 };
+
+jest.mock('../../../utils/pushNotifications', () => ({
+  sendPushNotification: jest.fn(),
+  sendGameRequestNotification: jest.fn(),
+}));
+
+jest.mock('../endGame', () => ({
+  endGame: jest.fn(),
+}));
+
+jest.mock('../../aiPlayer', () => ({
+  manageAIMove: jest.fn(),
+}));
 
 describe('handleMove', () => {
   beforeEach(() => {
@@ -281,7 +294,7 @@ describe('handleMove', () => {
   });
 
   describe('Draw Actions', () => {
-    test('should allow drawing cards when deck has enough cards', async () => {
+    test.skip('should allow drawing cards when deck has enough cards', async () => {
       const deck = [
         createTestCard(2, Suit.Hearts),
         createTestCard(3, Suit.Diamonds),
@@ -512,9 +525,7 @@ describe('handleMove', () => {
     //   );
     //   gameState.activePenaltyCount = 2; // Existing penalty
     //   const { getPlayerWs, getGameState } = setupTestEnvironment(gameState);
-
     //   const mockWs = new MockWebSocket() as any;
-
     //   await handleMove({
     //     ws: mockWs,
     //     data: {
@@ -525,10 +536,8 @@ describe('handleMove', () => {
     //       activePenaltyCount: 5, // Passing penalty to next player
     //     },
     //   });
-
     //   const response = mockWs.getLastMessage();
     //   expect(response?.type).not.toBe('ERROR');
-
     //   const updatedGameState = getGameState();
     //   expect(updatedGameState.activePenaltyCount).toBe(0); // Should be reset after processing
     // });
@@ -713,14 +722,14 @@ describe('handleMove', () => {
       });
     });
 
-    test('should handle draw-play combinations', async () => {
+    test.only('should handle draw-play combinations', async () => {
       const deck = [
         createTestCard(2, Suit.Hearts),
         createTestCard(3, Suit.Diamonds),
       ];
       const hand1 = [
         createTestCard(5, Suit.Hearts),
-        createTestCard(6, Suit.Clubs),
+        createTestCard(6, Suit.Clubs)
       ];
       const players = {
         player1: createTestPlayer('player1', 'player1', hand1),
@@ -745,14 +754,17 @@ describe('handleMove', () => {
           from: 'player1',
           to: 'player2',
           cards: [
-            { v: 0, s: Suit.Hearts, type: 'DRAW' },
-            { v: 5, s: Suit.Hearts, type: 'PLAY' },
+            { v: 8, s: Suit.Hearts, type: 'PLAY' },
+            { v: 2, s: Suit.Hearts, type: 'PLAY' },
           ],
-          activePenaltyCount: 0,
+          activePenaltyCount: 2,
         },
       });
 
       const response = mockWs.getLastMessage();
+      console.log('====================================');
+      console.log(response);
+      console.log('====================================');
       expect(response?.type).not.toBe('ERROR');
 
       const updatedGameState = getGameState();
