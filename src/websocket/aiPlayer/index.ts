@@ -7,11 +7,9 @@ import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
 
 export const manageAIMove = async ({ ws, data }) => {
-
   const gameState = gameStates.get(data.gameId);
 
   console.log('============data========================', gameState);
-
 
   if (
     gameState?.currentTurn.match('ai_bot') &&
@@ -20,7 +18,6 @@ export const manageAIMove = async ({ ws, data }) => {
     const moveData = await handleAIMove(gameState);
 
     console.log('=====AI===MOVE==', moveData);
-
 
     await handleMove({ ws, data: moveData });
     console.log('====AFTER==AI=====', gameState);
@@ -34,7 +31,6 @@ export const handleAIGameRequest = async ({
 }: {
   data: any;
 }): Promise<void> => {
-  
   console.log(`Processing AI Game Request:========`, data);
 
   const humanPlayerId = data.user.uid;
@@ -139,8 +135,8 @@ export const handleAIGameRequest = async ({
 
     // Initialize game
     const { gameState } = await initializeDeck({
-      user: humanPlayerInfo,
-      opponent: aiPlayer,
+      user: dbUser,
+      opponent: { ...dbAIUser, ...data.opponent },
       stake,
       userCanUseLife,
     });
@@ -160,22 +156,7 @@ export const handleAIGameRequest = async ({
 
     console.log(`AI game created: ${gameState.gameId} vs ${aiPlayer.username}`);
 
-    // If AI goes first, process its turn
-    if (gameState.players[gameState.currentTurn]?.isAI) {
-      const initialDelay = getRandomThinkingDelay(1500, 3000);
-      console.log(
-        `AI will start thinking in ${initialDelay}ms for game ${gameState.gameId}...`,
-      );
-      // setTimeout(
-      //   () =>
-      //     processAITurnIfNeeded(
-      //       gameState,
-      //       gameState.currentTurn,
-      //       handleMove,
-      //     ),
-      //   initialDelay,
-      // );
-    }
+   
   } catch (error) {
     console.error(`Error creating AI game:`, error);
     ws.send(
@@ -190,7 +171,7 @@ export const handleAIGameRequest = async ({
 // Helper functions that need to be implemented
 const convertAIUserToPlayerInfo = (
   dbAIUser: any,
-  data:any,
+  data: any,
   stake: GameStake,
 ): PlayerInfo => {
   return {
@@ -208,3 +189,5 @@ const convertAIUserToPlayerInfo = (
 const getRandomThinkingDelay = (min: number, max: number): number => {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 };
+
+

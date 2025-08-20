@@ -1,5 +1,6 @@
 import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
 import { WebSocketMessageType } from '../../types/messageTypes';
+import { manageAIMove } from '../aiPlayer';
 import {
   clients,
   gameStates,
@@ -153,6 +154,23 @@ export const handlePlayerReady = async ({
 
     const { moveTimeout, waitTimeout, ...newGameState } = gameState;
 
+    console.log('=========BOTH ARE READY===========', newGameState);
+
+    // const handlePlayerReady = ()={
+    //    // If AI goes first, process its turn
+    //     if (gameState.currentTurn.match('ai_bot')) {
+    //       const initialDelay = getRandomThinkingDelay(1500, 3000);
+    //       console.log(
+    //         `AI will start thinking in ${initialDelay}ms for game ${gameState.gameId}...`,
+    //       );
+    //       setTimeout(() => manageAIMove({ ws, data }), initialDelay);
+    //     }
+    // }
+
+    if(gameState.currentTurn.match('ai_bot')){
+      // const initialDelay = getRandomThinkingDelay(1500, 3000);
+      setTimeout(() => manageAIMove({ ws, data }), 1500);
+    }
     // Notify both players the game is starting
     broadcastToGame({
       gameId,
