@@ -34,7 +34,8 @@ export const handleAIGameRequest = async ({
 }: {
   data: any;
 }): Promise<void> => {
-  console.log(`Processing AI Game Request:`, data);
+  
+  console.log(`Processing AI Game Request:========`, data);
 
   const humanPlayerId = data.user.uid;
   if (!humanPlayerId) {
@@ -121,6 +122,7 @@ export const handleAIGameRequest = async ({
 
     const aiPlayer: PlayerInfo = convertAIUserToPlayerInfo(
       dbAIUser,
+      data,
       data.opponent.stake || stake,
     );
 
@@ -188,12 +190,13 @@ export const handleAIGameRequest = async ({
 // Helper functions that need to be implemented
 const convertAIUserToPlayerInfo = (
   dbAIUser: any,
+  data:any,
   stake: GameStake,
 ): PlayerInfo => {
   return {
     uid: dbAIUser.uid,
-    username: dbAIUser.username,
-    avatar: dbAIUser.avatar || 1,
+    username: data.opponent.username,
+    avatar: data.opponent.avatar || 1,
     balance: dbAIUser.balance,
     lives: dbAIUser.lives,
     isAI: true,
