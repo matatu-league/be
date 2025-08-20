@@ -118,23 +118,12 @@ export const handleMove = async ({
 
   // Additional validation for penalty scenarios using separated validation
   if (activePenaltyCount && activePenaltyCount > 0) {
-    console.log(
-      '=================activePenaltyCount=============',
-      activePenaltyCount,
-    );
     gameState.activePenaltyCount = activePenaltyCount;
   }
-
-  console.log(
-    '=================activePenaltyCount3=============',
-    gameState.activePenaltyCount,
-  );
 
   // Validate deck state using separated reshuffle module
   const totalDrawCards = cards.filter((card) => card.type === 'DRAW').length;
   const deckValidation = validateDeckState(gameState, totalDrawCards);
-
-  console.log('deckValidation.isValid=====1', deckValidation.isValid);
 
   if (!deckValidation.isValid) {
     ws.send(
@@ -155,6 +144,10 @@ export const handleMove = async ({
   // STEP 2: Process draw actions using separated module
   if (drawActions.length > 0) {
     const drawResult = drawCards(gameState, from, drawActions);
+
+    console.log('====================================');
+    console.log(drawResult);
+    console.log('====================================');
 
     if (!drawResult.success) {
       ws.send(
@@ -238,30 +231,54 @@ export const handleMove = async ({
     gameState.chosenSuit = newSuit ?? null;
   }
 
+  // if (gameState.activePenaltyCount) {
+  //   gameState.activePenaltyCount = 0;
+  // }
+
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {
     if (!gameState.currentTurn.match('ai_bot')) {
-      console.log('==========AFTER HUMAN==========================');
-    console.log(JSON.parse(JSON.stringify(cleanGameState)));
+      console.log(
+        '==========AFTER HUMAN==========================',
+        cleanGameState,
+      );
+      // console.log(JSON.parse(JSON.stringify(cleanGameState)));
       const client = clients.get(playerId);
       if (client?.ws?.readyState === 1) {
         client.ws.send(
           JSON.stringify({
             type: WebSocketMessageType.MOVE,
-            data: { gameState: cleanGameState },
+            data: { gameState: { ...cleanGameState, activePenaltyCount } },
           }),
         );
       }
     }
   });
 
-
-  // if (!isAiBot) {
-    gameState.activePenaltyCount = 0;
+  //
+  // if (gameState.currentTurn.match('ai_bot')) {
+  //   await manageAIMove({ ws, data });
   // }
-  
+
+  if (gameState.currentTurn.match('ai_bot')) {
+    console.log('====BEFORE==AI=====', gameState);
+
+    await manageAIMove({ ws, gameId });
+  }
+
+  if (gameState.activePenaltyCount) {
+    gameState.activePenaltyCount = 0;
+  }
+
+  // gameState.activePenaltyCount = 0;
+
+  // STEP 7: Reset penalty count after processing move (if it was resolved)
+
+  if (!isAiBot) {
+    gameState.activePenaltyCount = 0;
+  }
   if (gameState.status === 'RESHUFFLING') {
     gameState.status = 'PLAYING';
   }

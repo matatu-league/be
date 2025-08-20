@@ -37,16 +37,7 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
 
         case WebSocketMessageType.MOVE:
           // Use enhanced move handler that processes AI turns
-          console.log('============data========================', data);
-
           await handleMove({ ws, data });
-
-          if (data.to.match('ai_bot')) {
-            await manageAIMove({ ws, data });
-            return
-          }
-
-          // await handleMove({ ws, data });
 
           break;
 
