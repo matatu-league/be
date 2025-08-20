@@ -27,7 +27,7 @@ app.use(express.json());
 // Store active connections with user mapping
 const activeConnections = new Map(); // userId -> WebSocket
 
-startHeartbeatCleanup(wss);
+// startHeartbeatCleanup(wss);
 
 wss.on('connection', (ws: ExtendedWebSocket) => {
   ws.isAlive = true; // Initialize isAlive

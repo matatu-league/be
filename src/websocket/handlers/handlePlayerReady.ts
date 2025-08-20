@@ -154,8 +154,6 @@ export const handlePlayerReady = async ({
 
     const { moveTimeout, waitTimeout, ...newGameState } = gameState;
 
-    console.log('=========BOTH ARE READY===========', newGameState);
-
     // const handlePlayerReady = ()={
     //    // If AI goes first, process its turn
     //     if (gameState.currentTurn.match('ai_bot')) {

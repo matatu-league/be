@@ -20,7 +20,7 @@ export const handleDeckReshuffle = (gameState: GameState): void => {
 
 function validateDrawActions(
   deck: { v: number; s: string }[],
-  drawActions: ActionCardType[]
+  drawActions: ActionCardType[],
 ): boolean {
   return drawActions.every((action, i) => {
     const topCard = deck[i];
@@ -42,6 +42,21 @@ export const drawCards = (
     return { success: false, drawnCards: [] };
   }
 
+  // console.log(
+  //   'Deck Before splice:',
+  //   gameState.deck,
+  // );
+  // console.log(
+  //   'Player hand Before draw:',
+  //   gameState.players[playerId].hand,
+  // );
+
+  console.log('====================================');
+  console.log(drawActions, gameState.deck.slice(0,drawActions.length));
+  console.log('====================================');
+
+
+
   if (!validateDrawActions(gameState.deck, drawActions)) {
     console.warn('Invalid draw: drawn cards do not match top of deck');
     return { success: false, drawnCards: [] };
@@ -51,9 +66,15 @@ export const drawCards = (
   const drawnCards = gameState.deck.splice(0, drawActions.length);
   gameState.players[playerId].hand.push(...drawnCards);
 
-  console.log(
-    `Player ${playerId} drew ${drawActions.length}. Deck size: ${gameState.deck.length}`,
-  );
+  // console.log('Drawn:', drawnCards);
+  // console.log(
+  //   'Deck after splice:',
+  //   gameState.deck,
+  // );
+  // console.log(
+  //   'Player hand after draw:',
+  //   gameState.players[playerId].hand,
+  // );
 
   return { success: true, drawnCards };
 };
@@ -62,10 +83,10 @@ export const validateDeckState = (
   gameState: GameState,
   requiredCards: number,
 ): { isValid: boolean; error?: string } => {
-  if (gameState.deck.length < 36) {
-    console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
-    handleDeckReshuffle(gameState);
-  }
+  // if (gameState.deck.length < 36) {
+  //   console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
+  //   handleDeckReshuffle(gameState);
+  // }
 
   return { isValid: true };
 };

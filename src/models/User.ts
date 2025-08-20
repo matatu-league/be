@@ -36,8 +36,6 @@ export function determineStartingPlayer(
   const userLastStart = user.lastStartedGame || 0;
   const opponentLastStart = opponent.lastStartedGame || 0;
 
-  console.log('====XX====',user, opponent, userLastStart, opponentLastStart);
-
   const startingPlayer =
     userLastStart <= opponentLastStart ? user.uid : opponent.uid;
 

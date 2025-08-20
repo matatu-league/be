@@ -9,6 +9,7 @@ import { drawCards, validateDeckState } from './reshuffle';
 import { validateMove } from './validation';
 import { checkGameEndConditions } from './gameEndValidations';
 import { manageAIMove } from '../../aiPlayer';
+import { log } from 'console';
 
 /**
  * Helper function to play a card
@@ -74,6 +75,7 @@ export const handleMove = async ({
   data,
 }: WsMoveDataProps): Promise<void> => {
   const { gameId, from, to, cards, newSuit, activePenaltyCount } = data;
+  console.log('==cards===', cards);
 
   const gameState = gameStates.get(gameId);
 
@@ -91,6 +93,7 @@ export const handleMove = async ({
     );
     return;
   }
+
 
   // **ENHANCED VALIDATION SECTION using separated validation module**
   const validationResult = validateMove(
@@ -139,15 +142,11 @@ export const handleMove = async ({
 
   // Separate draw and play actions
   const drawActions = cards.filter((card) => card.type === 'DRAW');
-  const playActions = cards.filter((card) => card.type === 'PLAY');
+  const playActions = cards.filter((card) => card?.type !== 'DRAW' );
 
   // STEP 2: Process draw actions using separated module
   if (drawActions.length > 0) {
     const drawResult = drawCards(gameState, from, drawActions);
-
-    console.log('====================================');
-    console.log(drawResult);
-    console.log('====================================');
 
     if (!drawResult.success) {
       ws.send(
@@ -199,7 +198,6 @@ export const handleMove = async ({
       cuttingCardPlayed = true;
     }
   }
-
   // STEP 4: Check for game end conditions using separated module
   const moveData = { from, to, cards, newSuit };
 
@@ -226,7 +224,7 @@ export const handleMove = async ({
   gameState.actions = cards;
 
   const lastCard = cards[cards.length - 1];
-  if (lastCard?.type === 'PLAY') {
+  if (lastCard?.type !== 'DRAW') {
     gameState.currentCard = lastCard as CardType;
     gameState.chosenSuit = newSuit ?? null;
   }
@@ -240,10 +238,16 @@ export const handleMove = async ({
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {
     if (!gameState.currentTurn.match('ai_bot')) {
-      console.log(
-        '==========AFTER HUMAN==========================',
-        cleanGameState,
-      );
+      // console.log("=HUMAN=",data, {
+      //   hands: Object.fromEntries(
+      //     Object.entries(cleanGameState.players).map(([id, player]) => [
+      //       player.username || id,
+      //       player.hand.map(c => `${c.v}${c.s}`) // format like "10S", "9C"
+      //     ])
+      //   ),
+      //   playedCards: cleanGameState.playedCards.map(c => `${c.v}${c.s}`),
+      //   deck: cleanGameState.deck.slice(0, 10).map(c => `${c.v}${c.s}`),
+      // });
       // console.log(JSON.parse(JSON.stringify(cleanGameState)));
       const client = clients.get(playerId);
       if (client?.ws?.readyState === 1) {
@@ -253,6 +257,8 @@ export const handleMove = async ({
             data: { gameState: { ...cleanGameState, activePenaltyCount } },
           }),
         );
+      } else {
+        log('=============FAILED TO SEND=======');
       }
     }
   });
@@ -263,7 +269,7 @@ export const handleMove = async ({
   // }
 
   if (gameState.currentTurn.match('ai_bot')) {
-    console.log('====BEFORE==AI=====', gameState);
+    // console.log('====BEFORE==AI=====', gameState);
 
     await manageAIMove({ ws, data });
   }

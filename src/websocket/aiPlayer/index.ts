@@ -1,6 +1,6 @@
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { gameStates, playerGameMap } from '../state';
-import { PlayerInfo, GameStake, GameState } from '../types';
+import { PlayerInfo, GameStake } from '../types';
 import { initializeDeck } from '../../utils/cardUtils';
 import User from '../../models/User';
 import { handleAIMove } from './player';
@@ -8,20 +8,22 @@ import { handleMove } from '../handlers/moves';
 
 export const manageAIMove = async ({ ws, data }) => {
   const gameState = gameStates.get(data.gameId);
-
-  console.log('============data========================', gameState);
-
   if (
     gameState?.currentTurn.match('ai_bot') &&
     gameState?.status !== 'GAME_OVER'
   ) {
     const moveData = await handleAIMove(gameState);
-
-    console.log('=====AI===MOVE==', moveData);
-
     await handleMove({ ws, data: moveData });
-    console.log('====AFTER==AI=====', gameState);
-    // console.dir(gameState, { deep: true });
+    // console.log("=AI MOVE=", moveData, {
+    //   hands: Object.fromEntries(
+    //     Object.entries(gameState.players).map(([id, player]) => [
+    //       player.username || id,
+    //       player.hand.map(c => `${c.v}${c.s}`) // format like "10S", "9C"
+    //     ])
+    //   ),
+    //   playedCards: gameState.playedCards.map(c => `${c.v}${c.s}`),
+    //   deck: gameState.deck.slice(0, 10).map(c => `${c.v}${c.s}`),
+    // });
   }
 };
 
@@ -31,8 +33,6 @@ export const handleAIGameRequest = async ({
 }: {
   data: any;
 }): Promise<void> => {
-  console.log(`Processing AI Game Request:========`, data);
-
   const humanPlayerId = data.user.uid;
   if (!humanPlayerId) {
     ws.send(
@@ -155,8 +155,6 @@ export const handleAIGameRequest = async ({
     );
 
     console.log(`AI game created: ${gameState.gameId} vs ${aiPlayer.username}`);
-
-   
   } catch (error) {
     console.error(`Error creating AI game:`, error);
     ws.send(
@@ -189,5 +187,3 @@ const convertAIUserToPlayerInfo = (
 const getRandomThinkingDelay = (min: number, max: number): number => {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 };
-
-

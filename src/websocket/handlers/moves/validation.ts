@@ -71,7 +71,7 @@ export const validateActionCardList = (
   }
 
   // Separate PLAY and DRAW cards
-  const playCards = cards.filter((card) => card.type === 'PLAY');
+  const playCards = cards.filter((card) => card.type !== 'DRAW');
   const drawCards = cards.filter((card) => card.type === 'DRAW');
 
   // If there are only DRAW cards, that's valid (drawing from deck)
@@ -159,7 +159,7 @@ export const validateActionCardList = (
     const drawIndices = [];
 
     for (let i = 0; i < cards.length; i++) {
-      if (cards[i].type === 'PLAY') {
+      if (cards[i].type !== 'DRAW') {
         playIndices.push(i);
       } else if (cards[i].type === 'DRAW') {
         drawIndices.push(i);
@@ -296,7 +296,7 @@ export const validateMove = (
   }
 
   // Filter and validate PLAY cards
-  const playCards = cards.filter((card) => card.type === 'PLAY');
+  const playCards = cards.filter((card) => card.type !== 'DRAW');
 
   // Validate card ownership
   // const ownershipResult = validateCardOwnership(player.hand, playCards);
