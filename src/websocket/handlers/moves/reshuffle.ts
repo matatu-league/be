@@ -51,9 +51,9 @@ export const drawCards = (
   //   gameState.players[playerId].hand,
   // );
 
-  console.log('====================================');
-  console.log(drawActions, gameState.deck.slice(0,drawActions.length));
-  console.log('====================================');
+  // console.log('====================================');
+  // console.log(drawActions, gameState.deck.slice(0,drawActions.length));
+  // console.log('====================================');
 
 
 

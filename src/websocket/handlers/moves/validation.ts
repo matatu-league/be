@@ -71,7 +71,7 @@ export const validateActionCardList = (
   }
 
   // Separate PLAY and DRAW cards
-  const playCards = cards.filter((card) => card.type !== 'DRAW');
+  const playCards = cards.filter((card) => card.type === 'PLAY');
   const drawCards = cards.filter((card) => card.type === 'DRAW');
 
   // If there are only DRAW cards, that's valid (drawing from deck)
@@ -159,7 +159,7 @@ export const validateActionCardList = (
     const drawIndices = [];
 
     for (let i = 0; i < cards.length; i++) {
-      if (cards[i].type !== 'DRAW') {
+      if (cards[i].type === 'PLAY') {
         playIndices.push(i);
       } else if (cards[i].type === 'DRAW') {
         drawIndices.push(i);
@@ -202,15 +202,13 @@ export const validateActionCardList = (
     // Check if the last PLAY card is a skip card - this is now allowed if followed by DRAW
     const lastPlayIndex = playIndices[playIndices.length - 1];
     const lastPlayCard = cards[lastPlayIndex];
-    const isLastPlaySkip = lastPlayCard.v === 8 || lastPlayCard.v === 11;
+    const isLastPlaySkip =
+      [8, 11].includes(lastPlayCard.v) && lastPlayCard.type !== 'DRAW';
 
     // If the last PLAY card is a skip card, there must be at least one DRAW card after it
     if (isLastPlaySkip) {
       const drawsAfterLastPlay = drawIndices.some(
         (index) => index > lastPlayIndex,
-      );
-      console.warn(
-        `Skip card (value ${lastPlayCard.v}) cannot be the final card. It must be followed by a DRAW card.`,
       );
       if (!drawsAfterLastPlay) {
         return {
@@ -296,7 +294,7 @@ export const validateMove = (
   }
 
   // Filter and validate PLAY cards
-  const playCards = cards.filter((card) => card.type !== 'DRAW');
+  const playCards = cards.filter((card) => card.type === 'PLAY');
 
   // Validate card ownership
   // const ownershipResult = validateCardOwnership(player.hand, playCards);

@@ -740,6 +740,41 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         { type: 'PLAY', v: 5, s: 'D' }
       ]);
     });
+    test.only('should execute long skip chain including all available skips', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [
+              { v: 11, s: 'S' },
+             
+
+            ], // Skip card and regular card same suit
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(8).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck:[
+          { v: 5, s: 'H' },
+          { v: 11, s: 'C' },
+          { v: 11, s: 'D' },
+        ],
+        playedCards: [{ v: 10, s: 'S' }],
+        currentCard: { v: 10, s: 'S' },
+      });
+
+      const move = await handleAIMove(gameState);
+
+      expect(move.cards).toEqual([
+        { type: 'PLAY', v: 11, s: 'S' }
+      ]);
+    });
   });
 
   describe('Joker and Ace Strategy', () => {

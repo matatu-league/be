@@ -686,6 +686,18 @@ describe('Card Game Rules', () => {
   });
 
   describe('Edge Cases', () => {
+
+    test.only('should handle joker on joker', () => {
+      const result = getNextAction({
+        prevCard: card(50, 'R'),
+        playedCard: card(50, 'B'), // Invalid suit
+      });
+      console.log('====================================');
+      console.log(result);
+      console.log('====================================');
+      // expectValid(result, NextActionType.END_TURN); // Same value match should still work
+    });
+
     test('should handle invalid suit inputs gracefully', () => {
       const result = getNextAction({
         prevCard: card(7, 'H'),

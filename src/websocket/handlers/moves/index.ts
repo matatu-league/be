@@ -75,7 +75,7 @@ export const handleMove = async ({
   data,
 }: WsMoveDataProps): Promise<void> => {
   const { gameId, from, to, cards, newSuit, activePenaltyCount } = data;
-  console.log('==cards===', cards);
+  console.log('==cards===',newSuit, cards);
 
   const gameState = gameStates.get(gameId);
 
@@ -93,7 +93,6 @@ export const handleMove = async ({
     );
     return;
   }
-
 
   // **ENHANCED VALIDATION SECTION using separated validation module**
   const validationResult = validateMove(
@@ -142,7 +141,7 @@ export const handleMove = async ({
 
   // Separate draw and play actions
   const drawActions = cards.filter((card) => card.type === 'DRAW');
-  const playActions = cards.filter((card) => card?.type !== 'DRAW' );
+  const playActions = cards.filter((card) => card.type === 'PLAY');
 
   // STEP 2: Process draw actions using separated module
   if (drawActions.length > 0) {
@@ -224,7 +223,7 @@ export const handleMove = async ({
   gameState.actions = cards;
 
   const lastCard = cards[cards.length - 1];
-  if (lastCard?.type !== 'DRAW') {
+  if (lastCard?.type === 'PLAY') {
     gameState.currentCard = lastCard as CardType;
     gameState.chosenSuit = newSuit ?? null;
   }
