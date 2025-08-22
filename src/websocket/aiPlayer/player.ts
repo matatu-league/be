@@ -954,104 +954,6 @@ const planAceStrategy = (
   };
 };
 
-/**
- * Enhanced skip and penalty chain strategy
- * Prioritizes skip + penalty combinations according to test expectations
- */
-const planSkipPenaltyCombo = (
-  gameState: GameState,
-  playerId: string,
-): AIMove | null => {
-  const hand = gameState.players[playerId].hand;
-  
-  // Find skip cards that can be played
-  const playableSkips = hand.filter(card => {
-    if (!isSkipCard(card)) return false;
-    const { canPlay } = canPlayCard(card, gameState);
-    return canPlay;
-  });
-
-  if (playableSkips.length === 0) return null;
-
-  let context: DrawPlayContext = {
-    gameState,
-    playerId,
-    currentHand: [...hand],
-    actions: []
-  };
-
-  // Try each skip card and look for penalty follow-ups
-  for (const skipCard of playableSkips) {
-    const skipResult = playCard(skipCard, context);
-    if (!skipResult.success) continue;
-
-    const tempContext = {
-      ...context,
-      gameState: skipResult.updatedGameState,
-      currentHand: skipResult.updatedHand,
-      actions: skipResult.actions
-    };
-
-    // Look for penalty cards that can follow the skip
-    const followUpPenalties = tempContext.currentHand.filter(card => {
-      if (!isPenaltyCard(card)) return false;
-      const { canPlay } = canPlayCard(card, tempContext.gameState);
-      return canPlay;
-    });
-
-    if (followUpPenalties.length > 0) {
-      // Play the best penalty card after the skip
-      const bestPenalty = followUpPenalties.sort((a, b) => 
-        evaluateCard(b, tempContext.gameState, playerId) - 
-        evaluateCard(a, tempContext.gameState, playerId)
-      )[0];
-
-      const penaltyResult = playCard(bestPenalty, tempContext);
-      if (penaltyResult.success) {
-        const finalHandSize = penaltyResult.updatedHand.length;
-        const reasoning = `Skip (${skipCard.v}) + Penalty (${bestPenalty.v}) chain. ${
-          finalHandSize === 0 ? 'Last cards - no penalty effect.' : 
-          'Cards remaining - penalty effect active.'
-        }`;
-
-        return {
-          cards: penaltyResult.actions,
-          reasoning,
-          confidence: 0.9,
-          expectedOutcome: finalHandSize === 0 ? NextActionType.END_TURN : NextActionType.TRANSFER_PENALTY,
-        };
-      }
-    }
-
-    // If no penalty follow-up, look for other cards
-    const otherFollowUps = tempContext.currentHand.filter(card => {
-      const { canPlay } = canPlayCard(card, tempContext.gameState);
-      return canPlay;
-    });
-
-    if (otherFollowUps.length > 0) {
-      const bestFollowUp = otherFollowUps.sort((a, b) => 
-        evaluateCard(b, tempContext.gameState, playerId) - 
-        evaluateCard(a, tempContext.gameState, playerId)
-      )[0];
-
-      const followUpResult = playCard(bestFollowUp, tempContext);
-      if (followUpResult.success) {
-        return {
-          cards: followUpResult.actions,
-          newSuit: followUpResult.requiresSuitChoice ? 
-            selectOptimalSuit(tempContext.gameState, playerId) : undefined,
-          reasoning: `Skip (${skipCard.v}) + ${bestFollowUp.v} combo`,
-          confidence: 0.85,
-          expectedOutcome: followUpResult.actionResult?.type || NextActionType.END_TURN,
-        };
-      }
-    }
-  }
-
-  return null;
-};
-
 // Create move from selected card (updated to use centralized system)
 const createMoveFromCard = (
   card: Card,
@@ -1241,11 +1143,22 @@ const makeAIDecision = (gameState: GameState, playerId: string): AIMove => {
   const emergencyMove = planEmergencyDisruption(gameState, playerId);
   if (emergencyMove) return emergencyMove;
 
-  // 3. Skip + penalty combinations
-  const skipPenaltyMove = planSkipPenaltyCombo(gameState, playerId);
-  if (skipPenaltyMove) return skipPenaltyMove;
+  // 3. ENHANCED: Skip chain opportunities with proper chaining
+  const skipChainResult = planEnhancedSkipChain(gameState, playerId);
+  if (skipChainResult && skipChainResult.shouldExecute) {
+    return {
+      cards: skipChainResult.actions,
+      reasoning: skipChainResult.reasoning,
+      confidence: 0.85,
+      expectedOutcome: skipChainResult.expectedOutcome,
+    };
+  }
 
-  // 4. Regular move selection
+  // 4. Ace strategy
+  const aceMove = planAceStrategy(gameState, playerId);
+  if (aceMove && shouldUseAce(gameState, playerId)) return aceMove;
+
+  // 5. Regular move selection
   return selectRegularMove(gameState, playerId);
 };
 
@@ -1260,7 +1173,7 @@ const shouldUseAce = (gameState: GameState, playerId: string): boolean => {
 };
 
 // Create move data for game engine (unchanged)
-// FIXED: Create move data for game engine with correct penalty and suit logic
+// Create move data for game engine (FIXED)
 const createMoveData = (
   gameState: GameState,
   aiMove: AIMove,
@@ -1269,45 +1182,35 @@ const createMoveData = (
   const opponentId =
     Object.keys(gameState.players).find((id) => id !== playerId) || 'opponent';
 
-  // Calculate final hand size after all moves
+  // Check if this is a game-ending move by calculating final hand size
   const currentHand = gameState.players[playerId].hand;
-  const playActions = aiMove.cards.filter((card) => card.type === 'PLAY');
   const drawActions = aiMove.cards.filter((card) => card.type === 'DRAW');
-  
+  const playActions = aiMove.cards.filter((card) => card.type === 'PLAY');
   const finalHandSize = currentHand.length + drawActions.length - playActions.length;
   const isGameEnding = finalHandSize <= 0;
 
-  // Determine final effects based on whether game is ending
-  let effectiveNewSuit = aiMove.newSuit;
+  // Calculate new penalty count based on the actual cards played
   let newPenaltyCount = 0;
+  let effectiveNewSuit = aiMove.newSuit;
 
+  // If game is ending, special effects don't trigger
   if (isGameEnding) {
-    // When game ends (hand becomes empty), no effects are applied
-    effectiveNewSuit = undefined;
     newPenaltyCount = 0;
+    effectiveNewSuit = undefined; // No suit selection when game ends
   } else if (playActions.length > 0) {
-    // Game continues - check for penalty effects from last played card
     const lastPlayedCard = playActions[playActions.length - 1];
-    
-    // Check if the last card is a penalty card
-    if (isPenaltyCard({ v: lastPlayedCard.v, s: lastPlayedCard.s })) {
-      const actionResult = getNextAction({
-        prevCard: gameState.currentCard,
-        playedCard: { v: lastPlayedCard.v, s: lastPlayedCard.s },
-        selectedSuit: aiMove.newSuit,
-        isPenaltyActive: gameState.activePenaltyCount > 0,
-        currentPenaltyCount: gameState.activePenaltyCount,
-        nextPlayerPenaltyCount: 0,
-      });
 
-      if (actionResult.nextPlayerPenaltyCount !== undefined) {
-        newPenaltyCount = actionResult.nextPlayerPenaltyCount;
-      }
-    }
+    const actionResult = getNextAction({
+      prevCard: gameState.currentCard,
+      playedCard: { v: lastPlayedCard.v, s: lastPlayedCard.s },
+      selectedSuit: aiMove.newSuit,
+      isPenaltyActive: gameState.activePenaltyCount > 0,
+      currentPenaltyCount: gameState.activePenaltyCount,
+      nextPlayerPenaltyCount: 0,
+    });
 
-    // Only set suit if the last played card is an Ace (15) and game isn't ending
-    if (lastPlayedCard.v === ACE_VALUE && !effectiveNewSuit) {
-      effectiveNewSuit = selectOptimalSuit(gameState, playerId);
+    if (actionResult.nextPlayerPenaltyCount !== undefined) {
+      newPenaltyCount = actionResult.nextPlayerPenaltyCount;
     }
   }
 

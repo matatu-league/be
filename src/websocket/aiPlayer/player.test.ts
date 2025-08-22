@@ -663,7 +663,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       expect(move.cards[1].type).toBe('DRAW');
     });
 
-    test.only('should chain skip cards and stop with non-playable draw', async () => {
+    test('should chain skip cards and stop with non-playable draw', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -695,6 +695,9 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
 
       const move = await handleAIMove(gameState);
 
+      console.log(move.cards);
+      
+
       expect(move.cards).toEqual([
         { type: 'PLAY', v: 11, s: 'S' },
         { type: 'PLAY', v: 8, s: 'S' },
@@ -702,7 +705,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       ]);
     });
 
-    test.only('should execute long skip chain including all available skips', async () => {
+    test('should execute long skip chain including all available skips', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -747,7 +750,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         { type: 'PLAY', v: 5, s: 'D' },
       ]);
     });
-    test.only('should execute long skip chain including all available skips', async () => {
+    test('should execute long skip chain including all available skips', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -1754,14 +1757,14 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         expect(move.cards[0].count).toBe(4);
       }
     });
-    test.skip('should enforce penalty rules during active penalties', async () => {
+    test.only('should enforce penalty rules during active penalties', async () => {
       const gameState = createGameState({
         currentCard: { v: 5, s: 'H' },
         players: {
           ai_player: {
             hand: [
                // Regular card - invalid during penalty
-              { v: 3, s: 'H' },
+              { v: 15, s: 'S' },
               { v: 8, s: 'H' },
               { v: 10, s: 'D' },
               { v: 12, s: 'D' }, // Penalty card - valid
@@ -1784,6 +1787,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       console.log('====================================');
       console.log(move);
       console.log('====================================');
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 8, s: 'H' },{ type: 'PLAY', v: 15, s: 'S' }]);
       expect(move.newSuit).toBeDefined();
     });
     test('should enforce penalty rules during active penalties', async () => {
@@ -1794,7 +1798,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
             hand: [
               { v: 15, s: 'H' },
               { v: 8, s: 'H' },
-              { v: 3, s: 'D' },
+              { v: 5, s: 'D' },
             ],
             penaltyCount: 0,
             isReady: true,
