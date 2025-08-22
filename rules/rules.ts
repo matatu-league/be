@@ -236,8 +236,6 @@ const calculatePenaltyAction = (
 
 // Main Validation Function - worklet ready
 const getNextAction = (params: MoveValidationParams): NextActionResult => {
-  'worklet';
-
   const {
     prevCard,
     playedCard,
