@@ -687,7 +687,7 @@ describe('Card Game Rules', () => {
 
   describe('Edge Cases', () => {
 
-    test.only('should handle joker on joker', () => {
+    test('should handle joker on joker', () => {
       const result = getNextAction({
         prevCard: card(50, 'R'),
         playedCard: card(50, 'B'), // Invalid suit

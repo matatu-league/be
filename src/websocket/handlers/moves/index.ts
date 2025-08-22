@@ -208,9 +208,9 @@ export const handleMove = async ({
     moveData,
   );
 
-  if (gameEnded) {
-    return;
-  }
+  // if (gameEnded) {
+  //   return;
+  // }
 
   // STEP 5: Continue game - set next turn and timeout
   gameState.currentTurn = to;
@@ -267,7 +267,7 @@ export const handleMove = async ({
   //   await manageAIMove({ ws, data });
   // }
 
-  if (gameState.currentTurn.match('ai_bot')) {
+  if (gameState.currentTurn.match('ai_bot') && !gameEnded) {
     // console.log('====BEFORE==AI=====', gameState);
 
     await manageAIMove({ ws, data });

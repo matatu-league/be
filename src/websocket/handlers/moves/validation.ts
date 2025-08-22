@@ -57,16 +57,18 @@ export const validateSuitSelection = (
 
 /**
  * Validates action card list structure according to skip card rules
- * - Skip cards (8 and 11) can be followed by any card, but cannot be the last card unless followed by a DRAW
+ * - Skip cards (8 and 11) can be followed by any card, but cannot be the last card unless:
+ *   1. Followed by a DRAW card, or
+ *   2. It's the player's last card in hand
  * - Normal cards are final cards - no card can be played after a normal card
  * - DRAW cards can follow any card and are considered valid endings
  */
 export const validateActionCardList = (
   cards: ActionCardType[],
+  playerHand?: CardType[], // Add optional parameter for player's hand
 ): { isValid: boolean; error?: string } => {
   if (cards.length === 0) {
     console.warn('Must play at least one card');
-
     return { isValid: false, error: 'Must play at least one card' };
   }
 
@@ -79,21 +81,27 @@ export const validateActionCardList = (
     return { isValid: true };
   }
 
-  // If there are PLAY cards present, check for consecutive DRAW cards
-  // if (playCards.length > 0) {
-  //   // Check for consecutive DRAW cards
-  //   for (let i = 0; i < cards.length - 1; i++) {
-  //     const currentCard = cards[i];
-  //     const nextCard = cards[i + 1];
+  // Helper function to check if playing these cards would empty the player's hand
+  const isPlayingLastCards = (
+    playerHand?: CardType[],
+    playCards?: ActionCardType[],
+  ): boolean => {
+    if (!playerHand || !playCards) return false;
 
-  //     if (currentCard.type === 'DRAW' && nextCard.type === 'DRAW') {
-  //       return {
-  //         isValid: false,
-  //         error: 'DRAW cards cannot be consecutive when PLAY cards are present in the sequence'
-  //       };
-  //     }
-  //   }
-  // }
+    // Create a copy of the player's hand to track card usage
+    const remainingCards = [...playerHand];
+
+    for (const action of playCards) {
+      const cardIndex = remainingCards.findIndex(
+        (card) => card.v === action.v && card.s === action.s,
+      );
+      if (cardIndex !== -1) {
+        remainingCards.splice(cardIndex, 1);
+      }
+    }
+
+    return remainingCards.length === 0;
+  };
 
   // If there are only PLAY cards, apply the original rules
   if (playCards.length > 0 && drawCards.length === 0) {
@@ -101,8 +109,8 @@ export const validateActionCardList = (
       const card = playCards[0];
       const isSkip = card.v === 8 || card.v === 11;
 
-      // Single skip card is not allowed (skip cards cannot be the last card)
-      if (isSkip) {
+      // Single skip card is not allowed unless it's the player's last card
+      if (isSkip && !isPlayingLastCards(playerHand, playCards)) {
         console.warn(
           `Skip card (value ${card.v}) cannot be played alone. Skip cards must be followed by another card.`,
         );
@@ -115,11 +123,11 @@ export const validateActionCardList = (
       return { isValid: true };
     }
 
-    // Check the last PLAY card - it cannot be a skip card
+    // Check the last PLAY card - it cannot be a skip card unless it's the player's last card
     const lastCard = playCards[playCards.length - 1];
     const isLastSkip = lastCard.v === 8 || lastCard.v === 11;
 
-    if (isLastSkip) {
+    if (isLastSkip && !isPlayingLastCards(playerHand, playCards)) {
       console.warn(
         `Skip card (value ${lastCard.v}) cannot be the last card in the sequence.`,
       );
@@ -199,21 +207,23 @@ export const validateActionCardList = (
       }
     }
 
-    // Check if the last PLAY card is a skip card - this is now allowed if followed by DRAW
+    // Check if the last PLAY card is a skip card - this is now allowed if followed by DRAW OR if it's the player's last card
     const lastPlayIndex = playIndices[playIndices.length - 1];
     const lastPlayCard = cards[lastPlayIndex];
     const isLastPlaySkip =
       [8, 11].includes(lastPlayCard.v) && lastPlayCard.type !== 'DRAW';
 
-    // If the last PLAY card is a skip card, there must be at least one DRAW card after it
+    // If the last PLAY card is a skip card, there must be at least one DRAW card after it OR it must be the player's last card
     if (isLastPlaySkip) {
       const drawsAfterLastPlay = drawIndices.some(
         (index) => index > lastPlayIndex,
       );
-      if (!drawsAfterLastPlay) {
+      const isLastCard = isPlayingLastCards(playerHand, playCards);
+
+      if (!drawsAfterLastPlay && !isLastCard) {
         return {
           isValid: false,
-          error: `Skip card (value ${lastPlayCard.v}) cannot be the final card. It must be followed by a DRAW card.`,
+          error: `Skip card (value ${lastPlayCard.v}) cannot be the final card. It must be followed by a DRAW card or be your last card.`,
         };
       }
     }
@@ -221,7 +231,6 @@ export const validateActionCardList = (
 
   return { isValid: true };
 };
-
 /**
  * Builds validation pairs for sequential card validation
  */
@@ -304,7 +313,10 @@ export const validateMove = (
   // }
 
   // Validate action card list structure (now handles both PLAY and DRAW cards)
-  const actionListResult = validateActionCardList(cards);
+  const actionListResult = validateActionCardList(
+    cards,
+    gameState.players[gameState.currentTurn].hand,
+  );
   if (!actionListResult.isValid) {
     console.warn('actionListResult.isValid', cards);
     return actionListResult;
