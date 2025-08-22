@@ -83,10 +83,10 @@ export const validateDeckState = (
   gameState: GameState,
   requiredCards: number,
 ): { isValid: boolean; error?: string } => {
-  // if (gameState.deck.length < 36) {
-  //   console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
-  //   handleDeckReshuffle(gameState);
-  // }
+  if (gameState.deck.length <= requiredCards + requiredCards) {
+    console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
+    handleDeckReshuffle(gameState);
+  }
 
   return { isValid: true };
 };

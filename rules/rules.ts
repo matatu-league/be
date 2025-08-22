@@ -228,7 +228,7 @@ const calculatePenaltyAction = (
   const cardEffect = getCardEffect(playedCard);
   return {
     type: cardEffect.type!,
-    nextPlayerPenaltyCount: currentPenalty + (cardEffect.penaltyCards || 0),
+    nextPlayerPenaltyCount: currentPenalty,
     currentPenaltyCount: 0,
     message: cardEffect.message!,
   };
