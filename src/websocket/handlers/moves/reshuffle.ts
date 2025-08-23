@@ -22,8 +22,10 @@ function validateDrawActions(
   deck: { v: number; s: string }[],
   drawActions: ActionCardType[],
 ): boolean {
+  const deckLength = deck.length;
   return drawActions.every((action, i) => {
-    const topCard = deck[i];
+    // top card is from the end
+    const topCard = deck[deckLength - drawActions.length + i];
     return (
       topCard &&
       action.v === topCard.v &&
@@ -55,6 +57,17 @@ export const drawCards = (
   // console.log(drawActions, gameState.deck.slice(0,drawActions.length));
   // console.log('====================================');
 
+  console.log('======BEFORE1',gameState.deck);
+
+  if (gameState.deck.length <= drawActions.length) {
+    console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
+    console.log('======BEFORE',gameState.deck);
+    
+    handleDeckReshuffle(gameState);
+    console.log('======AFTER',gameState.deck);
+  }
+
+
 
 
   if (!validateDrawActions(gameState.deck, drawActions)) {
@@ -63,18 +76,8 @@ export const drawCards = (
   }
 
   // Draw from the start of the deck
-  const drawnCards = gameState.deck.splice(0, drawActions.length);
+  const drawnCards = gameState.deck.splice(-drawActions.length).reverse();
   gameState.players[playerId].hand.push(...drawnCards);
-
-  // console.log('Drawn:', drawnCards);
-  // console.log(
-  //   'Deck after splice:',
-  //   gameState.deck,
-  // );
-  // console.log(
-  //   'Player hand after draw:',
-  //   gameState.players[playerId].hand,
-  // );
 
   return { success: true, drawnCards };
 };

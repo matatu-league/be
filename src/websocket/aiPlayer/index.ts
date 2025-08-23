@@ -14,16 +14,6 @@ export const manageAIMove = async ({ ws, data }) => {
   ) {
     const moveData = await handleAIMove(gameState);
     await handleMove({ ws, data: moveData });
-    // console.log("=AI MOVE=", moveData, {
-    //   hands: Object.fromEntries(
-    //     Object.entries(gameState.players).map(([id, player]) => [
-    //       player.username || id,
-    //       player.hand.map(c => `${c.v}${c.s}`) // format like "10S", "9C"
-    //     ])
-    //   ),
-    //   playedCards: gameState.playedCards.map(c => `${c.v}${c.s}`),
-    //   deck: gameState.deck.slice(0, 10).map(c => `${c.v}${c.s}`),
-    // });
   }
 };
 

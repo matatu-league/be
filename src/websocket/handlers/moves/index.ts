@@ -5,7 +5,7 @@ import { startTimeout } from '../../wsUtil';
 import { getNextAction } from '../../../../rules/rules';
 
 // Import separated modules
-import { drawCards, validateDeckState } from './reshuffle';
+import { drawCards } from './reshuffle';
 import { validateMove } from './validation';
 import { checkGameEndConditions } from './gameEndValidations';
 import { manageAIMove } from '../../aiPlayer';
@@ -75,7 +75,7 @@ export const handleMove = async ({
   data,
 }: WsMoveDataProps): Promise<void> => {
   const { gameId, from, to, cards, newSuit, activePenaltyCount } = data;
-  console.log('==cards===',newSuit, cards);
+  console.log('==cards===', from, cards);
 
   const gameState = gameStates.get(gameId);
 
@@ -121,20 +121,6 @@ export const handleMove = async ({
   // Additional validation for penalty scenarios using separated validation
   if (activePenaltyCount && activePenaltyCount > 0) {
     gameState.activePenaltyCount = activePenaltyCount;
-  }
-
-  // Validate deck state using separated reshuffle module
-  const totalDrawCards = cards.filter((card) => card.type === 'DRAW').length;
-  const deckValidation = validateDeckState(gameState, totalDrawCards);
-
-  if (!deckValidation.isValid) {
-    ws.send(
-      JSON.stringify({
-        type: 'ERROR',
-        message: deckValidation.error || 'Deck validation failed',
-      }),
-    );
-    return;
   }
 
   gameState.waitTimeout = null;
@@ -269,6 +255,7 @@ export const handleMove = async ({
 
   if (gameState.currentTurn.match('ai_bot') && !gameEnded) {
     // console.log('====BEFORE==AI=====', gameState);
+    await new Promise(resolve => setTimeout(resolve, 10));
 
     await manageAIMove({ ws, data });
   }

@@ -99,8 +99,10 @@ const drawCard = (context: DrawPlayContext): DrawResult => {
     };
   }
 
-  const drawnCard = gameState.deck[0];
-  const updatedDeck = gameState.deck.slice(1);
+  // Draw from the LAST card in the deck array (end of array)
+  const drawnCard = gameState.deck[gameState.deck.length - 1];
+  // Remove the last card from the deck
+  const updatedDeck = gameState.deck.slice(0, -1);
   const updatedHand = [...currentHand, drawnCard];
   const updatedActions = [
     ...actions,
@@ -181,11 +183,18 @@ const drawPenaltyCards = (
   context: DrawPlayContext,
   penaltyCount: number,
 ): DrawResult => {
-  let currentContext = { ...context };
+  // Create copies to avoid mutation
+  let currentContext = { 
+    ...context,
+    gameState: { ...context.gameState },
+    currentHand: [...context.currentHand],
+    actions: [...context.actions]
+  };
   let totalActions = [...context.actions];
   let finalHand = [...context.currentHand];
-  let finalDeck = [...context.gameState.deck];
+  let finalDeck = [...context.gameState.deck]; // Create copy of deck
 
+  // This now automatically draws from the end due to updated drawCard function
   for (let i = 0; i < penaltyCount && finalDeck.length > 0; i++) {
     const drawResult = drawCard({
       ...currentContext,
@@ -197,8 +206,8 @@ const drawPenaltyCards = (
     if (!drawResult.success) break;
 
     totalActions.push(...drawResult.actions);
-    finalHand = drawResult.updatedHand;
-    finalDeck = drawResult.updatedDeck;
+    finalHand = [...drawResult.updatedHand]; // Create new array
+    finalDeck = [...drawResult.updatedDeck]; // Create new array
   }
 
   return {
@@ -208,6 +217,7 @@ const drawPenaltyCards = (
     actions: totalActions,
   };
 };
+
 
 /**
  * Try to draw and immediately play a card
