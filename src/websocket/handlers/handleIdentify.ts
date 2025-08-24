@@ -12,6 +12,7 @@ import User, { UserType } from '../../models/User'; // Import the User model
 import { endGame } from './endGame'; // Import endGame function
 import '../initialState';
 import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
+import { testSuitSelector } from '../initialState';
 
 // Constants
 const REQUIRED_PLAYERS = 2;
@@ -213,9 +214,13 @@ const handleExistingGame = async (
   }
 
   if (isGameExpired(gameState)) {
+    console.log('====================================');
+    console.log('expired');
+    console.log('====================================');
     await handleExpiredGame(ws, uid, gameId, playerData);
     return 'handled';
   }
+
 
   // Valid game - handle reconnection
   await handleReconnection(ws, uid, gameId, gameState, playerData);
@@ -318,9 +323,15 @@ export const handleIdentify = async ({
     }
 
     // Check for existing game
-    const gameId = playerGameMap.get(uid);
+    const gameId = 'hgsru70cbilk794omf8z1' || playerGameMap.get(uid);
     if (gameId) {
+      gameStates.set('hgsru70cbilk794omf8z1', testSuitSelector);
+
+      console.log();
+
       const result = await handleExistingGame(ws, uid, gameId, playerData);
+
+      console.log('==result===', result);
       if (result === 'handled') return;
     }
 

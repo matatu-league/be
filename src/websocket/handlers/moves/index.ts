@@ -194,9 +194,10 @@ export const handleMove = async ({
     moveData,
   );
 
-  // if (gameEnded) {
-  //   return;
-  // }
+  if (gameEnded) {
+    gameState.chosenSuit = '';
+    gameState.activePenaltyCount = 0;
+  }
 
   // STEP 5: Continue game - set next turn and timeout
   gameState.currentTurn = to;
@@ -233,7 +234,8 @@ export const handleMove = async ({
       //   playedCards: cleanGameState.playedCards.map(c => `${c.v}${c.s}`),
       //   deck: cleanGameState.deck.slice(0, 10).map(c => `${c.v}${c.s}`),
       // });
-      // console.log(JSON.parse(JSON.stringify(cleanGameState)));
+      console.log(cleanGameState);
+
       const client = clients.get(playerId);
       if (client?.ws?.readyState === 1) {
         client.ws.send(
@@ -255,9 +257,19 @@ export const handleMove = async ({
 
   if (gameState.currentTurn.match('ai_bot') && !gameEnded) {
     // console.log('====BEFORE==AI=====', gameState);
-    await new Promise(resolve => setTimeout(resolve, 10));
+    // await new Promise(resolve => setTimeout(resolve, 10));
+    if (activePenaltyCount) {
+      console.log('=================REACHED===================');
+      console.log(activePenaltyCount);
+      console.log('====================================');
+      gameState.activePenaltyCount = activePenaltyCount;
+    }
 
-    await manageAIMove({ ws, data });
+    
+      await manageAIMove({ ws, data });
+    
+
+    // await
   }
 
   if (gameState.activePenaltyCount) {

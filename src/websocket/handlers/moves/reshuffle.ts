@@ -9,7 +9,7 @@ export const handleDeckReshuffle = (gameState: GameState): void => {
   const reshuffledCount = cardsToReshuffle.length;
 
   // New deck: reshuffled cards at the bottom, keep current deck cards on top
-  gameState.deck = [...gameState.deck, ...reshuffleResult.newDeck];
+  gameState.deck = [ ...reshuffleResult.newDeck,...gameState.deck];
   gameState.playedCards = [topCard];
   gameState.status = 'RESHUFFLING';
 
@@ -22,10 +22,9 @@ function validateDrawActions(
   deck: { v: number; s: string }[],
   drawActions: ActionCardType[],
 ): boolean {
-  const deckLength = deck.length;
   return drawActions.every((action, i) => {
-    // top card is from the end
-    const topCard = deck[deckLength - drawActions.length + i];
+    // match from the end backwards
+    const topCard = deck[deck.length - 1 - i];
     return (
       topCard &&
       action.v === topCard.v &&
@@ -57,16 +56,15 @@ export const drawCards = (
   // console.log(drawActions, gameState.deck.slice(0,drawActions.length));
   // console.log('====================================');
 
-  console.log('======BEFORE1',gameState.deck);
+  console.log('======BEFORE',gameState.deck);
 
   if (gameState.deck.length <= drawActions.length) {
-    console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
-    console.log('======BEFORE',gameState.deck);
+    // console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
+    // console.log('======BEFORE',gameState.deck);
     
     handleDeckReshuffle(gameState);
-    console.log('======AFTER',gameState.deck);
+    // console.log('======AFTER',gameState.deck);
   }
-
 
 
 

@@ -32,6 +32,10 @@ export const endGame = async ({
 
   if (!gameState) return;
 
+  gameState.actions = [];
+  gameState.chosenSuit = ''
+  gameState.activePenaltyCount = 0
+
   playerGameMap.delete(winner);
   if (loser?.uid) {
     playerGameMap.delete(loser.uid);
