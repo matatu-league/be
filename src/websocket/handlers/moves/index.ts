@@ -221,6 +221,8 @@ export const handleMove = async ({
 
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
+  
+
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {
     if (!gameState.currentTurn.match('ai_bot')) {

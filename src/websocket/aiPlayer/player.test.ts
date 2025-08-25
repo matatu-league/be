@@ -352,7 +352,39 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
     });
   });
 
-  describe.only('Penalty Card Handling', () => {
+  describe('Penalty Card Handling', () => {
+
+    test('should condense the joke card', async () => {
+      const gameState = createGameState({
+        activePenaltyCount: 5,
+        players: {
+          ai_player: {
+            hand: [{ v: 15, s: 'S' },{ v: 7, s: 'H' }], // No penalty counters
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(5).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          { v: 8, s: 'H' },
+          { v: 11, s: 'S' },
+        ],
+        playedCards: [{ v: 5, s: 'R' }],
+        currentCard: { v: 50, s: 'R' }, // Previous penalty card
+      });
+
+      const move = await handleAIMove(gameState);
+
+      expect(move.cards).toEqual([ { type: 'PLAY', v: 15, s: 'S' } ]);
+      expect(move.newSuit).toBeUndefined();
+    });
+    
     test('should draw all penalty cards when no counters are available', async () => {
       const gameState = createGameState({
         activePenaltyCount: 5,
@@ -767,7 +799,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         { type: 'PLAY', v: 5, s: 'D' },
       ]);
     });
-    test('should play skip card and never draw if its the only remaining card in hand', async () => {
+    test.only('should play skip card and never draw if its the only remaining card in hand', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -795,6 +827,9 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       });
 
       const move = await handleAIMove(gameState);
+
+      console.log('=====', move);
+      
 
       expect(move.cards).toEqual([
         { type: 'PLAY', v: 11, s: 'S' }

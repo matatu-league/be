@@ -142,7 +142,7 @@ const playCard = (card: Card, context: DrawPlayContext): PlayResult => {
   const updatedActions = [...actions, { type: 'PLAY', v: card.v, s: card.s }];
 
   const isAceOfSpadesPlay = isAceOfSpades(card);
-  let requiresSuitChoice = result.type === NextActionType.CHOOSE_SUIT;
+  let requiresSuitChoice = result.type === NextActionType.CHOOSE_SUIT && gameState.activePenaltyCount === 0;
 
   if (isAceOfSpadesPlay) {
     requiresSuitChoice =
@@ -970,9 +970,10 @@ const selectRegularMove = (gameState: GameState, playerId: string): AIMove => {
   const lastPlayAction = drawActions
     .filter((action) => action.type === 'PLAY')
     .pop();
-  if (lastPlayAction && lastPlayAction.v === ACE_VALUE) {
-    newSuit = selectOptimalSuitWithMemory(gameState, playerId);
-  }
+
+    if (lastPlayAction && lastPlayAction.v === ACE_VALUE && gameState.activePenaltyCount === 0) {
+      newSuit = selectOptimalSuitWithMemory(gameState, playerId);
+    }
 
   let expectedOutcome = NextActionType.END_TURN;
   if (newSuit) {
@@ -1091,6 +1092,9 @@ const planAceStrategy = (
         const playResult = playCard(aceOfSpades, context);
         if (playResult.success) {
           let newSuit: string | undefined;
+           if (playResult.requiresSuitChoice && gameState.activePenaltyCount === 0) {
+            newSuit = selectOptimalSuitWithMemory(gameState, playerId);
+          }
           if (playResult.requiresSuitChoice) {
             newSuit = selectOptimalSuitWithMemory(gameState, playerId);
           }
@@ -1345,6 +1349,7 @@ const planEmergencyDisruption = (
 
 // Main decision engine
 const makeAIDecision = (gameState: GameState, playerId: string): AIMove => {
+  
   const penaltyMove = handlePenaltyMove(gameState, playerId);
   if (penaltyMove) return penaltyMove;
 
@@ -1420,9 +1425,11 @@ const createMoveData = (
       nextPlayerPenaltyCount: 0,
     });
 
-    effectiveNewSuit = (lastPlayedCard.v === 15 && !gameState.activePenaltyCount) || isAceOfSpades({ v: lastPlayedCard.v, s: lastPlayedCard.s })
+    // FIX: Only set suit when there's no active penalty and it's an ace
+    effectiveNewSuit = (lastPlayedCard.v === 15 && gameState.activePenaltyCount === 0) || 
+                      (isAceOfSpades({ v: lastPlayedCard.v, s: lastPlayedCard.s }) && gameState.activePenaltyCount === 0)
       ? selectOptimalSuitWithMemory(gameState, playerId)
-      : aiMove.newSuit;
+      : undefined;
 
     if (actionResult.nextPlayerPenaltyCount !== undefined) {
       newPenaltyCount = actionResult.nextPlayerPenaltyCount;
