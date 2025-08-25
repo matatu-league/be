@@ -142,7 +142,7 @@ const playCard = (card: Card, context: DrawPlayContext): PlayResult => {
   const updatedActions = [...actions, { type: 'PLAY', v: card.v, s: card.s }];
 
   const isAceOfSpadesPlay = isAceOfSpades(card);
-  let requiresSuitChoice = result.type === NextActionType.CHOOSE_SUIT && gameState.activePenaltyCount === 0;
+  let requiresSuitChoice = result.type === NextActionType.CHOOSE_SUIT;
 
   if (isAceOfSpadesPlay) {
     requiresSuitChoice =
@@ -163,7 +163,8 @@ const playCard = (card: Card, context: DrawPlayContext): PlayResult => {
 
   const continueTurn =
     result.type === NextActionType.SKIP_TURN &&
-    updatedGameState.activePenaltyCount === 0;
+    updatedGameState.activePenaltyCount === 0 &&
+    updatedHand.length > 0;
 
   return {
     success: true,
@@ -289,7 +290,7 @@ const executeDrawAndPlaySequence = (
   while (
     continueTurn &&
     drawCount < maxDraws &&
-    context.gameState.deck.length > 0
+    context.gameState.deck.length > 0 
   ) {
     continueTurn = false;
 
@@ -1147,7 +1148,6 @@ const planAceStrategy = (
   };
 };
 
-// Create move from selected card
 const createMoveFromCard = (
   card: Card,
   gameState: GameState,
@@ -1227,9 +1227,11 @@ const createMoveFromCard = (
           context.actions = followUpResult.actions;
         }
       } else {
-        const drawResult = drawCard(context);
-        if (drawResult.success) {
-          context.actions = drawResult.actions;
+        if (context.currentHand.length > 0) {
+          const drawResult = drawCard(context);
+          if (drawResult.success) {
+            context.actions = drawResult.actions;
+          }
         }
       }
     }

@@ -97,7 +97,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       expect(move.cards[0].s).toBe('H');
     });
 
-   test('should play drawn matching cards sequentially when no valid moves in hand', async () => {
+    test('should play drawn matching cards sequentially when no valid moves in hand', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -180,12 +180,11 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       ]);
     });
 
-
-    test('should chain drawn skipping card with existing playable card', async () => {
+    test('should Play condense at the end of the game', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
-            hand: [{ v: 15, s: 'D' }], // 2♠ cannot play on 6♥ (different suit, not consecutive)
+            hand: [{ v: 15, s: 'S' }],
             penaltyCount: 0,
             isReady: true,
             score: 0,
@@ -197,22 +196,15 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
             score: 0,
           },
         },
-        deck: [
-          { v: 3, s: 'D' },
-        ],
+        deck: [{ v: 3, s: 'D' }],
         activePenaltyCount: 5,
         playedCards: [{ v: 12, s: 'D' }],
         currentCard: { v: 12, s: 'D' },
       });
 
       const move = await handleAIMove(gameState);
-
-      console.log('=====',move);
-      
-
-      expect(move.cards).toEqual([
-        { type: 'PLAY', v: 2, s: 'D' },
-      ]);
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 15, s: 'S' }]);
+      expect(move.newSuit).toBeUndefined();
     });
 
     test('should chain drawn ace skipping card without follow-up play', async () => {
@@ -287,7 +279,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       const move = await handleAIMove(gameState);
 
       console.log('====ccc====', move);
-      
 
       expect(move.activePenaltyCount).toBe(5);
       expect(move.cards).toEqual([
@@ -353,13 +344,15 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
   });
 
   describe('Penalty Card Handling', () => {
-
     test('should condense the joke card', async () => {
       const gameState = createGameState({
         activePenaltyCount: 5,
         players: {
           ai_player: {
-            hand: [{ v: 15, s: 'S' },{ v: 7, s: 'H' }], // No penalty counters
+            hand: [
+              { v: 15, s: 'S' },
+              { v: 7, s: 'H' },
+            ], // No penalty counters
             penaltyCount: 0,
             isReady: true,
             score: 0,
@@ -381,10 +374,10 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
 
       const move = await handleAIMove(gameState);
 
-      expect(move.cards).toEqual([ { type: 'PLAY', v: 15, s: 'S' } ]);
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 15, s: 'S' }]);
       expect(move.newSuit).toBeUndefined();
     });
-    
+
     test('should draw all penalty cards when no counters are available', async () => {
       const gameState = createGameState({
         activePenaltyCount: 5,
@@ -422,7 +415,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         { type: 'DRAW', v: 12, s: 'S' },
         { type: 'DRAW', v: 9, s: 'H' },
         { type: 'DRAW', v: 5, s: 'C' },
-        { type: 'DRAW', v: 2, s: 'D' }
+        { type: 'DRAW', v: 2, s: 'D' },
       ]);
     });
 
@@ -543,7 +536,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
           { type: 'PLAY', v: 2, s: 'H' },
           { type: 'DRAW', v: 3, s: 'D' },
           { type: 'DRAW', v: 12, s: 'S' },
-          { type: 'DRAW', v: 9, s: 'H' }
+          { type: 'DRAW', v: 9, s: 'H' },
         ]);
       }
     });
@@ -745,7 +738,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       const move = await handleAIMove(gameState);
 
       console.log(move.cards);
-      
 
       expect(move.cards).toEqual([
         { type: 'PLAY', v: 11, s: 'S' },
@@ -799,13 +791,11 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         { type: 'PLAY', v: 5, s: 'D' },
       ]);
     });
-    test.only('should play skip card and never draw if its the only remaining card in hand', async () => {
+    test('should play skip card and never draw if its the only remaining card in hand', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
-            hand: [
-              { v: 11, s: 'S' },
-            ], // Skip card and regular card same suit
+            hand: [{ v: 11, s: 'S' }], // Skip card and regular card same suit
             penaltyCount: 0,
             isReady: true,
             score: 0,
@@ -829,11 +819,105 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       const move = await handleAIMove(gameState);
 
       console.log('=====', move);
-      
+
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 11, s: 'S' }]);
+    });
+    test('should play skip card and never draw if its the only remaining card in hand', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [{ v: 11, s: 'D' }], // Skip card and regular card same suit
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(8).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          { v: 5, s: 'H' },
+          { v: 9, s: 'H' },
+          { v: 11, s: 'S' },
+        ],
+        playedCards: [{ v: 10, s: 'S' }],
+        currentCard: { v: 10, s: 'S' },
+      });
+
+      const move = await handleAIMove(gameState);
 
       expect(move.cards).toEqual([
-        { type: 'PLAY', v: 11, s: 'S' }
+        { type: 'DRAW', v: 11, s: 'S' },
+        { type: 'PLAY', v: 11, s: 'S' },
+        { type: 'PLAY', v: 11, s: 'D' },
       ]);
+    });
+    test('should play penalty if only remaining in the hand without triggering new active penalty', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [{ v: 50, s: 'B' }], // Skip card and regular card same suit
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(8).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          { v: 5, s: 'H' },
+          { v: 11, s: 'C' },
+          { v: 11, s: 'D' },
+        ],
+        playedCards: [{ v: 10, s: 'S' }],
+        currentCard: { v: 10, s: 'S' },
+      });
+
+      const move = await handleAIMove(gameState);
+
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 50, s: 'B' }]);
+      expect(move.activePenaltyCount).toBe(0);
+    });
+
+    test.skip('should play penalty if only remaining in the hand without triggering new active penalty', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [
+              { v: 15, s: 'S' },
+              { v: 5, s: 'D' },
+            ], // Skip card and regular card same suit
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(8).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          { v: 5, s: 'H' },
+          { v: 11, s: 'C' },
+          { v: 11, s: 'D' },
+        ],
+        playedCards: [{ v: 10, s: 'S' }],
+        currentCard: { v: 10, s: 'S' },
+      });
+
+      const move = await handleAIMove(gameState);
+
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 15, s: 'S' }]);
+      // expect(move.newSuit).toBeUndefined()
     });
   });
 
@@ -1362,7 +1446,9 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         phase: expect.stringMatching(/^(EARLY|MID|LATE)$/),
         winProbability: expect.any(Number),
         threatLevel: expect.any(Number),
-        strategy: expect.stringMatching(/^(AGGRESSIVE_OFFENSE|OFFENSIVE|DEFENSIVE|BALANCED)$/),
+        strategy: expect.stringMatching(
+          /^(AGGRESSIVE_OFFENSE|OFFENSIVE|DEFENSIVE|BALANCED)$/,
+        ),
       });
 
       expect(assessment.winProbability).toBeGreaterThanOrEqual(0.1);
@@ -1806,7 +1892,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       const move = await handleAIMove(gameState);
 
       console.log('=====move====', move);
-      
 
       // Should either play penalty card or draw penalty
       if (move.cards[0].type === 'PLAY') {
@@ -1822,7 +1907,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         players: {
           ai_player: {
             hand: [
-               // Regular card - invalid during penalty
+              // Regular card - invalid during penalty
               { v: 15, s: 'S' },
               { v: 8, s: 'H' },
               { v: 10, s: 'D' },
@@ -1842,7 +1927,10 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       });
 
       const move = await handleAIMove(gameState);
-      expect(move.cards).toEqual([{ type: 'PLAY', v: 8, s: 'H' },{ type: 'PLAY', v: 15, s: 'S' }]);
+      expect(move.cards).toEqual([
+        { type: 'PLAY', v: 8, s: 'H' },
+        { type: 'PLAY', v: 15, s: 'S' },
+      ]);
       expect(move.newSuit).toBeDefined();
     });
     // test.only('should enforce penalty rules during active penalties', async () => {
