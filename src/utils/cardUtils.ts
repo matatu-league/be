@@ -160,6 +160,7 @@ export const getPenaltyDrawCount = (cardValue?: number): number => {
   return 0;
 };
 
+
 // New Function: Reshuffle played cards and add to bottom of deck
 export function reshufflePlayedCards(
   currentDeck: CardType[],
@@ -177,7 +178,7 @@ export function reshufflePlayedCards(
   const shuffledPlayedCards = shuffleArray([...playedCards]);
 
   // Add shuffled played cards to the bottom of the current deck
-  const newDeck = [...currentDeck, ...shuffledPlayedCards];
+  const newDeck = [...shuffledPlayedCards, ...currentDeck];
 
   return {
     newDeck,
@@ -185,22 +186,6 @@ export function reshufflePlayedCards(
   };
 }
 
-// Alternative function if you want to reshuffle when deck is running low
-export function reshuffleWhenLow(
-  currentDeck: CardType[],
-  playedCards: CardType[],
-  minimumCards: number = 5,
-): ReshuffleResult {
-  // Only reshuffle if current deck is running low
-  if (currentDeck.length >= minimumCards) {
-    return {
-      newDeck: [...currentDeck],
-      shuffledPlayedCards: [],
-    };
-  }
-
-  return reshufflePlayedCards(currentDeck, playedCards);
-}
 
 // Utility Functions
 function shuffleArray(array: CardType[]): CardType[] {

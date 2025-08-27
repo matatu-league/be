@@ -181,19 +181,19 @@ export const validateActionCardList = (
       const currentCard = cards[currentIndex];
       const isCurrentSkip = currentCard.v === 8 || currentCard.v === 11;
 
-      // Check if there are only DRAW cards between consecutive PLAY cards
-      const betweenCards = cards.slice(currentIndex + 1, nextIndex);
-      const hasNonDrawBetween = betweenCards.some(
-        (card) => card.type !== 'DRAW',
-      );
-      console.warn(`Only DRAW cards can appear between PLAY cards.`);
+      // // Check if there are only DRAW cards between consecutive PLAY cards
+      // const betweenCards = cards.slice(currentIndex + 1, nextIndex);
+      // const hasNonDrawBetween = betweenCards.some(
+      //   (card) => card.type !== 'DRAW',
+      // );
+      // console.warn(`Only DRAW cards can appear between PLAY cards.`);
 
-      if (hasNonDrawBetween) {
-        return {
-          isValid: false,
-          error: `Only DRAW cards can appear between PLAY cards.`,
-        };
-      }
+      // if (hasNonDrawBetween) {
+      //   return {
+      //     isValid: false,
+      //     error: `Only DRAW cards can appear between PLAY cards.`,
+      //   };
+      // }
 
       // If current PLAY card is normal and there's another PLAY card after it, that's invalid
       if (!isCurrentSkip) {

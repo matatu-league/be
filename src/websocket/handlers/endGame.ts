@@ -192,5 +192,5 @@ export const endGame = async ({
   // Clean up game state
   setTimeout(() => {
     gameStates.delete(gameId);
-  }, 5000);
+  }, 10000);
 };

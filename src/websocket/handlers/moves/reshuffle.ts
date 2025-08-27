@@ -5,13 +5,19 @@ export const handleDeckReshuffle = (gameState: GameState): void => {
   const topCard = gameState.playedCards[gameState.playedCards.length - 1];
   const cardsToReshuffle = gameState.playedCards.slice(0, -1);
 
-  const reshuffleResult = reshufflePlayedCards([], cardsToReshuffle);
+  const reshuffleResult = reshufflePlayedCards(
+    gameState.deck,
+    cardsToReshuffle,
+  );
+
   const reshuffledCount = cardsToReshuffle.length;
 
   // New deck: reshuffled cards at the bottom, keep current deck cards on top
-  gameState.deck = [ ...reshuffleResult.newDeck,...gameState.deck];
+  gameState.deck = reshuffleResult.newDeck;
   gameState.playedCards = [topCard];
   gameState.status = 'RESHUFFLING';
+
+  console.log('===AFTER RESHUFFLE====', gameState);
 
   console.log(
     `Reshuffled ${reshuffledCount} cards back into deck. Deck size: ${gameState.deck.length}`,
@@ -56,21 +62,25 @@ export const drawCards = (
   // console.log(drawActions, gameState.deck.slice(0,drawActions.length));
   // console.log('====================================');
 
-  console.log('======BEFORE',gameState.deck);
+  console.log(
+    '======BEFORE',
+    gameState.players['zy3OEw5wQNhGMLuxGZ3ekkYvY7X2'].hand,
+    gameState.deck,
+  );
 
-  if (gameState.deck.length <= drawActions.length) {
+  if (gameState.deck.length <= drawActions.length + 6) {
     // console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
     // console.log('======BEFORE',gameState.deck);
-    
-    handleDeckReshuffle(gameState);
+
+    handleDeckReshuffle(gameState, drawActions);
     // console.log('======AFTER',gameState.deck);
-  }
-
-
-
-  if (!validateDrawActions(gameState.deck, drawActions)) {
-    console.warn('Invalid draw: drawn cards do not match top of deck');
-    return { success: false, drawnCards: [] };
+  } else {
+    if (
+      !validateDrawActions([...gameState.deck, ...drawActions], drawActions)
+    ) {
+      console.warn('Invalid draw: drawn cards do not match top of deck');
+      return { success: false, drawnCards: [] };
+    }
   }
 
   // Draw from the start of the deck
