@@ -919,6 +919,40 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       expect(move.cards).toEqual([{ type: 'PLAY', v: 15, s: 'S' }]);
       // expect(move.newSuit).toBeUndefined()
     });
+
+    test('Set active penalty if no active penalty', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [
+              { v: 3, s: 'D' },
+              { v: 5, s: 'S' },
+            ], // Skip card and regular card same suit
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(8).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          { v: 5, s: 'H' },
+          { v: 11, s: 'C' },
+          { v: 11, s: 'D' },
+        ],
+        playedCards: [{ v: 50, s: 'R' }],
+        currentCard: { v: 2, s: 'D' },
+      });
+
+      const move = await handleAIMove(gameState);
+
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 3, s: 'D' }]);
+      expect(move.activePenaltyCount).toBe(3)
+    });
   });
 
   describe('Joker and Ace Strategy', () => {

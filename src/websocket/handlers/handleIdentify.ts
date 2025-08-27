@@ -268,6 +268,7 @@ export const handleIdentify = async ({
       return;
     }
 
+
     // Create player data object with database values
     const playerData = {
       ws,

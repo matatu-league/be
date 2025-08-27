@@ -74,14 +74,16 @@ export const drawCards = (
 
     handleDeckReshuffle(gameState, drawActions);
     // console.log('======AFTER',gameState.deck);
-  } else {
-    if (
-      !validateDrawActions([...gameState.deck, ...drawActions], drawActions)
-    ) {
-      console.warn('Invalid draw: drawn cards do not match top of deck');
-      return { success: false, drawnCards: [] };
-    }
   }
+  
+  //  else {
+  //   if (
+  //     !validateDrawActions(gameState.deck, drawActions)
+  //   ) {
+  //     console.warn('Invalid draw: drawn cards do not match top of deck');
+  //     return { success: false, drawnCards: [] };
+  //   }
+  // }
 
   // Draw from the start of the deck
   const drawnCards = gameState.deck.splice(-drawActions.length).reverse();

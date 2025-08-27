@@ -1390,7 +1390,7 @@ const shouldUseAce = (gameState: GameState, playerId: string): boolean => {
   );
 };
 
-// Create move data for game engine
+// Fixed createMoveData function with proper penalty logic
 const createMoveData = (
   gameState: GameState,
   aiMove: AIMove,
@@ -1414,27 +1414,59 @@ const createMoveData = (
     effectiveNewSuit = undefined;
   } else if (playActions.length > 0) {
     const lastPlayedCard = playActions[playActions.length - 1];
+    const playedCard = { v: lastPlayedCard.v, s: lastPlayedCard.s };
+
+    // Calculate penalty count properly
+    let currentPenaltyForAction = gameState.activePenaltyCount;
+    
+    // Check if previous card was a penalty card
+    const prevCard = gameState.currentCard;
+    const isPrevCardPenalty = isPenaltyCard(prevCard);
+    
+    // If previous card was penalty and current penalty count is 0, 
+    // it means we're starting a new penalty chain
+    if (isPrevCardPenalty && gameState.activePenaltyCount === 0) {
+      if (isJoker(prevCard)) {
+        currentPenaltyForAction = 5; // Joker penalty
+      } else if (prevCard.v === 2) {
+        currentPenaltyForAction = 2;
+      } else if (prevCard.v === 3) {
+        currentPenaltyForAction = 3;
+      }
+    }
 
     const actionResult = getNextAction({
       prevCard: gameState.currentCard,
-      playedCard: { v: lastPlayedCard.v, s: lastPlayedCard.s },
+      playedCard,
       selectedSuit:
-        lastPlayedCard.v === 15 && !gameState.activePenaltyCount
+        playedCard.v === 15 && !currentPenaltyForAction
           ? selectOptimalSuitWithMemory(gameState, playerId)
           : aiMove.newSuit,
-      isPenaltyActive: PENALTY_VALUES.includes(lastPlayedCard.v) || isAceOfSpades({ v: lastPlayedCard.v, s: lastPlayedCard.s }),
-      currentPenaltyCount: lastPlayedCard.v === 50 ? 5 : lastPlayedCard.v,
+      isPenaltyActive: currentPenaltyForAction > 0,
+      currentPenaltyCount: currentPenaltyForAction,
       nextPlayerPenaltyCount: 0,
     });
 
-    // FIX: Only set suit when there's no active penalty and it's an ace
-    effectiveNewSuit = (lastPlayedCard.v === 15 && gameState.activePenaltyCount === 0) || 
-                      (isAceOfSpades({ v: lastPlayedCard.v, s: lastPlayedCard.s }) && gameState.activePenaltyCount === 0)
+    // Set new suit only for Aces when no penalty is active
+    effectiveNewSuit = (playedCard.v === 15 && currentPenaltyForAction === 0) || 
+                      (isAceOfSpades(playedCard) && currentPenaltyForAction === 0)
       ? selectOptimalSuitWithMemory(gameState, playerId)
       : undefined;
 
+    // Set the penalty count based on the action result
     if (actionResult.nextPlayerPenaltyCount !== undefined) {
       newPenaltyCount = actionResult.nextPlayerPenaltyCount;
+    } else if (isPenaltyCard(playedCard) && actionResult.type === NextActionType.TRANSFER_PENALTY) {
+      // Calculate penalty value for the played card
+      if (isJoker(playedCard)) {
+        newPenaltyCount = currentPenaltyForAction + 5;
+      } else if (playedCard.v === 2) {
+        newPenaltyCount = currentPenaltyForAction + 2;
+      } else if (playedCard.v === 3) {
+        newPenaltyCount = currentPenaltyForAction + 3;
+      }
+    } else if (isAceOfSpades(playedCard)) {
+      newPenaltyCount = 0; // Ace of Spades neutralizes penalties
     }
   }
 
