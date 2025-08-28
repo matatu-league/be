@@ -17,19 +17,19 @@ export async function sendPushNotification({
   response?: string;
   error?: string;
 }> {
-
   try {
     // Convert all data values to strings as Firebase requires
     const stringifiedData: Record<string, string> = {};
-    
+
     // Add the type and channelId
     stringifiedData.type = type;
     stringifiedData.channelId = getChannelIdForType(type);
-    
+
     // Convert all other data properties to strings
     Object.entries(data).forEach(([key, value]) => {
       if (value !== null && value !== undefined) {
-        stringifiedData[key] = typeof value === 'string' ? value : JSON.stringify(value);
+        stringifiedData[key] =
+          typeof value === 'string' ? value : JSON.stringify(value);
       }
     });
 
@@ -87,6 +87,7 @@ export async function sendGameRequestNotification({
   response?: string;
   error?: string;
 }> {
+  if (!token) return;
   return sendPushNotification({
     token,
     type: 'GAME_REQUEST',

@@ -16,7 +16,7 @@ export const testSuitSelector = {
         { v: 9, s: 'H' },
         { v: 10, s: 'H' },
         { v: 11, s: 'H' },
-        { v: 15, s: 'D' },
+        { v: 15, s: 'D' },  
       ],
       username: 'swaibu',
       avatar: 53,
@@ -56,6 +56,7 @@ export const testSuitSelector = {
     { v: 12, s: 'S' },
     { v: 13, s: 'S' },
     { v: 7, s: 'C' },
+    { v: 15, s: 'H' },
     { v: 10, s: 'S' },
   ],
   ready: {},
@@ -86,6 +87,7 @@ export const testSuitSelector = {
     // Special (joker/red 50)
     { v: 50, s: 'R' },
 
+
     // Hearts
     { v: 2, s: 'H' },
   ],
@@ -95,8 +97,9 @@ export const testSuitSelector = {
   stake: { amount: 25, charge: 0, points: 5 },
   activePenaltyCount: 0,
   isBattle: false,
-  turnExpiresAt: Date.now() + 1113500,
+  turnExpiresAt: Date.now() + 13500,
 };
+
 
 // export const testSuitSelector2 = {
 //   gameId: 'hgsru70cbilk794omf8z1',

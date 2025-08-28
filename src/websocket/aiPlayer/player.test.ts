@@ -951,7 +951,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       const move = await handleAIMove(gameState);
 
       expect(move.cards).toEqual([{ type: 'PLAY', v: 3, s: 'D' }]);
-      expect(move.activePenaltyCount).toBe(3)
+      expect(move.activePenaltyCount).toBe(3);
     });
   });
 
@@ -1967,32 +1967,43 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       ]);
       expect(move.newSuit).toBeDefined();
     });
-    // test.only('should enforce penalty rules during active penalties', async () => {
-    //   const gameState = createGameState({
-    //     currentCard: { v: 5, s: 'H' },
-    //     players: {
-    //       ai_player: {
-    //         hand: [
-    //           { v: 15, s: 'H' },
-    //           { v: 8, s: 'H' },
-    //           { v: 5, s: 'D' },
-    //         ],
-    //         penaltyCount: 0,
-    //         isReady: true,
-    //         score: 0,
-    //       },
-    //       human_player: {
-    //         hand: Array(3).fill({ v: 4, s: 'S' }),
-    //         penaltyCount: 0,
-    //         isReady: true,
-    //         score: 0,
-    //       },
-    //     },
-    //   });
+    test('should enforce penalty rules during active penalties', async () => {
+      const gameState = createGameState({
+        currentCard: { v: 3, s: 'H' },
+        activePenaltyCount: 0,
+        players: {
+          ai_player: {
+            hand: [{ v: 6, s: 'D' }],
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(3).fill({ v: 4, s: 'S' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          // Regular card - invalid during penalty
+          { v: 8, s: 'H' },
+          { v: 10, s: 'D' },
+          { v: 12, s: 'D' }, // Penalty card - valid
+          { v: 15, s: 'H' },
+        ],
+      });
 
-    //   const move = await handleAIMove(gameState);
-    //   expect(move.newSuit).toBeDefined();
-    // });
+      const move = await handleAIMove(gameState);
+
+      console.log('=======move===', move);
+      expect(move.cards).toEqual([
+        { type: 'DRAW', v: 15, s: 'H' },
+        { type: 'PLAY', v: 15, s: 'H' },
+      ]);
+
+      expect(move.newSuit).toBeDefined();
+    });
   });
 });
 

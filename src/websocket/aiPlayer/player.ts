@@ -46,9 +46,9 @@ const SCORING_WEIGHTS = {
 };
 
 // Utility functions
-const isJoker = (card: Card): boolean => JOKER_SUITS.includes(card.s);
+const isJoker = (card: Card): boolean => JOKER_SUITS.includes(card?.s);
 const isPenaltyCard = (card: Card): boolean =>
-  PENALTY_VALUES.includes(card.v) || isJoker(card);
+  PENALTY_VALUES.includes(card?.v) || isJoker(card);
 const isSkipCard = (card: Card): boolean => SKIP_VALUES.includes(card.v);
 const isAce = (card: Card): boolean => card.v === ACE_VALUE;
 const isAceOfSpades = (card: Card): boolean =>
@@ -1418,22 +1418,6 @@ const createMoveData = (
 
     // Calculate penalty count properly
     let currentPenaltyForAction = gameState.activePenaltyCount;
-    
-    // Check if previous card was a penalty card
-    const prevCard = gameState.currentCard;
-    const isPrevCardPenalty = isPenaltyCard(prevCard);
-    
-    // If previous card was penalty and current penalty count is 0, 
-    // it means we're starting a new penalty chain
-    if (isPrevCardPenalty && gameState.activePenaltyCount === 0) {
-      if (isJoker(prevCard)) {
-        currentPenaltyForAction = 5; // Joker penalty
-      } else if (prevCard.v === 2) {
-        currentPenaltyForAction = 2;
-      } else if (prevCard.v === 3) {
-        currentPenaltyForAction = 3;
-      }
-    }
 
     const actionResult = getNextAction({
       prevCard: gameState.currentCard,
