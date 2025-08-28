@@ -107,15 +107,16 @@ export const handlePaymentWebhook = async (req, res) => {
 };
 
 const sendTransactionNotification = async (req, userId, payload) => {
-  req.sendToUser(userId, payload);
+  const user = await User.findOne({ uid: userId });
 
   await sendPushNotification(
-    userId,
+    user.fcmToken, // first argument matches userId/token
     payload.title || 'Transaction Update',
     payload.message || 'Your transaction status has changed',
     {
-      type: 'transaction',
+      type: 'TRANSACTION',
       ...payload.data,
     },
   );
 };
+

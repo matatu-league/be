@@ -39,6 +39,14 @@ wss.on('connection', (ws: ExtendedWebSocket) => {
 
 // MongoDB Connection
 
+// Serve everything in the public folder
+app.use(express.static("public"));
+
+// Optional: make sure "/" loads index.html by default
+app.get("/", (req, res) => {
+  res.sendFile("index.html", { root: "public" });
+});
+
 app.use('/api', router);
 
 const seedDefaultPrize = async () => {

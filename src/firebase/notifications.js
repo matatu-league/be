@@ -1,13 +1,56 @@
 const admin = require('firebase-admin');
-const { sendPushNotification } = require('../utils/pushNotifications');
 const { default: User } = require('../models/User');
+
+
+async function sendPushNotification({
+  token,
+  type,
+  data = {},
+}) {
+  try {
+    // Convert all data values to strings as Firebase requires
+    const stringifiedData = {};
+
+    // Add the type and channelId
+    stringifiedData.type = type;
+    // stringifiedData.channelId = getChannelIdForType(type);
+
+    // Convert all other data properties to strings
+    Object.entries(data).forEach(([key, value]) => {
+      if (value !== null && value !== undefined) {
+        stringifiedData[key] =
+          typeof value === 'string' ? value : JSON.stringify(value);
+      }
+    });
+
+    const message = {
+      data: stringifiedData, // Now this is properly typed as Record<string, string>
+      token,
+    };
+
+    const response = await admin.messaging().send(message);
+    console.log('Push notification sent successfully:', response);
+    return { success: true, response };
+  } catch (error) {
+    if (error instanceof Error) {
+      console.error('Error sending push notification:', error.message);
+      return { success: false, error: error.message };
+    }
+
+    return { success: false, error: 'Unknown error occurred' };
+  }
+}
+
 
 // 1. Game Request
 const sendGameRequestNotification = async ({ uid, requestId, stake }) => {
+  
+  const user = await User.findOne({ uid });
+
   if (user.uid.match('ai_bot')) {
     return;
   }
-  const user = await User.findOne({ uid });
+
   if (!user || !user.fcmToken) {
     throw new Error('User not found or FCM token missing');
   }

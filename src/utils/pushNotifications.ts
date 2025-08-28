@@ -23,7 +23,7 @@ export async function sendPushNotification({
 
     // Add the type and channelId
     stringifiedData.type = type;
-    stringifiedData.channelId = getChannelIdForType(type);
+    // stringifiedData.channelId = getChannelIdForType(type);
 
     // Convert all other data properties to strings
     Object.entries(data).forEach(([key, value]) => {
@@ -51,89 +51,5 @@ export async function sendPushNotification({
   }
 }
 
-// Helper function to determine channel ID based on notification type
-function getChannelIdForType(type: string): string {
-  switch (type) {
-    case 'GAME_REQUEST':
-      return 'game_requests';
-    case 'LIVES_UPDATE':
-      return 'lives_updates';
-    default:
-      return 'general';
-  }
-}
 
-// Enhanced version with avatar support for game requests
-export async function sendGameRequestNotification({
-  token,
-  title,
-  body,
-  gameId,
-  playerId,
-  playerName,
-  avatarUrl,
-  priority = 'normal',
-}: {
-  token: string;
-  title: string;
-  body: string;
-  gameId: string;
-  playerId: string;
-  playerName: string;
-  avatarUrl?: string;
-  priority?: 'normal' | 'high';
-}): Promise<{
-  success: boolean;
-  response?: string;
-  error?: string;
-}> {
-  if (!token) return;
-  return sendPushNotification({
-    token,
-    type: 'GAME_REQUEST',
-    title,
-    body,
-    data: {
-      gameId,
-      playerId,
-      playerName,
-      avatarUrl: avatarUrl || '',
-      priority,
-      timestamp: Date.now().toString(),
-    },
-  });
-}
 
-// Enhanced version for lives updates
-export async function sendLivesUpdateNotification({
-  token,
-  title,
-  body,
-  livesCount,
-  maxLives,
-  nextLifeTime,
-}: {
-  token: string;
-  title: string;
-  body: string;
-  livesCount: number;
-  maxLives: number;
-  nextLifeTime?: number;
-}): Promise<{
-  success: boolean;
-  response?: string;
-  error?: string;
-}> {
-  return sendPushNotification({
-    token,
-    type: 'LIVES_UPDATE',
-    title,
-    body,
-    data: {
-      livesCount: livesCount.toString(),
-      maxLives: maxLives.toString(),
-      nextLifeTime: nextLifeTime?.toString() || '',
-      timestamp: Date.now().toString(),
-    },
-  });
-}

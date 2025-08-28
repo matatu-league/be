@@ -148,10 +148,32 @@ export const updateUser = async (req, res) => {
   const updateData = req.body;
 
   try {
+    console.log('Phone number already in use by another user====', updateData);
+    // If phone number is being updated, check for duplicates
+    if (updateData.phoneNumber) {
+      const existingUser = await User.findOne({
+        phoneNumber: updateData.phoneNumber,
+        uid: { $ne: uid }, // exclude the current user
+      });
+      
+
+      if (existingUser) {
+        console.log('Phone number already in use by another user====');
+        
+        return res
+          .status(400)
+          .json({ message: 'Phone number already in use by another user' });
+      }
+    }
+
+    // Update user after validation
     const user = await User.findOneAndUpdate({ uid }, updateData, {
       new: true,
     });
-    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
 
     res.json({ success: true, user });
   } catch (err) {
