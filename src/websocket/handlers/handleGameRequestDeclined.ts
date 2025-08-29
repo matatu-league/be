@@ -1,6 +1,5 @@
 // import { deleteBattleByRequestId } from '../../controllers/battle.controller';
 import { WebSocketMessageType } from '../../types/messageTypes';
-// import { sendPushNotification } from '../../utils/pushNotifications';
 import { clients, pendingRequests } from '../state';
 import { WsRequestProps } from '../types';
 

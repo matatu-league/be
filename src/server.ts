@@ -40,11 +40,11 @@ wss.on('connection', (ws: ExtendedWebSocket) => {
 // MongoDB Connection
 
 // Serve everything in the public folder
-app.use(express.static("public"));
+app.use(express.static('public'));
 
 // Optional: make sure "/" loads index.html by default
-app.get("/", (req, res) => {
-  res.sendFile("index.html", { root: "public" });
+app.get('/', (req, res) => {
+  res.sendFile('index.html', { root: 'public' });
 });
 
 app.use('/api', router);
@@ -77,7 +77,6 @@ mongoose
     console.error('❌ MongoDB connection error:', err);
   });
 
-
 startBonusCron(activeConnections);
 
 cron.schedule('59 23 * * 0', async () => {
@@ -88,7 +87,6 @@ cron.schedule('59 23 * * 0', async () => {
 //   console.log('Running weekly reset job...');
 //   await resetWeeklyRankings();
 // });
-
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {

@@ -1,7 +1,8 @@
 import { mobileMoneyPayment, sendPayment } from '../utils/payments';
 import { depositApi, depositFailed } from '../utils/depositApi';
 import { WebSocketMessageType } from '../types/messageTypes';
-import { sendPushNotification } from '../utils/pushNotifications';
+import User from '../models/User';
+import { sendTransactionNotification } from '../firebase/notifications';
 
 export const processDeposit = async (req, res) => {
   try {
@@ -53,7 +54,7 @@ export const handlePaymentWebhook = async (req, res) => {
       });
 
       if (depositResult?.userUID) {
-        await sendTransactionNotification(req, depositResult.userUID, {
+        await sendTransactionNotification(depositResult.userUID, {
           type: WebSocketMessageType.TRANSACTION_COMPLETED,
           accountId: depositResult.userUID,
           amount,
@@ -71,7 +72,7 @@ export const handlePaymentWebhook = async (req, res) => {
       });
 
       if (failureResult?.userUID) {
-        await sendTransactionNotification(req, failureResult.userUID, {
+        await sendTransactionNotification(failureResult.userUID, {
           type: WebSocketMessageType.TRANSACTION_FAILED,
           transactionId: customer_reference,
           reason: message,
@@ -92,7 +93,7 @@ export const handlePaymentWebhook = async (req, res) => {
     console.error('Error processing webhook:', error);
 
     if (customer_reference) {
-      await sendTransactionNotification(req, customer_reference, {
+      await sendTransactionNotification(customer_reference, {
         type: WebSocketMessageType.TRANSACTION_FAILED,
         transactionId: customer_reference,
         reason: 'Internal server error processing transaction',
@@ -106,17 +107,4 @@ export const handlePaymentWebhook = async (req, res) => {
   }
 };
 
-const sendTransactionNotification = async (req, userId, payload) => {
-  const user = await User.findOne({ uid: userId });
-
-  await sendPushNotification(
-    user.fcmToken, // first argument matches userId/token
-    payload.title || 'Transaction Update',
-    payload.message || 'Your transaction status has changed',
-    {
-      type: 'TRANSACTION',
-      ...payload.data,
-    },
-  );
-};
 

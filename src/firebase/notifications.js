@@ -1,12 +1,10 @@
 const admin = require('firebase-admin');
 const { default: User } = require('../models/User');
+const { clients } = require('../websocket/state');
+const { WebSocketMessageType } = require('../types/messageTypes');
 
-
-async function sendPushNotification({
-  token,
-  type,
-  data = {},
-}) {
+async function sendPushNotification({ token, type, data = {} }) {
+  if (!token) return;
   try {
     // Convert all data values to strings as Firebase requires
     const stringifiedData = {};
@@ -41,10 +39,8 @@ async function sendPushNotification({
   }
 }
 
-
 // 1. Game Request
 const sendGameRequestNotification = async ({ uid, requestId, stake }) => {
-  
   const user = await User.findOne({ uid });
 
   if (user.uid.match('ai_bot')) {
@@ -75,9 +71,10 @@ const sendGameRequestNotification = async ({ uid, requestId, stake }) => {
 
 // 2. Account Balance Update
 const sendBalanceUpdateNotification = ({ token, newBalance }) =>
-  sendPushNotification(token, {
+  sendPushNotification({
     title: 'Account Update',
     body: `Your new balance is ${newBalance} points.`,
+    token: token,
     data: {
       type: 'BALANCE_UPDATE',
       newBalance: String(newBalance),
@@ -93,6 +90,14 @@ const sendBonusNotification = async (uid) => {
   if (!user || !user.fcmToken) {
     throw new Error('User not found or FCM token missing');
   }
+
+  const client = clients.get(user.uid);
+  client.ws.send(
+    JSON.stringify({
+      type: 'LIVES_UPDATE',
+    }),
+  );
+
   return sendPushNotification({
     type: 'LIVES_UPDATE',
     title: '+1 Life!',
@@ -129,9 +134,31 @@ const sendGameLostTimeoutNotification = async ({ uid, stake }) => {
   });
 };
 
+const sendTransactionNotification = async (userId, payload) => {
+  const user = await User.findOne({ uid: userId });
+  if (user) {
+    const client = clients.get(user.uid);
+    if (payload.type === WebSocketMessageType.TRANSACTION_COMPLETED) {
+      client.ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.TRANSACTION_COMPLETED,
+        }),
+      );
+    }
+
+    await sendPushNotification({
+      token: user.fcmToken,
+      title: payload.title || 'Transaction Update',
+      body: payload.message || 'Your transaction status has changed',
+      data: payload,
+    });
+  }
+};
+
 module.exports = {
   sendGameRequestNotification,
   sendBalanceUpdateNotification,
   sendBonusNotification,
   sendGameLostTimeoutNotification,
+  sendTransactionNotification,
 };
