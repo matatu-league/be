@@ -264,7 +264,7 @@ export const createAIUsers = async () => {
       // Broadcast the AI clients once after registration
       setTimeout(async () => {
         try {
-          await broadcastOnlineUsers();
+          broadcastOnlineUsers();
           console.log('📡 Broadcasted AI clients to all users');
         } catch (error) {
           console.error('❌ Error broadcasting AI clients:', error);

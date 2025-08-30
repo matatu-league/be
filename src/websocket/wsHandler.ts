@@ -1,6 +1,4 @@
-import { log } from 'console';
 import { WebSocketMessageType } from '../types/messageTypes';
-// import { handleAIGameRequest } from './ai/aiIntegration';
 import { handleAIGameRequest, manageAIMove } from './aiPlayer';
 import { handleGameRequest } from './handlers/handleGameRequest';
 import { handleGameRequestAccepted } from './handlers/handleGameRequestAccepted';
@@ -11,12 +9,9 @@ import { handleOnlineUsersRequest } from './handlers/handleOnlineUsersRequest';
 import { handlePlayerReady } from './handlers/handlePlayerReady';
 import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { handleMove } from './handlers/moves';
-import { handleDisconnect } from './wsUtil';
 import { WebSocket } from 'ws';
 
 export const handleWebSocketConnection = (ws: WebSocket) => {
-  console.log('New client connected');
-
   ws.on('message', async (message: string) => {
     try {
       const payload = JSON.parse(message);
@@ -95,9 +90,5 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
         );
       }
     }
-  });
-
-  ws.on('close', () => {
-    handleDisconnect(ws as any);
   });
 };

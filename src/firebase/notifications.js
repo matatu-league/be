@@ -3,15 +3,14 @@ const { default: User } = require('../models/User');
 const { clients } = require('../websocket/state');
 const { WebSocketMessageType } = require('../types/messageTypes');
 
-async function sendPushNotification({ token, type, data = {} }) {
+const sendPushNotification = async ({ token, type, title, body, data = {} })=> {
   if (!token) return;
   try {
     // Convert all data values to strings as Firebase requires
     const stringifiedData = {};
 
-    // Add the type and channelId
+    // Add the type
     stringifiedData.type = type;
-    // stringifiedData.channelId = getChannelIdForType(type);
 
     // Convert all other data properties to strings
     Object.entries(data).forEach(([key, value]) => {
@@ -22,7 +21,11 @@ async function sendPushNotification({ token, type, data = {} }) {
     });
 
     const message = {
-      data: stringifiedData, // Now this is properly typed as Record<string, string>
+      notification: {
+        title: title || 'Notification',
+        body: body || '',
+      },
+      data: stringifiedData,
       token,
     };
 
@@ -30,14 +33,183 @@ async function sendPushNotification({ token, type, data = {} }) {
     console.log('Push notification sent successfully:', response);
     return { success: true, response };
   } catch (error) {
-    if (error instanceof Error) {
-      console.error('Error sending push notification:', error.message);
-      return { success: false, error: error.message };
+    console.error('Error sending push notification:', error.message);
+
+    if (
+      error.code === 'messaging/invalid-argument' ||
+      error.code === 'messaging/registration-token-not-registered'
+    ) {
+      // Clean up invalid token
+      await User.updateOne({ fcmToken: token }, { $unset: { fcmToken: "" } });
+      console.log(`Removed invalid FCM token: ${token}`);
     }
 
-    return { success: false, error: 'Unknown error occurred' };
+    return { success: false, error: error.message };
   }
 }
+
+
+// 🎉 Generate congratulatory message based on position and prizes
+const generateCongratsMessage = (
+  player,
+) => {
+  const { position, prize, username } = player;
+  const name = username || 'Champion';
+
+  // Top 3 positions get special messages
+  if (position === 1) {
+    return {
+      title: '🏆 CHAMPION! 🏆',
+      body: `Congratulations ${name}! You've claimed 1st place and won ${
+        prize?.coins?.toLocaleString() || 0
+      } coins! You're the ultimate champion!`,
+    };
+  }
+
+  if (position === 2) {
+    return {
+      title: '🥈 RUNNER-UP! 🥈',
+      body: `Amazing work ${name}! 2nd place secured with ${
+        prize?.coins?.toLocaleString() || 0
+      } coins! You're a true competitor!`,
+    };
+  }
+
+  if (position === 3) {
+    return {
+      title: '🥉 THIRD PLACE! 🥉',
+      body: `Well done ${name}! 3rd place finish earns you ${
+        prize?.coins?.toLocaleString() || 0
+      } coins! Excellent performance!`,
+    };
+  }
+
+  // Top 10 positions
+  if (position <= 10) {
+    const reward = prize?.coins
+      ? `${prize.coins.toLocaleString()} coins`
+      : `${prize?.points || 0} points`;
+    return {
+      title: '🎯 TOP 10 FINISH! 🎯',
+      body: `Great job ${name}! You finished #${position} and earned ${reward}! Keep up the great work!`,
+    };
+  }
+
+  // Top 20 positions
+  if (position <= 20) {
+    const reward = prize?.coins
+      ? `${prize.coins.toLocaleString()} coins`
+      : `${prize?.points || 0} points`;
+    return {
+      title: '⭐ TOP 20 ACHIEVER! ⭐',
+      body: `Congratulations ${name}! Position #${position} earned you ${reward}! You're among the elite players!`,
+    };
+  }
+
+  // Default message for other positions
+  const reward = prize?.coins
+    ? `${prize.coins.toLocaleString()} coins`
+    : `${prize?.points || 0} points`;
+  return {
+    title: '🎊 CONGRATULATIONS! 🎊',
+    body: `Well played ${name}! You finished #${position} and earned ${reward}! Thank you for participating!`,
+  };
+};
+
+const sendCongratulatoryNotifications = async (
+  players,
+)=>{
+  if (!players.length) {
+    console.log('No players to notify');
+    return { sent: 0, failed: 0, results: [] };
+  }
+
+  console.log(
+    `🚀 Sending congratulatory notifications to ${players.length} players...`,
+  );
+
+  const results = [];
+  let sentCount = 0;
+  let failedCount = 0;
+
+  // Send notifications concurrently (in batches to avoid overwhelming the service)
+  const batchSize = 10;
+  for (let i = 0; i < players.length; i += batchSize) {
+    const batch = players.slice(i, i + batchSize);
+
+    const batchPromises = batch.map(async (player) => {
+      // Skip if user doesn't have FCM token
+      if (!player.fcmToken) {
+        console.log(`Skipping ${player.username || player._id} - No FCM token`);
+        return {
+          player: player.username,
+          success: false,
+          reason: 'No FCM token',
+        };
+      }
+
+      try {
+        const { title, body } = generateCongratsMessage(player);
+
+        const client = clients.get(player.uid);
+
+        if (client?.ws) {
+          client.ws.send(
+            JSON.stringify({
+              type: 'LIVES_UPDATE',
+            }),
+          );
+        }
+        await sendPushNotification({
+          token: player.fcmToken,
+          type: 'PRIZE_CONGRATULATIONS',
+          title,
+          body,
+          data: {
+            position: player.position.toString(),
+            coins: player.prize?.coins?.toString() || '0',
+            points: player.prize?.points?.toString() || '0',
+            range: player.prize?.range || '',
+            userId: player._id.toString(),
+            timestamp: new Date().toISOString(),
+          },
+        });
+      } catch (error) {
+ 
+        console.error(
+          `Error sending to ${player.username || player._id}:`,
+          error,
+        );
+      }
+    });
+
+    // Wait for batch to complete before processing next batch
+    const batchResults = await Promise.allSettled(batchPromises);
+    results.push(
+      ...batchResults.map((r) =>
+        r.status === 'fulfilled'
+          ? r.value
+          : { success: false, error: 'Promise rejected' },
+      ),
+    );
+
+    // Small delay between batches to avoid rate limiting
+    if (i + batchSize < players.length) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  console.log(
+    `📊 Notification Summary: ${sentCount} sent, ${failedCount} failed`,
+  );
+
+  return {
+    sent: sentCount,
+    failed: failedCount,
+    results,
+  };
+}
+
 
 // 1. Game Request
 const sendGameRequestNotification = async ({ uid, requestId, stake }) => {
@@ -92,11 +264,14 @@ const sendBonusNotification = async (uid) => {
   }
 
   const client = clients.get(user.uid);
-  client.ws.send(
-    JSON.stringify({
-      type: 'LIVES_UPDATE',
-    }),
-  );
+
+  if (client?.ws) {
+    client.ws.send(
+      JSON.stringify({
+        type: 'LIVES_UPDATE',
+      }),
+    );
+  }
 
   return sendPushNotification({
     type: 'LIVES_UPDATE',
@@ -161,4 +336,5 @@ module.exports = {
   sendBonusNotification,
   sendGameLostTimeoutNotification,
   sendTransactionNotification,
+  sendCongratulatoryNotifications
 };

@@ -1,7 +1,7 @@
 import { WebSocket } from 'ws';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { clients, gameStates, PLAY_TIMEOUT_DURATION } from './state';
-import { ClientsMap, PlayerData } from './types';
+import { ClientsMap, ExtendedWebSocket, PlayerData } from './types';
 import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
 import { sendGameLostTimeoutNotification } from '../firebase/notifications';
@@ -85,13 +85,13 @@ interface HandleDisconnectProps {
   clients: ClientsMap;
 }
 
-export const handleDisconnect = async ({
-  ws,
-}: HandleDisconnectProps): Promise<void> => {
+export const handleDisconnect = async (
+  ws: ExtendedWebSocket,
+) => {
   if (ws?.uid) {
     clients.delete(ws.uid);
     console.log(`Player ${ws.uid} disconnected`);
-    await broadcastOnlineUsers();
+    broadcastOnlineUsers();
   }
 };
 

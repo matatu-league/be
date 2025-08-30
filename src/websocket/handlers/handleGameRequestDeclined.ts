@@ -24,18 +24,4 @@ export const handleGameRequestDeclined = async (payload: WsRequestProps) => {
       }),
     );
   }
-
-  // if (request.isBattle) {
-  //   await sendPushNotification(
-  //     request.user.uid, // sender of the challenge
-  //     'Ooops Battle Declined!',
-  //     `${request.opponent.username} has declined your battle request.`,
-  //     {
-  //       type: 'BATTLE_REQUEST_DECLINED',
-  //       requestId,
-  //       opponentId: request.opponent.uid,
-  //     },
-  //   );
-  //   await deleteBattleByRequestId(requestId);
-  // }
 };

@@ -24,10 +24,7 @@ const wss = new WebSocketServer({ server });
 app.use(cors());
 app.use(express.json());
 
-// Store active connections with user mapping
-const activeConnections = new Map(); // userId -> WebSocket
-
-// startHeartbeatCleanup(wss);
+startHeartbeatCleanup(wss);
 
 wss.on('connection', (ws: ExtendedWebSocket) => {
   ws.isAlive = true; // Initialize isAlive
@@ -77,7 +74,7 @@ mongoose
     console.error('❌ MongoDB connection error:', err);
   });
 
-startBonusCron(activeConnections);
+startBonusCron();
 
 cron.schedule('59 23 * * 0', async () => {
   await resetWeeklyRankings();

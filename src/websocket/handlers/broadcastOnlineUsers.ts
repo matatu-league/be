@@ -10,7 +10,7 @@ interface BroadcastMessage {
 }
 
 // Implementation
-export const broadcastOnlineUsers = async (): Promise<void> => {
+export const broadcastOnlineUsers = () => {
   const onlineUsers: PublicPlayerData[] = Array.from(clients.entries())
     .filter(([uid]) => uid) // Only include entries with valid UIDs
     .map(([uid, { username, avatar, balance, stake }]) => ({

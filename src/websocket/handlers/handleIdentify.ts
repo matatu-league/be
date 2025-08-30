@@ -24,12 +24,12 @@ const isGameExpired = (gameState: any): boolean => {
   return gameState.turnExpiresAt && now > gameState.turnExpiresAt;
 };
 
-const handleExpiredGame = async (
+const handleExpiredGame = (
   ws: any,
   uid: string,
   gameId: string,
   playerData: any,
-): Promise<void> => {
+) => {
   console.log(`🕐 Game ${gameId} expired, cleaning up for player ${uid}`);
 
   ws.uid = uid;
@@ -42,7 +42,7 @@ const handleExpiredGame = async (
 
   gameStates.delete(gameId);
   playerGameMap.delete(uid);
-  await broadcastOnlineUsers();
+  broadcastOnlineUsers();
 };
 
 // Helper function to resume move timeout with fresh time
@@ -221,17 +221,12 @@ const handleExistingGame = async (
     return 'handled';
   }
 
-
   // Valid game - handle reconnection
   await handleReconnection(ws, uid, gameId, gameState, playerData);
   return 'handled';
 };
 
-const handleNewUser = async (
-  ws: any,
-  uid: string,
-  playerData: any,
-): Promise<void> => {
+const handleNewUser = (ws: any, uid: string, playerData: any) => {
   console.log(`🆕 New user ${uid} connecting`);
 
   ws.uid = uid;
@@ -242,7 +237,7 @@ const handleNewUser = async (
     message: { type: WebSocketMessageType.IDENTIFY },
   });
 
-  await broadcastOnlineUsers();
+  broadcastOnlineUsers();
 };
 
 // Main implementation
@@ -267,7 +262,6 @@ export const handleIdentify = async ({
       });
       return;
     }
-
 
     // Create player data object with database values
     const playerData = {
