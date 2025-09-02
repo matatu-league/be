@@ -10,7 +10,6 @@ import { registerClient, sendToClient } from '../wsUtil';
 import { GameState, HandleIdentifyProps } from '../types';
 import User, { UserType } from '../../models/User'; // Import the User model
 import { endGame } from './endGame'; // Import endGame function
-import '../initialState';
 import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
 import { testSuitSelector } from '../initialState';
 
@@ -318,11 +317,11 @@ export const handleIdentify = async ({
     }
 
     // Check for existing game
-    const gameId = 'hgsru70cbilk794omf8z1' || playerGameMap.get(uid);
+    const gameId = playerGameMap.get(uid);
     if (gameId) {
-      gameStates.set('hgsru70cbilk794omf8z1', testSuitSelector);
+      // gameStates.set('hgsru70cbilk794omf8z1', testSuitSelector);
 
-      console.log();
+      // console.log();
 
       const result = await handleExistingGame(ws, uid, gameId, playerData);
 

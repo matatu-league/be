@@ -5,7 +5,7 @@ import {
   MoveValidationParams,
   NextActionResult,
   Suit,
-} from '../src/websocket/types';
+} from '../websocket/types';
 
 // import {Card, MoveValidationParams, NextActionResult, Suit} from '@types';
 

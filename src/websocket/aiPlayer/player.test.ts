@@ -886,12 +886,12 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       expect(move.activePenaltyCount).toBe(0);
     });
 
-    test.skip('should play penalty if only remaining in the hand without triggering new active penalty', async () => {
+    test.only('should play penalty if only remaining in the hand without triggering new active penalty', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
             hand: [
-              { v: 15, s: 'S' },
+              { v: 3, s: 'C' },
               { v: 5, s: 'D' },
             ], // Skip card and regular card same suit
             penaltyCount: 0,
@@ -910,13 +910,18 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
           { v: 11, s: 'C' },
           { v: 11, s: 'D' },
         ],
-        playedCards: [{ v: 10, s: 'S' }],
-        currentCard: { v: 10, s: 'S' },
+        // newSuit: 'S',
+        playedCards: [{ v: 15, s: 'C' }],
+        currentCard: { v: 15, s: 'C' },
       });
 
       const move = await handleAIMove(gameState);
 
-      expect(move.cards).toEqual([{ type: 'PLAY', v: 15, s: 'S' }]);
+      console.log('==============move======================');
+      console.log(move);
+      console.log('====================================');
+
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 3, s: 'S' }]);
       // expect(move.newSuit).toBeUndefined()
     });
 

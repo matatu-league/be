@@ -32,7 +32,7 @@ jest.mock('./gameEndValidations', () => ({
   checkGameEndConditions: jest.fn(),
 }));
 
-jest.mock('../../../../rules/rules', () => ({
+jest.mock('../../../rules/rules', () => ({
   getNextAction: jest.fn(),
 }));
 
@@ -102,7 +102,7 @@ describe('handleMove', () => {
     const { validateMove } = require('./validation');
     const { drawCards, validateDeckState } = require('./reshuffle');
     const { checkGameEndConditions } = require('./gameEndValidations');
-    const { getNextAction } = require('../../../../rules/rules');
+    const { getNextAction } = require('../../../rules/rules');
 
     validateMove.mockReturnValue({ isValid: true });
     validateDeckState.mockReturnValue({ isValid: true });

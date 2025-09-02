@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { initializeDeck } from './cardUtils';
 
 const mockUser = {

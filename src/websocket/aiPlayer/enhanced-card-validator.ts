@@ -1,4 +1,4 @@
-import { getNextAction, NextActionType } from '../../../rules/rules';
+import { getNextAction, NextActionType } from '../../rules/rules';
 
 interface Card {
   v: number;

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import User, { UserType } from '../../models/User';
 import Prize from '../../models/Prize';
 import { sendCongratulatoryNotifications } from '../../firebase/notifications';

@@ -1,6 +1,6 @@
 // penaltyManager.ts
 import { GameState, CardType } from '../../types';
-import { getNextAction } from '../../../../rules/rules';
+import { getNextAction } from '../../../rules/rules';
 
 export interface PenaltyContext {
   shouldClearPenalty: boolean;

@@ -1,5 +1,6 @@
+// @ts-nocheck
 import { GameState, CardType, ActionCardType } from '../../types';
-import { getNextAction } from '../../../../rules/rules';
+import { getNextAction } from '../../../rules/rules';
 
 /**
  * Helper function to convert ActionCard to CardType

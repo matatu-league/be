@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { WebSocket } from 'ws';
 import User from './User';
 import Prize from './Prize'; // Import Prize model

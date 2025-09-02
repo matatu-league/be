@@ -14,7 +14,7 @@ export interface AIConfig {
 
 
 export interface AIDecision {
-  cards?: ActionCardType[];
+  // cards?: ActionCardType[];
   newSuit?: Suit;
   activePenaltyCount?: number;
   drawCount?: number;
@@ -361,12 +361,6 @@ export interface GameRules {
     nextPlayerPenaltyCount: number;
   }) => { valid: boolean; action?: string; type?: string; nextPlayerPenaltyCount?: number; currentPenaltyCount?: number; message?: string };
 }
-
-export type MoveAction = {
-  v?: number;
-  s?: Suit;
-  type: 'PLAY' | 'DRAW';
-};
 
 export interface AIDecision {
   cards?: MoveAction[];

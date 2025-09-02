@@ -64,6 +64,9 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
           break;
 
         case WebSocketMessageType.ONLINE_USERS:
+          console.log('====================================');
+          console.log('====ONLINE_USERS===');
+          console.log('====================================');
           await handleOnlineUsersRequest(ws);
           break;
 

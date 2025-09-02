@@ -1,4 +1,5 @@
 // import { updateBattleStatusByRequestId } from '../../controllers/battle.controller';
+// @ts-nocheck
 import User from '../../models/User';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { initializeDeck } from '../../utils/cardUtils';

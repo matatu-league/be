@@ -6,10 +6,10 @@ import {
     validateMove
   } from './validation';
   import { GameState, CardType, ActionCardType } from '../../types';
-  import { getNextAction } from '../../../../rules/rules';
+  import { getNextAction } from '../../../rules/rules';
   
   // Mock the rules module
-  jest.mock('../../../../rules/rules', () => ({
+  jest.mock('../../../rules/rules', () => ({
     getNextAction: jest.fn(),
   }));
 

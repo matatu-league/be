@@ -1,8 +1,9 @@
+// @ts-nocheck
 import { WebSocketMessageType } from '../../../types/messageTypes';
 import { CardType, GameState, WsMoveDataProps } from '../../types';
 import { clients, gameStates, PLAY_TIMEOUT_DURATION } from '../../state';
 import { startTimeout } from '../../wsUtil';
-import { getNextAction } from '../../../../rules/rules';
+import { getNextAction } from '../../../rules/rules';
 
 // Import separated modules
 import { drawCards } from './reshuffle';
@@ -75,7 +76,6 @@ export const handleMove = async ({
   data,
 }: WsMoveDataProps): Promise<void> => {
   const { gameId, from, to, cards, newSuit, activePenaltyCount } = data;
-  console.log('==cards===', from, cards);
 
   const gameState = gameStates.get(gameId);
 

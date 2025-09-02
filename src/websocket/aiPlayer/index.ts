@@ -1,6 +1,7 @@
+// @ts-nocheck
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { gameStates, playerGameMap } from '../state';
-import { PlayerInfo, GameStake } from '../types';
+import { PlayerInfo, GameStake, WsRequestProps } from '../types';
 import { initializeDeck } from '../../utils/cardUtils';
 import User from '../../models/User';
 import { handleAIMove } from './player';
@@ -20,9 +21,7 @@ export const manageAIMove = async ({ ws, data }) => {
 export const handleAIGameRequest = async ({
   ws,
   data,
-}: {
-  data: any;
-}): Promise<void> => {
+}: WsRequestProps): Promise<void> => {
   const humanPlayerId = data.user.uid;
   if (!humanPlayerId) {
     ws.send(

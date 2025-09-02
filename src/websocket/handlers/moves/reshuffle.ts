@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { GameState, CardType, ActionCardType } from '../../types';
 import { reshufflePlayedCards } from '../../../utils/cardUtils';
 

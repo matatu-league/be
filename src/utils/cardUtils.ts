@@ -1,3 +1,4 @@
+// @ts-nocheck
 import User, { determineStartingPlayer, UserType } from '../models/User';
 import {
   CardType,

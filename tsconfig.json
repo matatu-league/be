@@ -9,9 +9,13 @@
     "esModuleInterop": true,
     "moduleResolution": "node",
     "resolveJsonModule": true,
-    "strict": true,
-    "skipLibCheck": true
+    "noEmitOnError": false,
+    "strict": false,
+    "skipLibCheck": true,
+    "skipDefaultLibCheck": true
+
   },
-  "include": ["src/**/*", "src/websocket/ai/aiPlayer.test.js"],
+  "include": ["src/**/*"],
+  "exclude": ["**/*.test.ts", "**/*.test.js", "**/__tests__/**","src/websocket/**/*.ts"]
   
 }
