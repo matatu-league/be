@@ -143,6 +143,23 @@ export const getUser = async (req, res) => {
   }
 };
 
+export const deleteUser = async (req, res) => {
+  const { email } = req.params;
+
+  try {
+    const user = await User.findOneAndDelete({ email });
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    } else {
+      return res.json({ success: true, message: 'User account deleted' });
+    }
+  } catch (err) {
+    return res
+      .status(500)
+      .json({ message: 'Error deleting user', error: err.message });
+  }
+};
+
 export const updateUser = async (req, res) => {
   const { uid } = req.params;
   const updateData = req.body;

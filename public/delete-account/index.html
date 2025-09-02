@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delete My Account - Data Deletion Request</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="container">
+        <h1>🗑️ Delete My Account</h1>
+
+        <div class="success-message" id="successMessage"></div>
+        <div class="error-message" id="errorMessage"></div>
+
+        <div class="warning">
+            <strong>⚠️ Important:</strong> This action cannot be undone. Once you submit this request, all your account
+            data, including profile information, app data, and associated files will be permanently deleted within 30
+            days.
+        </div>
+
+        <form id="deletionForm">
+            <div class="form-group">
+                <label for="email">Email Address *</label>
+                <input type="email" id="email" name="email" required
+                    placeholder="Enter the email associated with your account">
+            </div>
+
+            <div class="form-group">
+                <label for="reason">Reason for deletion</label>
+                <select id="reason" name="reason">
+                    <option value="">Select a reason (optional)</option>
+                    <option value="no-longer-needed">No longer need the service</option>
+                    <option value="privacy-concerns">Privacy concerns</option>
+                    <option value="found-alternative">Found an alternative</option>
+                    <option value="poor-experience">Poor user experience</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="comments">Additional comments (optional)</label>
+                <textarea id="comments" name="comments" rows="4"
+                    placeholder="Any additional feedback or specific requests..."></textarea>
+            </div>
+
+            <button type="submit" class="btn" id="submitBtn">
+                Submit Deletion Request
+            </button>
+        </form>
+
+        <div class="info-section">
+            <h3>What happens next?</h3>
+            <ul>
+                <li>We'll process your request within 48 hours</li>
+                <li>You'll receive a confirmation email</li>
+                <li>Your data will be completely deleted within 30 days</li>
+                <li>This includes all personal information, app data, and files</li>
+                <li>Some data may be retained for legal compliance purposes only</li>
+            </ul>
+
+            <div class="contact-info">
+                <h4>Need help?</h4>
+                <p>Contact our support team: <a href="mailto:matatu.league@gmail.com">matatu.league@gmail.com</a></p>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+
+</html>
