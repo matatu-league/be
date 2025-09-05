@@ -24,7 +24,7 @@ const wss = new WebSocketServer({ server });
 app.use(cors());
 app.use(express.json());
 
-startHeartbeatCleanup(wss);
+// startHeartbeatCleanup(wss);
 
 wss.on('connection', (ws: ExtendedWebSocket) => {
   ws.isAlive = true; // Initialize isAlive

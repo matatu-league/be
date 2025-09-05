@@ -84,6 +84,7 @@ export const handleMove = async ({
 
   // Basic game state validations
   if (!gameState) {
+    
     ws.send(JSON.stringify({ type: 'ERROR', message: 'Game not found' }));
     return;
   }
@@ -224,7 +225,7 @@ export const handleMove = async ({
 
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
-  
+  console.log(JSON.stringify(cleanGameState, null, 2));
 
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {
@@ -239,7 +240,8 @@ export const handleMove = async ({
       //   playedCards: cleanGameState.playedCards.map(c => `${c.v}${c.s}`),
       //   deck: cleanGameState.deck.slice(0, 10).map(c => `${c.v}${c.s}`),
       // });
-      console.log(cleanGameState);
+      
+
 
       const client = clients.get(playerId);
       if (client?.ws?.readyState === 1) {

@@ -151,6 +151,9 @@ export async function initializeDeck({
     actions: [],
   };
 
+  // console.log('=========1'JSON.stringify(gameState, null, 2));
+  
+
   return { gameState };
 }
 

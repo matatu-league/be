@@ -79,6 +79,7 @@ export const handleAIGameRequest = async ({
       }
     }
 
+
     // Get specific AI opponent using data.opponent.uid
     if (!data.opponent.uid) {
       ws.send(
@@ -136,12 +137,15 @@ export const handleAIGameRequest = async ({
     gameStates.set(gameState.gameId, gameState);
 
     // Send response to human player
-    ws.send(
-      JSON.stringify({
-        type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-        data: { gameState },
-      }),
-    );
+    setTimeout(() => {
+      ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
+          data: { gameState },
+        }),
+      );
+    }, 3000);
+    
 
     console.log(`AI game created: ${gameState.gameId} vs ${aiPlayer.username}`);
   } catch (error) {
