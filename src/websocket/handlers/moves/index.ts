@@ -89,6 +89,10 @@ export const handleMove = async ({
     return;
   }
 
+  console.log('====================================');
+  console.log('RECEIVED MOVE:', { from, to, cards, newSuit, activePenaltyCount });
+  console.log('====================================');
+
   const isAiBot = gameState.currentTurn.match('ai_bot');
 
   if (!gameState.players[from]) {
@@ -225,7 +229,7 @@ export const handleMove = async ({
 
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
-  console.log(JSON.stringify(cleanGameState, null, 2));
+  console.log('====NEW====', cleanGameState);
 
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {

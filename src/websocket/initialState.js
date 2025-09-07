@@ -7,16 +7,8 @@ export const testSuitSelector = {
       id: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
       uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
       hand: [
-        { v: 11, s: 'C' },
-        { v: 3, s: 'H' },
-        { v: 4, s: 'H' },
-        { v: 5, s: 'H' },
-        { v: 7, s: 'H' },
-        { v: 8, s: 'H' },
-        { v: 9, s: 'H' },
-        { v: 10, s: 'H' },
-        { v: 11, s: 'H' },
-        { v: 15, s: 'D' },  
+        { v: 7, s: 'S' },
+        { v: 50, s: 'R' },
       ],
       username: 'swaibu',
       avatar: 53,
@@ -31,8 +23,8 @@ export const testSuitSelector = {
       id: 'ai_bot_cipher_002',
       uid: 'ai_bot_cipher_002',
       hand: [
-        { v: 5, s: 'S' },
         { v: 6, s: 'S' },
+        { v: 3, s: 'D' },
       ],
       username: 'Ainebyona',
       avatar: 48,
@@ -47,34 +39,46 @@ export const testSuitSelector = {
   status: 'STARTED',
   userId: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
   currentTurn: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
-  cuttingCard: { v: 6, s: 'H' },
+  cuttingCard: { v: 9, s: 'S' },
   deck: [
+    // Special (joker/red 50)
+
+    { v: 8, s: 'H' },
+
+    { v: 11, s: 'H' },
+
+    // Hearts
+    { v: 2, s: 'H' },
     // Diamonds
     { v: 2, s: 'D' },
     { v: 7, s: 'S' },
-    { v: 9, s: 'S' },
     { v: 12, s: 'S' },
     { v: 13, s: 'S' },
     { v: 7, s: 'C' },
-    { v: 15, s: 'H' },
+
     { v: 10, s: 'S' },
-  ],
-  ready: {},
-  playedCards: [
-    { v: 3, s: 'D' },
+    { v: 11, s: 'C' },
+    { v: 3, s: 'H' },
+
     { v: 4, s: 'D' },
     { v: 5, s: 'D' },
     { v: 6, s: 'D' },
     { v: 7, s: 'D' },
     { v: 9, s: 'D' },
     { v: 10, s: 'D' },
+    { v: 4, s: 'H' },
     { v: 11, s: 'D' },
+    { v: 9, s: 'H' },
     { v: 12, s: 'D' },
-
+    { v: 15, s: 'H' },
+  ],
+  ready: {},
+  playedCards: [
     // Spades
     { v: 2, s: 'S' },
     { v: 3, s: 'S' },
     { v: 4, s: 'S' },
+
 
     // Clubs
     { v: 2, s: 'C' },
@@ -82,24 +86,16 @@ export const testSuitSelector = {
     { v: 6, s: 'C' },
     { v: 9, s: 'C' },
     { v: 12, s: 'C' },
-    { v: 13, s: 'C' },
-
-    // Special (joker/red 50)
-    { v: 50, s: 'R' },
-
-
-    // Hearts
-    { v: 2, s: 'H' },
+    { v: 15, s: 'D' },
   ],
-  currentCard: { v: 15, type: 'PLAY', s: 'D' },
-  chosenSuit: 'C',
+  currentCard: { v: 15, s: 'D' },
+  chosenSuit: 'H',
   createdAt: '2025-08-24T17:42:13.133Z',
   stake: { amount: 25, charge: 0, points: 5 },
   activePenaltyCount: 0,
   isBattle: false,
-  turnExpiresAt: Date.now() + 13500,
+  turnExpiresAt: Date.now() + 113500,
 };
-
 
 // export const testSuitSelector2 = {
 //   gameId: 'hgsru70cbilk794omf8z1',

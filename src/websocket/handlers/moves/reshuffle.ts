@@ -18,7 +18,7 @@ export const handleDeckReshuffle = (gameState: GameState): void => {
   gameState.playedCards = [topCard];
   gameState.status = 'RESHUFFLING';
 
-  console.log('===AFTER RESHUFFLE====', gameState);
+  // console.log('===AFTER RESHUFFLE====', gameState);
 
   console.log(
     `Reshuffled ${reshuffledCount} cards back into deck. Deck size: ${gameState.deck.length}`,

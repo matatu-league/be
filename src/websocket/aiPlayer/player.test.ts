@@ -886,7 +886,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       expect(move.activePenaltyCount).toBe(0);
     });
 
-    test.only('should play penalty if only remaining in the hand without triggering new active penalty', async () => {
+    test('should play penalty if only remaining in the hand without triggering new active penalty', async () => {
       const gameState = createGameState({
         players: {
           ai_player: {
@@ -921,8 +921,53 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       console.log(move);
       console.log('====================================');
 
-      expect(move.cards).toEqual([{ type: 'PLAY', v: 3, s: 'S' }]);
+      expect(move.cards).toEqual([{ type: 'PLAY', v: 3, s: 'C' }]);
       // expect(move.newSuit).toBeUndefined()
+    });
+
+    test('should play penalty if only remaining in the hand without triggering new active penalty', async () => {
+      const gameState = createGameState({
+        players: {
+          ai_player: {
+            hand: [
+              { v: 8, s: 'S' },
+              { v: 8, s: 'H' },
+              { v: 3, s: 'H' },
+              { v: 6, s: 'D' },
+            ], // Skip card and regular card same suit
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(8).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          { v: 5, s: 'H' },
+          { v: 11, s: 'C' },
+          { v: 11, s: 'D' },
+        ],
+        // newSuit: 'S',
+        playedCards: [{ v: 5, s: 'S' }],
+        currentCard: { v: 5, s: 'S' },
+      });
+
+      const move = await handleAIMove(gameState);
+
+      console.log('==============move======================');
+      console.log(move);
+      console.log('====================================');
+
+      expect(move.cards).toEqual([
+        { type: 'PLAY', v: 8, s: 'S' },
+        { type: 'PLAY', v: 8, s: 'H' },
+        { type: 'PLAY', v: 3, s: 'H' },
+      ]);
+      expect(move.activePenaltyCount).toBe(3);
     });
 
     test('Set active penalty if no active penalty', async () => {

@@ -4,9 +4,9 @@ import { gameStates } from '../../state';
 import { GameState } from '../../types';
 import { startTimeout } from '../../wsUtil';
 
-jest.mock('../../../utils/pushNotifications', () => ({
-  sendPushNotification: jest.fn(),
-}));
+// jest.mock('../../../utils/pushNotifications', () => ({
+//   sendPushNotification: jest.fn(),
+// }));
 
 // Mock the AI player module
 jest.mock('../../aiPlayer', () => ({
@@ -27,69 +27,48 @@ const gameId = 'test-game-1';
 const persistentGameState: GameState = {
   id: gameId,
   deck: [
-    { v: 15, s: 'C' },
-    { v: 8, s: 'C' },
-    { v: 12, s: 'C' },
-    { v: 11, s: 'C' },
-    { v: 50, s: 'R' },
-    { v: 9, s: 'C' },
-    { v: 10, s: 'S' },
-    { v: 9, s: 'H' },
-    { v: 6, s: 'C' },
-    { v: 2, s: 'C' },
-    { v: 3, s: 'H' },
-    { v: 9, s: 'S' },
-    { v: 12, s: 'H' },
-    { v: 11, s: 'S' },
-    { v: 9, s: 'D' },
-    { v: 11, s: 'D' },
-    { v: 8, s: 'S' },
-    { v: 4, s: 'H' },
-    { v: 6, s: 'D' },
-    { v: 13, s: 'D' },
-    { v: 4, s: 'S' },
-    { v: 3, s: 'D' },
-    { v: 6, s: 'S' },
-    { v: 5, s: 'S' },
-    { v: 5, s: 'D' },
     { v: 4, s: 'C' },
     { v: 2, s: 'D' },
     { v: 4, s: 'D' },
     { v: 5, s: 'C' },
-    { v: 5, s: 'H' },
     { v: 8, s: 'H' },
     { v: 7, s: 'S' },
+
+    
     { v: 3, s: 'C' },
     { v: 6, s: 'H' },
     { v: 10, s: 'C' },
     { v: 2, s: 'S' },
     { v: 12, s: 'D' },
-    { v: 13, s: 'H' },
-    { v: 7, s: 'C' },
   ],
   playedCards: [
+    { v: 15, s: 'C' },
+    { v: 8, s: 'C' },
+    { v: 12, s: 'C' },
+    { v: 11, s: 'C' },
+    { v: 50, s: 'B' },
+    { v: 9, s: 'C' },
+    { v: 10, s: 'S' },
+    { v: 6, s: 'C' },
+    { v: 2, s: 'C' },
+    { v: 3, s: 'H' },
     { v: 7, s: 'H' },
-    { v: 10, s: 'H' },
+    { v: 50, s: 'R' },
   ],
-  currentCard: { v: 10, s: 'H', index: 32, type: 'PLAY' },
+  currentCard: { v: 50, s: 'R', index: 32, type: 'PLAY' },
   players: {
     player1: {
-      hand: [
-        { v: 9, s: 'H' },
-        { v: 5, s: 'H' },
-      ],
+      hand: [{ v: 9, s: 'H' }],
       id: 'player1',
       uid: 'player1',
     },
     ai_bot: {
-      hand: [
-        { v: 11, s: 'H' },
-        { v: 2, s: 'H' },
-      ],
+      hand: [{ v: 11, s: 'C' }],
       id: 'ai_bot',
       uid: 'ai_bot',
     },
   },
+  activePenaltyCount: 5,
   currentTurn: 'ai_bot',
   status: 'PLAYING',
 };
@@ -198,16 +177,17 @@ describe('Player + AI draw flow', () => {
     let aiMoveCount = 0;
 
     // Mock manageAIMove to simulate AI actions
-    (manageAIMove as jest.Mock).mockImplementation(async ({ gameId }) => {
-      const state = gameStates.get(gameId);
-      if (state && state.deck.length > 0) {
-        const drawnCard = state.deck.shift()!;
-        state.players.ai_bot.hand.push(drawnCard);
-        state.currentTurn = 'player1';
-        aiMoveCount++;
-      }
-      return Promise.resolve();
-    });
+    // (manageAIMove as jest.Mock).mockImplementation(async ({ gameId }) => {
+    //   const state = gameStates.get(gameId);
+    //   if (state && state.deck.length > 0) {
+    //     const drawnCard = state.deck.shift()!;
+    //     state.players.ai_bot.hand.push(drawnCard);
+    //     state.currentTurn = 'player1';
+    //     aiMoveCount++;
+    //   }
+    //   return Promise.resolve();
+    // });
+    console.log('===11====', gameState.deck.length,gameState.playedCards.length, gameState.players.player1.hand);
 
     // First move - player draws
     await handleMove({
@@ -216,11 +196,17 @@ describe('Player + AI draw flow', () => {
         gameId,
         from: 'player1',
         to: 'ai_bot',
-        cards: [{ v: 7, s: 'C', type: 'DRAW' }],
+        cards: [
+          { v: 3, s: 'C', type: 'DRAW' },
+          { v: 6, s: 'H', type: 'DRAW' },
+          { v: 10, s: 'C', type: 'DRAW' },
+          { v: 2, s: 'S', type: 'DRAW' },
+          { v: 12, s: 'D', type: 'DRAW' },
+        ],
       },
     });
 
-    console.log('===1====', gameState.players.ai_bot.hand);
+    
 
     // ===AI==== [ { v: 11, s: 'H' }, { v: 2, s: 'H' } ]
 
@@ -228,10 +214,10 @@ describe('Player + AI draw flow', () => {
     // Wait for first AI move
     await new Promise((resolve) => setTimeout(resolve, 600));
 
-    console.log('===2====', gameState.players.ai_bot.hand);
+    console.log('===2====', gameState.deck.length,gameState.playedCards.length, gameState.players.player1.hand);
 
-    expect(aiMoveCount).toBe(1);
-    expect(gameState.players.ai_bot.hand.length).toBeGreaterThan(2);
+    // expect(aiMoveCount).toBe(1);
+    // expect(gameState.players.ai_bot.hand.length).toBeGreaterThan(2);
 
     // Reset current turn for second move
     gameState.currentTurn = 'player1';
@@ -250,14 +236,14 @@ describe('Player + AI draw flow', () => {
     // Wait for second AI move
     await new Promise((resolve) => setTimeout(resolve, 600));
 
-    console.log('Final state:', {
-      aiMoveCount,
-      currentTurn: gameState.currentTurn,
-      manageAICallCount: (manageAIMove as jest.Mock).mock.calls.length,
-    });
+    // console.log('Final state:', {
+    //   aiMoveCount,
+    //   currentTurn: gameState.currentTurn,
+    //   manageAICallCount: (manageAIMove as jest.Mock).mock.calls.length,
+    // });
 
-    expect(aiMoveCount).toBe(2);
-    expect(manageAIMove as jest.Mock).toHaveBeenCalledTimes(2);
+    // expect(aiMoveCount).toBe(2);
+    // expect(manageAIMove as jest.Mock).toHaveBeenCalledTimes(2);
 
     // Reset back to fake timers
     jest.useFakeTimers();

@@ -148,17 +148,19 @@ const playCard = (card: Card, context: DrawPlayContext): PlayResult => {
     requiresSuitChoice =
       context.currentHand.length === 1 ||
       (gameState.activePenaltyCount === 0 &&
-        context.currentHand.filter(c => c.s === 'S' && !isAce(c)).length >= 2);
+        context.currentHand.filter((c) => c.s === 'S' && !isAce(c)).length >=
+          2);
   }
 
   const updatedGameState = {
     ...gameState,
     currentCard: card,
-    chosenSuit:
-      requiresSuitChoice
-        ? selectOptimalSuitWithMemory(gameState, playerId)
-        : gameState.chosenSuit,
-    activePenaltyCount: isAceOfSpadesPlay ? 0 : result.nextPlayerPenaltyCount || gameState.activePenaltyCount,
+    chosenSuit: requiresSuitChoice
+      ? selectOptimalSuitWithMemory(gameState, playerId)
+      : gameState.chosenSuit,
+    activePenaltyCount: isAceOfSpadesPlay
+      ? 0
+      : result.nextPlayerPenaltyCount || gameState.activePenaltyCount,
   };
 
   const continueTurn =
@@ -185,11 +187,11 @@ const drawPenaltyCards = (
   penaltyCount: number,
 ): DrawResult => {
   // Create copies to avoid mutation
-  let currentContext = { 
+  let currentContext = {
     ...context,
     gameState: { ...context.gameState },
     currentHand: [...context.currentHand],
-    actions: [...context.actions]
+    actions: [...context.actions],
   };
   let totalActions = [...context.actions];
   let finalHand = [...context.currentHand];
@@ -218,7 +220,6 @@ const drawPenaltyCards = (
     actions: totalActions,
   };
 };
-
 
 /**
  * Try to draw and immediately play a card
@@ -290,7 +291,7 @@ const executeDrawAndPlaySequence = (
   while (
     continueTurn &&
     drawCount < maxDraws &&
-    context.gameState.deck.length > 0 
+    context.gameState.deck.length > 0
   ) {
     continueTurn = false;
 
@@ -645,8 +646,13 @@ const evaluateCard = (
     if (isAce(card)) {
       if (isAceOfSpades(card)) {
         if (gameState.activePenaltyCount > 0) {
-          score += SCORING_WEIGHTS.aceControlValue + SCORING_WEIGHTS.penaltyNeutralization;
-        } else if (aiHand.length === 1 || aiHand.filter(c => c.s === 'S' && !isAce(c)).length >= 2) {
+          score +=
+            SCORING_WEIGHTS.aceControlValue +
+            SCORING_WEIGHTS.penaltyNeutralization;
+        } else if (
+          aiHand.length === 1 ||
+          aiHand.filter((c) => c.s === 'S' && !isAce(c)).length >= 2
+        ) {
           score += SCORING_WEIGHTS.aceControlValue * 1.5;
         }
       } else if (phase === 'LATE' || aiHand.length <= 3) {
@@ -737,25 +743,28 @@ const findBestPlayableCard = (
 /**
  * Weighted risk model for better decision making
  */
-const calculateRiskFactor = (gameState: GameState, playerId: string): number => {
+const calculateRiskFactor = (
+  gameState: GameState,
+  playerId: string,
+): number => {
   const opponents = Object.values(gameState.players).filter(
-    p => p !== gameState.players[playerId]
+    (p) => p !== gameState.players[playerId],
   );
-  const minOpponentCards = Math.min(...opponents.map(p => p.hand.length));
+  const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
   const aiCards = gameState.players[playerId].hand.length;
-  
+
   let riskFactor = 0.5;
-  
+
   if (minOpponentCards <= 2) {
     riskFactor = 0.9;
   } else if (minOpponentCards <= 5) {
     riskFactor = 0.7;
   }
-  
+
   if (aiCards <= 3) {
     riskFactor = Math.max(riskFactor, 0.6);
   }
-  
+
   return riskFactor;
 };
 
@@ -770,7 +779,11 @@ interface CuttingCombo {
   cards: Card[];
 }
 
-const analyzeCuttingComboChains = (hand: Card[], gameState: GameState, playerId: string) => {
+const analyzeCuttingComboChains = (
+  hand: Card[],
+  gameState: GameState,
+  playerId: string,
+) => {
   const allCombos: CuttingCombo[] = [];
 
   const cuttingCards = hand.filter(isCuttingCard);
@@ -778,14 +791,21 @@ const analyzeCuttingComboChains = (hand: Card[], gameState: GameState, playerId:
   for (const cut of cuttingCards) {
     allCombos.push({ type: 'CUTTING', cards: [cut] });
 
-    const sameSkip = hand.find(c => isSkipCard(c) && c.s === cut.s && c !== cut);
+    const sameSkip = hand.find(
+      (c) => isSkipCard(c) && c.s === cut.s && c !== cut,
+    );
     if (sameSkip) {
       allCombos.push({ type: 'CUTTING_SKIP', cards: [cut, sameSkip] });
     }
 
-    const samePenalty = hand.find(c => isPenaltyCard(c) && c.s === cut.s && c !== cut && c !== sameSkip);
+    const samePenalty = hand.find(
+      (c) => isPenaltyCard(c) && c.s === cut.s && c !== cut && c !== sameSkip,
+    );
     if (samePenalty && sameSkip) {
-      allCombos.push({ type: 'PENALTY_CUT_SKIP', cards: [samePenalty, cut, sameSkip] });
+      allCombos.push({
+        type: 'PENALTY_CUT_SKIP',
+        cards: [samePenalty, cut, sameSkip],
+      });
     }
   }
 
@@ -803,15 +823,15 @@ const handlePenaltyMove = (
 
   const hand = gameState.players[playerId].hand;
   const opponents = Object.values(gameState.players).filter(
-    p => p !== gameState.players[playerId]
+    (p) => p !== gameState.players[playerId],
   );
-  const minOpponentCards = Math.min(...opponents.map(p => p.hand.length));
-  
+  const minOpponentCards = Math.min(...opponents.map((p) => p.hand.length));
+
   let context: DrawPlayContext = {
     gameState,
     playerId,
     currentHand: [...hand],
-    actions: []
+    actions: [],
   };
 
   const aceOfSpades = hand.find((card) => isAceOfSpades(card));
@@ -829,7 +849,10 @@ const handlePenaltyMove = (
 
     if (shouldUseAce) {
       const playResult = playCard(aceOfSpades, context);
-      if (playResult.success && playResult.actionResult?.type === NextActionType.END_TURN) {
+      if (
+        playResult.success &&
+        playResult.actionResult?.type === NextActionType.END_TURN
+      ) {
         let newSuit: string | undefined;
         if (playResult.requiresSuitChoice) {
           newSuit = selectOptimalSuitWithMemory(gameState, playerId);
@@ -845,7 +868,9 @@ const handlePenaltyMove = (
     }
   }
 
-  const penaltyCards = hand.filter((card) => isPenaltyCard(card) && !isAce(card));
+  const penaltyCards = hand.filter(
+    (card) => isPenaltyCard(card) && !isAce(card),
+  );
   let bestCard: Card | null = null;
   let bestResult: any = null;
   let bestScore = -1;
@@ -859,14 +884,12 @@ const handlePenaltyMove = (
         result.type === NextActionType.TRANSFER_PENALTY)
     ) {
       let score = evaluateCard(card, gameState, playerId);
-      
-      const sameSuitCutting = hand.find(c => 
-        c.s === card.s && isCuttingCard(c)
+
+      const sameSuitCutting = hand.find(
+        (c) => c.s === card.s && isCuttingCard(c),
       );
-      const sameSuitSkip = hand.find(c => 
-        c.s === card.s && isSkipCard(c)
-      );
-      
+      const sameSuitSkip = hand.find((c) => c.s === card.s && isSkipCard(c));
+
       if (sameSuitCutting) {
         score += 100;
         if (sameSuitSkip) {
@@ -876,7 +899,7 @@ const handlePenaltyMove = (
           bestCombo = [card, sameSuitCutting];
         }
       }
-      
+
       if (score > bestScore) {
         bestScore = score;
         bestCard = card;
@@ -893,7 +916,7 @@ const handlePenaltyMove = (
       ...context,
       gameState: playResult.updatedGameState,
       currentHand: playResult.updatedHand,
-      actions: playResult.actions
+      actions: playResult.actions,
     };
 
     if (bestCombo.length > 1) {
@@ -904,7 +927,7 @@ const handlePenaltyMove = (
             ...context,
             gameState: comboResult.updatedGameState,
             currentHand: comboResult.updatedHand,
-            actions: comboResult.actions
+            actions: comboResult.actions,
           };
         }
       }
@@ -920,9 +943,10 @@ const handlePenaltyMove = (
 
     return {
       cards: context.actions,
-      reasoning: bestCombo.length > 1 ? 
-        `Penalty combo: ${bestCombo.map(c => `${c.v}${c.s}`).join(' → ')}` : 
-        bestResult.message,
+      reasoning:
+        bestCombo.length > 1
+          ? `Penalty combo: ${bestCombo.map((c) => `${c.v}${c.s}`).join(' → ')}`
+          : bestResult.message,
       confidence: 0.85,
       expectedOutcome: bestResult.type,
     };
@@ -972,9 +996,13 @@ const selectRegularMove = (gameState: GameState, playerId: string): AIMove => {
     .filter((action) => action.type === 'PLAY')
     .pop();
 
-    if (lastPlayAction && lastPlayAction.v === ACE_VALUE && gameState.activePenaltyCount === 0) {
-      newSuit = selectOptimalSuitWithMemory(gameState, playerId);
-    }
+  if (
+    lastPlayAction &&
+    lastPlayAction.v === ACE_VALUE &&
+    gameState.activePenaltyCount === 0
+  ) {
+    newSuit = selectOptimalSuitWithMemory(gameState, playerId);
+  }
 
   let expectedOutcome = NextActionType.END_TURN;
   if (newSuit) {
@@ -1081,19 +1109,26 @@ const planAceStrategy = (
   if (aceOfSpades) {
     const { canPlay, result } = canPlayCard(aceOfSpades, gameState);
     if (canPlay) {
-      const spadeCount = hand.filter(c => c.s === 'S' && !isAce(c)).length;
+      const spadeCount = hand.filter((c) => c.s === 'S' && !isAce(c)).length;
       const isLastCard = hand.length === 1;
-      const mostAcesPlayed = gameState.playedCards?.filter(c => c.v === ACE_VALUE).length >= 3;
+      const mostAcesPlayed =
+        gameState.playedCards?.filter((c) => c.v === ACE_VALUE).length >= 3;
 
       if (
         isLastCard ||
-        (gameState.activePenaltyCount > 0 && gameState.activePenaltyCount >= 4) ||
-        (gameState.activePenaltyCount === 0 && mostAcesPlayed && spadeCount >= 2)
+        (gameState.activePenaltyCount > 0 &&
+          gameState.activePenaltyCount >= 4) ||
+        (gameState.activePenaltyCount === 0 &&
+          mostAcesPlayed &&
+          spadeCount >= 2)
       ) {
         const playResult = playCard(aceOfSpades, context);
         if (playResult.success) {
           let newSuit: string | undefined;
-           if (playResult.requiresSuitChoice && gameState.activePenaltyCount === 0) {
+          if (
+            playResult.requiresSuitChoice &&
+            gameState.activePenaltyCount === 0
+          ) {
             newSuit = selectOptimalSuitWithMemory(gameState, playerId);
           }
           if (playResult.requiresSuitChoice) {
@@ -1108,7 +1143,8 @@ const planAceStrategy = (
               ? `Ace of Spades neutralizes ${gameState.activePenaltyCount} penalty cards`
               : 'Ace of Spades for suit control with multiple spades',
             confidence: 0.95,
-            expectedOutcome: playResult.actionResult?.type || NextActionType.END_TURN,
+            expectedOutcome:
+              playResult.actionResult?.type || NextActionType.END_TURN,
           };
         }
       }
@@ -1177,6 +1213,7 @@ const createMoveFromCard = (
     newSuit = selectOptimalSuitWithMemory(gameState, playerId);
   }
 
+  // Handle skip card chains and follow-up plays
   if (playResult.actionResult?.type === NextActionType.SKIP_TURN) {
     const nextSkipCard = context.currentHand.find((c) => {
       if (isSkipCard(c)) {
@@ -1195,44 +1232,35 @@ const createMoveFromCard = (
           currentHand: secondSkipResult.updatedHand,
           actions: secondSkipResult.actions,
         };
+      }
+    }
 
-        const thirdCard = findBestPlayableCard(
-          context.currentHand,
-          context.gameState,
-          playerId,
-        );
+    // Look for follow-up cards (including penalty cards)
+    const followUpCard = findBestPlayableCard(
+      context.currentHand,
+      context.gameState,
+      playerId,
+    );
 
-        if (thirdCard) {
-          const thirdResult = playCard(thirdCard, context);
-          if (thirdResult.success) {
-            context.actions = thirdResult.actions;
-          }
-        } else {
-          const drawResult = drawCard(context);
-          if (drawResult.success) {
-            context.actions = drawResult.actions;
-          }
+    if (followUpCard) {
+      const followUpResult = playCard(followUpCard, context);
+      if (followUpResult.success) {
+        context = {
+          ...context,
+          gameState: followUpResult.updatedGameState,
+          currentHand: followUpResult.updatedHand,
+          actions: followUpResult.actions,
+        };
+
+        // Update newSuit if the follow-up card requires it
+        if (followUpResult.requiresSuitChoice) {
+          newSuit = selectOptimalSuitWithMemory(context.gameState, playerId);
         }
       }
-    } else {
-      const followUpCard = findBestPlayableCard(
-        context.currentHand,
-        context.gameState,
-        playerId,
-      );
-
-      if (followUpCard) {
-        const followUpResult = playCard(followUpCard, context);
-        if (followUpResult.success) {
-          context.actions = followUpResult.actions;
-        }
-      } else {
-        if (context.currentHand.length > 0) {
-          const drawResult = drawCard(context);
-          if (drawResult.success) {
-            context.actions = drawResult.actions;
-          }
-        }
+    } else if (context.currentHand.length > 0) {
+      const drawResult = drawCard(context);
+      if (drawResult.success) {
+        context.actions = drawResult.actions;
       }
     }
   }
@@ -1252,23 +1280,26 @@ const createMoveFromCard = (
 /**
  * Enhanced suit selection with opponent weakness memory
  */
-const selectOptimalSuitWithMemory = (gameState: GameState, playerId: string): string => {
+const selectOptimalSuitWithMemory = (
+  gameState: GameState,
+  playerId: string,
+): string => {
   const hand = gameState.players[playerId].hand;
   const opponentState = getOpponentState(gameState, playerId);
   const riskFactor = calculateRiskFactor(gameState, playerId);
-  
+
   const suitCounts = new Map<string, number>();
   const suitStrengths = new Map<string, number>();
 
   hand.forEach((card) => {
     if (!JOKER_SUITS.includes(card.s) && card.v !== ACE_VALUE) {
       suitCounts.set(card.s, (suitCounts.get(card.s) || 0) + 1);
-      
+
       let strength = 1;
       if (isCuttingCard(card)) strength += 2;
       if (isSkipCard(card)) strength += 1.5;
       if (isPenaltyCard(card)) strength += 1;
-      
+
       suitStrengths.set(card.s, (suitStrengths.get(card.s) || 0) + strength);
     }
   });
@@ -1280,27 +1311,32 @@ const selectOptimalSuitWithMemory = (gameState: GameState, playerId: string): st
     const count = suitCounts.get(suit) || 0;
     const strength = suitStrengths.get(suit) || 0;
     const requestCount = opponentState.suitRequests.get(suit) || 0;
-    
+
     let suitScore = count * 10 + strength * 5;
-    
+
     if (requestCount >= 2) {
       suitScore -= 15;
     }
-    
+
     if (riskFactor >= 0.7) {
-      const hasCutting = hand.some(card => card.s === suit && isCuttingCard(card));
+      const hasCutting = hand.some(
+        (card) => card.s === suit && isCuttingCard(card),
+      );
       if (hasCutting) {
         suitScore += 20;
       }
     }
-    
+
     if (suitScore > maxScore) {
       maxScore = suitScore;
       bestSuit = suit;
     }
   });
 
-  opponentState.suitRequests.set(bestSuit, (opponentState.suitRequests.get(bestSuit) || 0) + 1);
+  opponentState.suitRequests.set(
+    bestSuit,
+    (opponentState.suitRequests.get(bestSuit) || 0) + 1,
+  );
 
   return bestSuit;
 };
@@ -1351,7 +1387,6 @@ const planEmergencyDisruption = (
 
 // Main decision engine
 const makeAIDecision = (gameState: GameState, playerId: string): AIMove => {
-  
   const penaltyMove = handlePenaltyMove(gameState, playerId);
   if (penaltyMove) return penaltyMove;
 
@@ -1379,8 +1414,9 @@ const shouldUseAce = (gameState: GameState, playerId: string): boolean => {
   const phase = getGamePhase(gameState, playerId);
   const hand = gameState.players[playerId].hand;
   const aceOfSpades = hand.find((card) => isAceOfSpades(card));
-  const mostAcesPlayed = gameState.playedCards?.filter(c => c.v === ACE_VALUE).length >= 3;
-  const spadeCount = hand.filter(c => c.s === 'S' && !isAce(c)).length;
+  const mostAcesPlayed =
+    gameState.playedCards?.filter((c) => c.v === ACE_VALUE).length >= 3;
+  const spadeCount = hand.filter((c) => c.s === 'S' && !isAce(c)).length;
 
   return (
     gameState.activePenaltyCount > 0 ||
@@ -1390,7 +1426,7 @@ const shouldUseAce = (gameState: GameState, playerId: string): boolean => {
   );
 };
 
-// Fixed createMoveData function with proper penalty logic
+// Fixed createMoveData function - simulate the full card sequence
 const createMoveData = (
   gameState: GameState,
   aiMove: AIMove,
@@ -1406,51 +1442,62 @@ const createMoveData = (
     currentHand.length + drawActions.length - playActions.length;
   const isGameEnding = finalHandSize <= 0;
 
-  let newPenaltyCount = 0;
+  let newPenaltyCount = gameState.activePenaltyCount;
   let effectiveNewSuit = aiMove.newSuit;
+  let simulatedCurrentCard = gameState.currentCard;
+  let simulatedChosenSuit = gameState.chosenSuit;
 
-  if (isGameEnding) { 
+  if (isGameEnding) {
     newPenaltyCount = 0;
     effectiveNewSuit = undefined;
   } else if (playActions.length > 0) {
-    const lastPlayedCard = playActions[playActions.length - 1];
-    const playedCard = { v: lastPlayedCard.v, s: lastPlayedCard.s };
+    // Simulate playing each card in sequence to get the final state
+    for (const playAction of playActions) {
+      const playedCard = { v: playAction.v, s: playAction.s };
 
-    // Calculate penalty count properly
-    let currentPenaltyForAction = gameState.activePenaltyCount;
+      const actionResult = getNextAction({
+        prevCard: simulatedCurrentCard,
+        playedCard,
+        selectedSuit: simulatedChosenSuit,
+        isPenaltyActive: newPenaltyCount > 0,
+        currentPenaltyCount: newPenaltyCount,
+        nextPlayerPenaltyCount: 0,
+      });
 
-    const actionResult = getNextAction({
-      prevCard: gameState.currentCard,
-      playedCard,
-      selectedSuit:
-        playedCard.v === 15 && !currentPenaltyForAction
-          ? selectOptimalSuitWithMemory(gameState, playerId)
-          : aiMove.newSuit,
-      isPenaltyActive: currentPenaltyForAction > 0,
-      currentPenaltyCount: currentPenaltyForAction,
-      nextPlayerPenaltyCount: 0,
-    });
+      // Update the simulated state for the next iteration
+      simulatedCurrentCard = playedCard;
 
-    // Set new suit only for Aces when no penalty is active
-    effectiveNewSuit = (playedCard.v === 15 && currentPenaltyForAction === 0) || 
-                      (isAceOfSpades(playedCard) && currentPenaltyForAction === 0)
-      ? selectOptimalSuitWithMemory(gameState, playerId)
-      : undefined;
-
-    // Set the penalty count based on the action result
-    if (actionResult.nextPlayerPenaltyCount !== undefined) {
-      newPenaltyCount = actionResult.nextPlayerPenaltyCount;
-    } else if (isPenaltyCard(playedCard) && actionResult.type === NextActionType.TRANSFER_PENALTY) {
-      // Calculate penalty value for the played card
-      if (isJoker(playedCard)) {
-        newPenaltyCount = currentPenaltyForAction + 5;
-      } else if (playedCard.v === 2) {
-        newPenaltyCount = currentPenaltyForAction + 2;
-      } else if (playedCard.v === 3) {
-        newPenaltyCount = currentPenaltyForAction + 3;
+      // Handle penalty updates based on the action result
+      if (actionResult.nextPlayerPenaltyCount !== undefined) {
+        newPenaltyCount = actionResult.nextPlayerPenaltyCount;
       }
-    } else if (isAceOfSpades(playedCard)) {
-      newPenaltyCount = 0; // Ace of Spades neutralizes penalties
+
+      // Handle suit selection for Aces - separate responsibilities
+      if (playedCard.v === 15) {
+        if (isAceOfSpades(playedCard)) {
+          // Ace of Spades: either condenses penalties OR allows suit choice (never both)
+          if (gameState.activePenaltyCount > 0) {
+            // Condensing penalties - no suit choice
+            effectiveNewSuit = undefined;
+          } else {
+            // No penalties to condense - normal Ace behavior (suit choice)
+            simulatedChosenSuit = selectOptimalSuitWithMemory(
+              gameState,
+              playerId,
+            );
+            effectiveNewSuit = simulatedChosenSuit;
+          }
+        } else {
+          // Regular Ace - always allows suit choice when no penalties
+          if (newPenaltyCount === 0) {
+            simulatedChosenSuit = selectOptimalSuitWithMemory(
+              gameState,
+              playerId,
+            );
+            effectiveNewSuit = simulatedChosenSuit;
+          }
+        }
+      }
     }
   }
 
@@ -1463,7 +1510,6 @@ const createMoveData = (
     activePenaltyCount: newPenaltyCount,
   };
 };
-
 // Thinking time calculation
 const calculateThinkingTime = (gameState: GameState): number => {
   const hand = gameState.players[gameState.currentTurn]?.hand || [];
@@ -1523,25 +1569,33 @@ export const getAdvancedGameAssessment = (
   const riskFactor = calculateRiskFactor(gameState, aiPlayerId);
 
   const specialCards = aiHand.filter(
-    (card) => isSkipCard(card) || isAce(card) || isPenaltyCard(card) || isCuttingCard(card),
+    (card) =>
+      isSkipCard(card) ||
+      isAce(card) ||
+      isPenaltyCard(card) ||
+      isCuttingCard(card),
   ).length;
 
-  const cuttingCards = aiHand.filter(c => isCuttingCard(c)).length;
-  const { allCombos } = analyzeCuttingComboChains(aiHand, gameState, aiPlayerId);
+  const cuttingCards = aiHand.filter((c) => isCuttingCard(c)).length;
+  const { allCombos } = analyzeCuttingComboChains(
+    aiHand,
+    gameState,
+    aiPlayerId,
+  );
 
   let winProbability = 0.5;
   if (aiCards < minOpponentCards) winProbability += 0.25;
   else if (aiCards > minOpponentCards + 3) winProbability -= 0.25;
 
   winProbability += (specialCards / Math.max(aiCards, 1)) * 0.35;
-  
+
   if (allCombos.length > 0) {
     winProbability += 0.15;
   }
 
   const threatLevel = riskFactor;
   let strategy: string;
-  
+
   if (threatLevel > 0.8) {
     strategy = 'EMERGENCY_DEFENSE';
   } else if (threatLevel > 0.6) {
@@ -1556,33 +1610,37 @@ export const getAdvancedGameAssessment = (
 
   const opponentState = getOpponentState(gameState, aiPlayerId);
   const opponentWeaknesses: string[] = [];
-  
+
   if (minOpponentCards <= 2) {
     opponentWeaknesses.push('Low card count - vulnerable to disruption');
   }
-  
+
   const overRequestedSuits = Array.from(opponentState.suitRequests.entries())
     .filter(([, count]) => count >= 2)
     .map(([suit]) => suit);
-  
+
   if (overRequestedSuits.length > 0) {
-    opponentWeaknesses.push(`Over-requesting suits: ${overRequestedSuits.join(', ')} - likely fishing`);
+    opponentWeaknesses.push(
+      `Over-requesting suits: ${overRequestedSuits.join(
+        ', ',
+      )} - likely fishing`,
+    );
   }
 
   const recommendedActions: string[] = [];
-  
+
   if (allCombos.length > 0) {
     recommendedActions.push(`Execute ${allCombos[0].type.toLowerCase()} combo`);
   }
-  
+
   if (cuttingCards > 0 && minOpponentCards >= 4) {
     recommendedActions.push('Consider cutting strategy');
   }
-  
+
   if (riskFactor >= 0.7) {
     recommendedActions.push('Prioritize disruption over value reduction');
   }
-  
+
   if (phase === 'LATE' && aiCards <= 3) {
     recommendedActions.push('Focus on finishing sequences');
   }

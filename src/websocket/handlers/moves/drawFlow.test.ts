@@ -6,9 +6,11 @@ import { startTimeout } from '../../wsUtil';
 import { WebSocketMessageType } from '../../../types/messageTypes';
 
 // Mock all external dependencies
-jest.mock('../../../utils/pushNotifications', () => ({
-  sendPushNotification: jest.fn(),
-}));
+// jest.mock('../../../utils/pushNotifications', () => ({
+//   sendPushNotification: jest.fn(),
+// }));
+
+// sendPushNotification
 
 jest.mock('../../wsUtil', () => ({
   startTimeout: jest.fn(),

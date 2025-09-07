@@ -317,9 +317,10 @@ export const handleIdentify = async ({
     }
 
     // Check for existing game
-    const gameId = playerGameMap.get(uid);
+    
+    const gameId = 'hgsru70cbilk794omf8z1';
     if (gameId) {
-      // gameStates.set('hgsru70cbilk794omf8z1', testSuitSelector);
+      gameStates.set('hgsru70cbilk794omf8z1', testSuitSelector);
 
       // console.log();
 
