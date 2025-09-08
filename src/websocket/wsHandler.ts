@@ -1,3 +1,4 @@
+import { WebSocket } from 'ws'; // Add this import
 import { WebSocketMessageType } from '../types/messageTypes';
 import { handleAIGameRequest, manageAIMove } from './aiPlayer';
 import { handleGameRequest } from './handlers/handleGameRequest';
@@ -9,13 +10,52 @@ import { handleOnlineUsersRequest } from './handlers/handleOnlineUsersRequest';
 import { handlePlayerReady } from './handlers/handlePlayerReady';
 import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { handleMove } from './handlers/moves';
-import { WebSocket } from 'ws';
+import { ExtendedWebSocket } from './types';
+import {
+  handleUserDisconnection,
+  handlePongResponse,
+} from './heartbeatCleanup';
 
-export const handleWebSocketConnection = (ws: WebSocket) => {
+export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
+  // Initialize heartbeat properties
+  ws.isAlive = true;
+
+  // Handle connection close with proper cleanup
+  ws.on('close', () => {
+    // Clear pong timeout if it exists
+    if (ws.pongTimeout) {
+      clearTimeout(ws.pongTimeout);
+      ws.pongTimeout = undefined;
+    }
+
+    if (ws.uid) {
+      handleUserDisconnection(ws.uid);
+    }
+  });
+
+  // Handle connection errors
+  ws.on('error', (error) => {
+    console.error(`❌ WebSocket error for user ${ws.uid || 'unknown'}:`, error);
+
+    // Clear pong timeout if it exists
+    if (ws.pongTimeout) {
+      clearTimeout(ws.pongTimeout);
+      ws.pongTimeout = undefined;
+    }
+
+    if (ws.uid) {
+      handleUserDisconnection(ws.uid);
+    }
+  });
+
+  // Handle incoming messages
   ws.on('message', async (message: string) => {
     try {
       const payload = JSON.parse(message);
       const data = payload.data;
+
+      // Mark connection as alive when we receive any message
+      ws.isAlive = true;
 
       switch (payload.type) {
         case WebSocketMessageType.IDENTIFY:
@@ -32,12 +72,28 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
 
         case WebSocketMessageType.MOVE:
           // Use enhanced move handler that processes AI turns
-            await handleMove({ ws, data });
-
+          await handleMove({ ws, data });
           break;
 
         case WebSocketMessageType.PING:
-          ws.send(JSON.stringify({ type: 'PONG' }));
+          // Respond to client ping with pong
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                type: WebSocketMessageType.PONG, // Use the enum instead of string
+                timestamp: Date.now(),
+                originalTimestamp: data?.timestamp,
+              }),
+            );
+            console.log(`🏓 Sent pong to user ${ws.uid || 'unknown'}`);
+          }
+          break;
+
+        case WebSocketMessageType.PONG:
+          // Handle pong response from client (if server also pings clients)
+          if (ws.uid) {
+            handlePongResponse(ws.uid);
+          }
           break;
 
         case WebSocketMessageType.GAME_REQUEST:
@@ -46,7 +102,6 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
             await handleAIGameRequest({ ws, data });
             return;
           }
-          // await handleAIGameRequest({ ws, data });
           await handleGameRequest({ ws, data });
           break;
 
@@ -55,7 +110,6 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
           break;
 
         case WebSocketMessageType.GAME_REQUEST_ACCEPTED:
-          // handleGameRequest
           await handleGameRequestAccepted({ ws, data });
           break;
 
@@ -67,29 +121,68 @@ export const handleWebSocketConnection = (ws: WebSocket) => {
           await handleOnlineUsersRequest(ws);
           break;
 
+        case WebSocketMessageType.EMOJI_MESSAGE:
+          console.log('EMOJI_MESSAGE data=======', data);
+          
+          // await handleOnlineUsersRequest(ws);
+          break;
+
+        // Keep existing heartbeat handling for backward compatibility
+        case 'HEARTBEAT':
+          ws.isAlive = true;
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'HEARTBEAT_ACK' }));
+          }
+          break;
+
+        case 'RECONNECTION_ATTEMPT':
+          // Handle explicit reconnection attempts
+          console.log(`🔄 Reconnection attempt from user ${data.uid}`);
+          await handleIdentify({ ws, data });
+          break;
+
         default:
-          console.warn(`Unknown message type: ${payload.type}`);
-          ws.send(
-            JSON.stringify({
-              type: 'ERROR',
-              message: 'Unknown message type',
-            }),
+          console.warn(
+            `⚠️ Unknown message type: ${payload.type} from user ${
+              ws.uid || 'unknown'
+            }`,
           );
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                type: WebSocketMessageType.ERROR,
+                data: {
+                  message: 'Unknown message type',
+                  receivedType: payload.type,
+                },
+              }),
+            );
+          }
+          break;
       }
     } catch (error) {
-      console.error('Error handling message:', error);
+      console.error(
+        `❌ Error handling message from user ${ws.uid || 'unknown'}:`,
+        error,
+      );
 
-      if (error instanceof Error) {
-        console.log('err0r.message=======', error.message);
-
-        ws.send(JSON.stringify({ type: 'ERROR', message: error.message }));
-      } else {
-        ws.send(
-          JSON.stringify({
-            type: 'ERROR',
-            message: 'An unknown error occurred.',
-          }),
-        );
+      if (ws.readyState === WebSocket.OPEN) {
+        if (error instanceof Error) {
+          console.log('error.message=======', error.message);
+          ws.send(
+            JSON.stringify({
+              type: WebSocketMessageType.ERROR,
+              data: { message: error.message },
+            }),
+          );
+        } else {
+          ws.send(
+            JSON.stringify({
+              type: WebSocketMessageType.ERROR,
+              data: { message: 'An unknown error occurred.' },
+            }),
+          );
+        }
       }
     }
   });

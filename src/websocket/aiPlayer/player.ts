@@ -1426,7 +1426,6 @@ const shouldUseAce = (gameState: GameState, playerId: string): boolean => {
   );
 };
 
-// Fixed createMoveData function - simulate the full card sequence
 const createMoveData = (
   gameState: GameState,
   aiMove: AIMove,
@@ -1450,7 +1449,13 @@ const createMoveData = (
   if (isGameEnding) {
     newPenaltyCount = 0;
     effectiveNewSuit = undefined;
-  } else if (playActions.length > 0) {
+  } 
+  // CORRECTED CONDITION: Only reset penalty when AI serves penalty (draws only, no plays)
+  else if (playActions.length === 0 && drawActions.length > 0 && gameState.activePenaltyCount > 0) {
+    // AI is serving the penalty by drawing cards only (no card plays)
+    newPenaltyCount = 0;
+  }
+  else if (playActions.length > 0) {
     // Simulate playing each card in sequence to get the final state
     for (const playAction of playActions) {
       const playedCard = { v: playAction.v, s: playAction.s };
@@ -1479,6 +1484,7 @@ const createMoveData = (
           if (gameState.activePenaltyCount > 0) {
             // Condensing penalties - no suit choice
             effectiveNewSuit = undefined;
+            newPenaltyCount = 0; // Ace of Spades resets penalties
           } else {
             // No penalties to condense - normal Ace behavior (suit choice)
             simulatedChosenSuit = selectOptimalSuitWithMemory(
@@ -1510,6 +1516,7 @@ const createMoveData = (
     activePenaltyCount: newPenaltyCount,
   };
 };
+
 // Thinking time calculation
 const calculateThinkingTime = (gameState: GameState): number => {
   const hand = gameState.players[gameState.currentTurn]?.hand || [];

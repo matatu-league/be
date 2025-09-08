@@ -9,10 +9,10 @@ import router from './routes/index';
 import { startBonusCron } from './utils/bonusCron';
 import Prize from './models/Prize';
 import { ExtendedWebSocket } from './websocket/types';
-import { startHeartbeatCleanup } from './websocket/startHeartbeatCleanup';
 import { createAIUsers } from './models/aiUsers';
 import cron from 'node-cron';
 import { resetWeeklyRankings } from './websocket/handlers/rankingHandlers';
+import { startHeartbeatCleanup } from './websocket/heartbeatCleanup';
 
 dotenv.config();
 
@@ -24,15 +24,15 @@ const wss = new WebSocketServer({ server });
 app.use(cors());
 app.use(express.json());
 
-// startHeartbeatCleanup(wss);
-
 wss.on('connection', (ws: ExtendedWebSocket) => {
-  ws.isAlive = true; // Initialize isAlive
-  ws.on('pong', () => {
-    ws.isAlive = true;
-  });
+  // Initialize heartbeat properties for the custom ping/pong system
+  ws.isAlive = true;
+  ws.pongTimeout = undefined; // Initialize pong timeout property
+  
+  // Handle the WebSocket connection with our custom handler
   handleWebSocketConnection(ws);
 });
+
 
 // MongoDB Connection
 
@@ -60,6 +60,8 @@ const seedDefaultPrize = async () => {
   }
 };
 
+
+
 // Connect to MongoDB and then start the server
 mongoose
   .connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/matatu')
@@ -69,6 +71,7 @@ mongoose
     // Run seeder only after successful connection
     await seedDefaultPrize();
     await createAIUsers();
+    startHeartbeatCleanup();
   })
   .catch((err) => {
     console.error('❌ MongoDB connection error:', err);

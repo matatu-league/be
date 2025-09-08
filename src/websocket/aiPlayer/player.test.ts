@@ -378,6 +378,46 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       expect(move.newSuit).toBeUndefined();
     });
 
+    test('should condense the joke card', async () => {
+      const gameState = createGameState({
+        activePenaltyCount: 5,
+        players: {
+          ai_player: {
+            hand: [
+              { v: 7, s: 'H' },
+            ], // No penalty counters
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+          human_player: {
+            hand: Array(5).fill({ v: 4, s: 'D' }),
+            penaltyCount: 0,
+            isReady: true,
+            score: 0,
+          },
+        },
+        deck: [
+          { v: 8, s: 'H' },
+          { v: 12, s: 'S' },
+          { v: 10, s: 'H' },
+          { v: 13, s: 'S' },
+          { v: 9, s: 'H' },
+          { v: 15, s: 'S' },
+        ],
+        playedCards: [{ v: 50, s: 'B' }],
+        currentCard: { v: 50, s: 'B', type: 'PLAY' }
+      });
+
+      const move = await handleAIMove(gameState);
+
+      console.log('================move==================', move);
+      
+
+      expect(move.cards.length).toBe(5);
+      expect(move.activePenaltyCount).toBe(0);
+    });
+
     test('should draw all penalty cards when no counters are available', async () => {
       const gameState = createGameState({
         activePenaltyCount: 5,

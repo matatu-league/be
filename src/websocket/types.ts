@@ -276,8 +276,10 @@ export interface HandleIdentifyProps {
 }
 
 export interface ExtendedWebSocket extends WebSocket {
-  uid?: string;
   isAlive?: boolean;
+  pongTimeout?: NodeJS.Timeout; // Add this for custom ping/pong timeout handling
+  uid?: string; // Optional: store user ID directly on WebSocket
+  lastPingTime?: number; // Optional: track when last ping was sent
 }
 
 // { gameId, from, to, cards, newSuit }

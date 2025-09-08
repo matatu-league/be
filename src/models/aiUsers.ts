@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { WebSocket } from 'ws';
 import User from './User';
-import Prize from './Prize'; // Import Prize model
+import Prize from './Prize';
 import { clients } from '../websocket/state';
 import { GameStake, PlayerData } from '../websocket/types';
 import { registerClient } from '../websocket/wsUtil';
@@ -78,10 +78,45 @@ const DB_SEEDED_AI_UIDS = [
   'ai_bot_quantum_004',
 ];
 
+// Track AI users in games (these should not get reassigned)
+const aiUsersInGame = new Set<string>();
+
+// Track used username indices to avoid duplicates
+let usedUsernameIndices = new Set<number>();
+
+// Intervals for reassigning names/avatars
+const REASSIGN_INTERVALS = {
+  MIN: 30000, // 30 seconds minimum
+  MAX: 120000, // 2 minutes maximum
+};
+
 // Get avatar number for a specific username (static mapping)
 const getAvatarForUsername = (username: string): number => {
   const index = AI_USERNAMES.indexOf(username);
   return index !== -1 ? index + 1 : 1; // Default to avatar 1 if not found
+};
+
+// Get a random unused username and its corresponding avatar
+const getRandomUnusedUsername = (): { username: string; avatar: number } | null => {
+  // Filter out empty usernames and already used ones
+  const availableIndices = AI_USERNAMES
+    .map((name, index) => ({ name, index }))
+    .filter(({ name, index }) => name && !usedUsernameIndices.has(index))
+    .map(({ index }) => index);
+
+  if (availableIndices.length === 0) {
+    // If all usernames are used, reset and start over
+    usedUsernameIndices.clear();
+    return getRandomUnusedUsername();
+  }
+
+  const randomIndex = availableIndices[Math.floor(Math.random() * availableIndices.length)];
+  usedUsernameIndices.add(randomIndex);
+  
+  return {
+    username: AI_USERNAMES[randomIndex],
+    avatar: randomIndex + 1, // Avatar number is index + 1
+  };
 };
 
 // Cache for prize levels to avoid frequent DB queries
@@ -160,6 +195,9 @@ const getDefaultAIStake = async (): Promise<GameStake> => {
 // Store active AI clients (only the 4 DB-seeded users as clients)
 const activeAIClients = new Map<string, PlayerData>();
 
+// Store name reassignment timers
+const reassignmentTimers = new Map<string, NodeJS.Timeout>();
+
 // Helper to register a DB-seeded AI user as a client
 const registerAIClient = async (userData: any) => {
   // Only register if it's one of our 4 DB-seeded users
@@ -190,11 +228,14 @@ const registerAIClient = async (userData: any) => {
   // Get default stake (fixed, no randomness)
   const defaultStake = await getDefaultAIStake();
 
+  // Get initial random username and avatar
+  const randomData = getRandomUnusedUsername();
+  
   const playerData: PlayerData = {
     uid: userData.uid,
     ws: fakeWebSocket,
-    username: userData.username,
-    avatar: userData.avatar,
+    username: randomData?.username || userData.username,
+    avatar: randomData?.avatar || userData.avatar,
     balance: userData.balance,
     stake: defaultStake,
     lives: userData.lives,
@@ -204,7 +245,84 @@ const registerAIClient = async (userData: any) => {
   activeAIClients.set(userData.uid, playerData);
   registerClient(playerData);
 
+  // Start the name/avatar reassignment timer for this AI user
+  startReassignmentTimer(userData.uid);
+
   return playerData;
+};
+
+// Start reassignment timer for an AI user
+const startReassignmentTimer = (uid: string) => {
+  // Clear existing timer if any
+  if (reassignmentTimers.has(uid)) {
+    clearTimeout(reassignmentTimers.get(uid)!);
+  }
+
+  const scheduleReassignment = () => {
+    const interval = Math.random() * (REASSIGN_INTERVALS.MAX - REASSIGN_INTERVALS.MIN) + REASSIGN_INTERVALS.MIN;
+    
+    const timer = setTimeout(() => {
+      reassignNameAndAvatar(uid);
+      // Schedule next reassignment
+      scheduleReassignment();
+    }, interval);
+
+    reassignmentTimers.set(uid, timer);
+  };
+
+  scheduleReassignment();
+};
+
+// Reassign name and avatar for an AI user
+const reassignNameAndAvatar = (uid: string) => {
+  // Don't reassign if AI is in a game
+  if (aiUsersInGame.has(uid)) {
+    console.log(`⏸️ AI user ${uid} is in game, skipping reassignment`);
+    return;
+  }
+
+  const aiClient = activeAIClients.get(uid);
+  if (!aiClient) {
+    console.log(`❌ AI client ${uid} not found for reassignment`);
+    return;
+  }
+
+  // Get the current username index to free it up
+  const currentIndex = AI_USERNAMES.indexOf(aiClient.username);
+  if (currentIndex !== -1) {
+    usedUsernameIndices.delete(currentIndex);
+  }
+
+  // Get new random username and avatar
+  const randomData = getRandomUnusedUsername();
+  if (randomData) {
+    aiClient.username = randomData.username;
+    aiClient.avatar = randomData.avatar;
+
+    // Update in the clients map as well
+    const clientData = clients.get(uid);
+    if (clientData) {
+      clientData.username = randomData.username;
+      clientData.avatar = randomData.avatar;
+    }
+
+    console.log(`🔄 Reassigned AI user ${uid}: ${randomData.username} (Avatar ${randomData.avatar})`);
+
+    // Broadcast the update to all users
+    broadcastOnlineUsers();
+  }
+};
+
+// Mark AI user as in game (prevents reassignment)
+export const markAIInGame = (uid: string) => {
+  aiUsersInGame.add(uid);
+  console.log(`🎮 AI user ${uid} marked as in game`);
+};
+
+// Mark AI user as out of game (allows reassignment)
+export const markAIOutOfGame = (uid: string) => {
+  aiUsersInGame.delete(uid);
+  console.log(`🚶 AI user ${uid} marked as out of game`);
 };
 
 // Force refresh prize levels cache
@@ -240,6 +358,15 @@ export const isActiveAIClient = (uid: string): boolean => {
   return activeAIClients.has(uid);
 };
 
+// Cleanup function to stop all reassignment timers
+export const stopAllReassignmentTimers = () => {
+  for (const timer of reassignmentTimers.values()) {
+    clearTimeout(timer);
+  }
+  reassignmentTimers.clear();
+  console.log('⏹️ Stopped all AI reassignment timers');
+};
+
 // Main function to create/register AI users as clients (SIMPLIFIED)
 export const createAIUsers = async () => {
   try {
@@ -254,10 +381,10 @@ export const createAIUsers = async () => {
 
     if (existingAIUsers.length > 0) {
       console.log(
-        `⚠️ ${existingAIUsers.length} DB-seeded AI users found in database. Registering them as static clients...`,
+        `⚠️ ${existingAIUsers.length} DB-seeded AI users found in database. Registering them as dynamic clients...`,
       );
 
-      // Register existing database users as clients
+      // Register existing database users as clients with random names
       for (const user of existingAIUsers) {
         await registerAIClient(user);
       }
@@ -272,7 +399,7 @@ export const createAIUsers = async () => {
         }
       }, 100);
 
-      console.log('✅ AI client system started with static users only');
+      console.log('✅ AI client system started with dynamic name reassignment');
       return existingAIUsers;
     }
 
@@ -281,9 +408,9 @@ export const createAIUsers = async () => {
       {
         uid: 'ai_bot_nova_001',
         accountId: 91001,
-        username: 'Smiling Danger',
+        username: 'AI Bot Nova',
         email: 'ai1@email.com',
-        avatar: getAvatarForUsername('MP'), // Avatar 1
+        avatar: 1,
         phoneNumber: '+1234567893',
         balance: 1000,
         isAI: true,
@@ -291,9 +418,9 @@ export const createAIUsers = async () => {
       {
         uid: 'ai_bot_cipher_002',
         accountId: 91002,
-        username: 'Ainebyona',
+        username: 'AI Bot Cipher',
         email: 'ai2@email.com',
-        avatar: getAvatarForUsername('Ainebyona'), // Avatar 2
+        avatar: 2,
         phoneNumber: '+1234567893',
         balance: 1000,
         lives: 4,
@@ -302,9 +429,9 @@ export const createAIUsers = async () => {
       {
         uid: 'ai_bot_zenith_003',
         accountId: 91003,
-        username: 'King of Matatu',
+        username: 'AI Bot Zenith',
         email: 'ai3@email.com',
-        avatar: getAvatarForUsername('King of Matatu'), // Avatar 3
+        avatar: 3,
         phoneNumber: '+1234567893',
         balance: 1000,
         isAI: true,
@@ -312,9 +439,9 @@ export const createAIUsers = async () => {
       {
         uid: 'ai_bot_quantum_004',
         accountId: 91004,
-        username: 'Lost winner',
+        username: 'AI Bot Quantum',
         email: 'ai4@email.com',
-        avatar: getAvatarForUsername('Kyomuhendo Ruhi'), // Avatar 4
+        avatar: 4,
         phoneNumber: '+1234567893',
         balance: 1000,
         isAI: true,
@@ -327,7 +454,7 @@ export const createAIUsers = async () => {
       `✅ Successfully created ${createdUsers.length} AI users in database`,
     );
 
-    // Register them as static clients
+    // Register them as dynamic clients
     for (const user of createdUsers) {
       await registerAIClient(user);
     }
@@ -342,7 +469,7 @@ export const createAIUsers = async () => {
       }
     }, 100);
 
-    console.log('✅ AI client system started with static users only');
+    console.log('✅ AI client system started with dynamic name reassignment');
     return createdUsers;
   } catch (error) {
     console.error('❌ Error creating/registering AI users:', error);
