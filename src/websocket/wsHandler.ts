@@ -15,6 +15,7 @@ import {
   handleUserDisconnection,
   handlePongResponse,
 } from './heartbeatCleanup';
+import { clients } from './state';
 
 export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
   // Initialize heartbeat properties
@@ -123,6 +124,16 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
 
         case WebSocketMessageType.EMOJI_MESSAGE:
           console.log('EMOJI_MESSAGE data=======', data);
+
+          const client = clients.get(data.to!);
+              if (client?.ws.readyState === client.ws.OPEN) {
+                client.ws.send(
+                  JSON.stringify({
+                    type: WebSocketMessageType.EMOJI_MESSAGE,
+                    data,
+                  }),
+                );
+              }
           
           // await handleOnlineUsersRequest(ws);
           break;
