@@ -13,6 +13,7 @@ import { createAIUsers } from './models/aiUsers';
 import cron from 'node-cron';
 import { resetWeeklyRankings } from './websocket/handlers/rankingHandlers';
 import { startHeartbeatCleanup } from './websocket/heartbeatCleanup';
+import { testGame } from './websocket/initialState';
 
 dotenv.config();
 
@@ -78,6 +79,7 @@ mongoose
   });
 
 startBonusCron();
+// testGame()
 
 cron.schedule('59 23 * * 0', async () => {
   await resetWeeklyRankings();

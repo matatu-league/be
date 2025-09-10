@@ -45,7 +45,7 @@ const AI_USERNAMES = [
   'Isabella', // Avatar 34
   'Ssemwogerere', // Avatar 35
   'Hannah', // Avatar 36
-  '', // Avatar 37
+  'mukunja', // Avatar 37
   'Phoenix UG', // Avatar 38
   'Ssekitoleko', // Avatar 39
   'Nambi', // Avatar 40
@@ -84,10 +84,23 @@ const aiUsersInGame = new Set<string>();
 // Track used username indices to avoid duplicates
 let usedUsernameIndices = new Set<number>();
 
-// Intervals for reassigning names/avatars
+// Intervals for reassigning names/avatars and stakes
 const REASSIGN_INTERVALS = {
   MIN: 30000, // 30 seconds minimum
   MAX: 120000, // 2 minutes maximum
+};
+
+// Stake reassignment intervals (separate from name/avatar reassignment)
+const STAKE_REASSIGN_INTERVALS = {
+  MIN: 45000, // 45 seconds minimum
+  MAX: 180000, // 3 minutes maximum
+};
+
+// Stake probabilities configuration
+const STAKE_PROBABILITIES = {
+  25: 0.50,  // 50% chance
+  50: 0.35,  // 35% chance
+  100: 0.15, // 15% chance
 };
 
 // Get avatar number for a specific username (static mapping)
@@ -163,32 +176,56 @@ const fetchPrizeLevels = async (): Promise<any[]> => {
     return [
       { amount: 25, charge: 2, points: 5, name: 'Basic Stakes' },
       { amount: 50, charge: 5, points: 10, name: 'Standard Stakes' },
+      { amount: 100, charge: 10, points: 20, name: 'Premium Stakes' },
     ];
   }
 };
 
-// Get default stake for AI users (fixed - no randomness)
-const getDefaultAIStake = async (): Promise<GameStake> => {
+// Generate random stake based on probabilities (50% 25, 35% 50, 15% 100)
+const getRandomStakeAmount = (): number => {
+  const random = Math.random();
+  
+  if (random < STAKE_PROBABILITIES[25]) {
+    return 25; // 50% chance
+  } else if (random < STAKE_PROBABILITIES[25] + STAKE_PROBABILITIES[50]) {
+    return 50; // 35% chance
+  } else {
+    return 100; // 15% chance
+  }
+};
+
+// Get random stake for AI users with dynamic probability-based selection
+const getRandomAIStake = async (): Promise<GameStake> => {
   const prizeLevels = await fetchPrizeLevels();
+  const targetAmount = getRandomStakeAmount();
 
   if (prizeLevels.length === 0) {
-    // Ultimate fallback
+    // Ultimate fallback based on target amount
+    const fallbackStakes = {
+      25: { amount: 25, charge: 2, points: 5 },
+      50: { amount: 50, charge: 5, points: 10 },
+      100: { amount: 100, charge: 10, points: 20 },
+    };
+    return fallbackStakes[targetAmount] || fallbackStakes[25];
+  }
+
+  // Find the matching stake level from database
+  const matchingLevel = prizeLevels.find(level => level.amount === targetAmount);
+  
+  if (matchingLevel) {
     return {
-      amount: 25,
-      charge: 2,
-      points: 5,
+      amount: matchingLevel.amount,
+      charge: matchingLevel.charge,
+      points: matchingLevel.points,
     };
   }
 
-  // Use the first suitable level (25 or 50) for consistency
-  const suitableLevel = prizeLevels.find(
-    (level) => level.amount === 25 || level.amount === 50
-  ) || prizeLevels[0];
-
+  // Fallback to first available level if exact match not found
+  const fallbackLevel = prizeLevels[0];
   return {
-    amount: suitableLevel.amount,
-    charge: suitableLevel.charge,
-    points: suitableLevel.points,
+    amount: fallbackLevel.amount,
+    charge: fallbackLevel.charge,
+    points: fallbackLevel.points,
   };
 };
 
@@ -197,6 +234,9 @@ const activeAIClients = new Map<string, PlayerData>();
 
 // Store name reassignment timers
 const reassignmentTimers = new Map<string, NodeJS.Timeout>();
+
+// Store stake reassignment timers
+const stakeReassignmentTimers = new Map<string, NodeJS.Timeout>();
 
 // Helper to register a DB-seeded AI user as a client
 const registerAIClient = async (userData: any) => {
@@ -225,8 +265,8 @@ const registerAIClient = async (userData: any) => {
     readyState: 1, // WebSocket.OPEN
   } as unknown as WebSocket & { uid: string };
 
-  // Get default stake (fixed, no randomness)
-  const defaultStake = await getDefaultAIStake();
+  // Get random stake with probability-based selection
+  const randomStake = await getRandomAIStake();
 
   // Get initial random username and avatar
   const randomData = getRandomUnusedUsername();
@@ -237,7 +277,7 @@ const registerAIClient = async (userData: any) => {
     username: randomData?.username || userData.username,
     avatar: randomData?.avatar || userData.avatar,
     balance: userData.balance,
-    stake: defaultStake,
+    stake: randomStake,
     lives: userData.lives,
     isAI: true,
   };
@@ -247,6 +287,11 @@ const registerAIClient = async (userData: any) => {
 
   // Start the name/avatar reassignment timer for this AI user
   startReassignmentTimer(userData.uid);
+  
+  // Start the stake reassignment timer for this AI user
+  startStakeReassignmentTimer(userData.uid);
+
+  console.log(`🎯 AI user ${userData.uid} registered with stake: ${randomStake.amount}`);
 
   return playerData;
 };
@@ -273,11 +318,33 @@ const startReassignmentTimer = (uid: string) => {
   scheduleReassignment();
 };
 
+// Start stake reassignment timer for an AI user
+const startStakeReassignmentTimer = (uid: string) => {
+  // Clear existing timer if any
+  if (stakeReassignmentTimers.has(uid)) {
+    clearTimeout(stakeReassignmentTimers.get(uid)!);
+  }
+
+  const scheduleStakeReassignment = () => {
+    const interval = Math.random() * (STAKE_REASSIGN_INTERVALS.MAX - STAKE_REASSIGN_INTERVALS.MIN) + STAKE_REASSIGN_INTERVALS.MIN;
+    
+    const timer = setTimeout(async () => {
+      await reassignStake(uid);
+      // Schedule next stake reassignment
+      scheduleStakeReassignment();
+    }, interval);
+
+    stakeReassignmentTimers.set(uid, timer);
+  };
+
+  scheduleStakeReassignment();
+};
+
 // Reassign name and avatar for an AI user
 const reassignNameAndAvatar = (uid: string) => {
   // Don't reassign if AI is in a game
   if (aiUsersInGame.has(uid)) {
-    console.log(`⏸️ AI user ${uid} is in game, skipping reassignment`);
+    console.log(`⏸️ AI user ${uid} is in game, skipping name/avatar reassignment`);
     return;
   }
 
@@ -311,6 +378,38 @@ const reassignNameAndAvatar = (uid: string) => {
     // Broadcast the update to all users
     broadcastOnlineUsers();
   }
+};
+
+// Reassign stake for an AI user
+const reassignStake = async (uid: string) => {
+  // Don't reassign if AI is in a game
+  if (aiUsersInGame.has(uid)) {
+    console.log(`⏸️ AI user ${uid} is in game, skipping stake reassignment`);
+    return;
+  }
+
+  const aiClient = activeAIClients.get(uid);
+  if (!aiClient) {
+    console.log(`❌ AI client ${uid} not found for stake reassignment`);
+    return;
+  }
+
+  // Get new random stake
+  const newStake = await getRandomAIStake();
+  const oldStakeAmount = aiClient.stake.amount;
+  
+  aiClient.stake = newStake;
+
+  // Update in the clients map as well
+  const clientData = clients.get(uid);
+  if (clientData) {
+    clientData.stake = newStake;
+  }
+
+  console.log(`💰 Reassigned stake for AI user ${uid}: ${oldStakeAmount} → ${newStake.amount}`);
+
+  // Broadcast the update to all users (if needed by your system)
+  broadcastOnlineUsers();
 };
 
 // Mark AI user as in game (prevents reassignment)
@@ -358,16 +457,53 @@ export const isActiveAIClient = (uid: string): boolean => {
   return activeAIClients.has(uid);
 };
 
+// Get stake distribution statistics (for debugging)
+export const getStakeDistributionStats = (): { [key: number]: number } => {
+  const stats: { [key: number]: number } = { 25: 0, 50: 0, 100: 0 };
+  
+  for (const client of activeAIClients.values()) {
+    const amount = client.stake.amount;
+    if (stats[amount] !== undefined) {
+      stats[amount]++;
+    }
+  }
+  
+  return stats;
+};
+
 // Cleanup function to stop all reassignment timers
 export const stopAllReassignmentTimers = () => {
+  // Stop name/avatar timers
   for (const timer of reassignmentTimers.values()) {
     clearTimeout(timer);
   }
   reassignmentTimers.clear();
-  console.log('⏹️ Stopped all AI reassignment timers');
+  
+  // Stop stake timers
+  for (const timer of stakeReassignmentTimers.values()) {
+    clearTimeout(timer);
+  }
+  stakeReassignmentTimers.clear();
+  
+  console.log('⏹️ Stopped all AI reassignment timers (names/avatars and stakes)');
 };
 
-// Main function to create/register AI users as clients (SIMPLIFIED)
+// Force reassign stake for specific AI user (for testing)
+export const forceReassignStake = async (uid: string) => {
+  await reassignStake(uid);
+};
+
+// Force reassign stakes for all AI users (for testing)
+export const forceReassignAllStakes = async () => {
+  for (const uid of activeAIClients.keys()) {
+    if (!aiUsersInGame.has(uid)) {
+      await reassignStake(uid);
+    }
+  }
+  console.log('🔄 Force reassigned stakes for all available AI users');
+};
+
+// Main function to create/register AI users as clients (ENHANCED)
 export const createAIUsers = async () => {
   try {
     // Fetch prize levels first
@@ -384,7 +520,7 @@ export const createAIUsers = async () => {
         `⚠️ ${existingAIUsers.length} DB-seeded AI users found in database. Registering them as dynamic clients...`,
       );
 
-      // Register existing database users as clients with random names
+      // Register existing database users as clients with random names and stakes
       for (const user of existingAIUsers) {
         await registerAIClient(user);
       }
@@ -394,12 +530,16 @@ export const createAIUsers = async () => {
         try {
           broadcastOnlineUsers();
           console.log('📡 Broadcasted AI clients to all users');
+          
+          // Log initial stake distribution
+          const stakeStats = getStakeDistributionStats();
+          console.log('📊 Initial stake distribution:', stakeStats);
         } catch (error) {
           console.error('❌ Error broadcasting AI clients:', error);
         }
       }, 100);
 
-      console.log('✅ AI client system started with dynamic name reassignment');
+      console.log('✅ AI client system started with dynamic name and stake reassignment');
       return existingAIUsers;
     }
 
@@ -464,12 +604,16 @@ export const createAIUsers = async () => {
       try {
         await broadcastOnlineUsers();
         console.log('📡 Broadcasted new AI clients to all users');
+        
+        // Log initial stake distribution
+        const stakeStats = getStakeDistributionStats();
+        console.log('📊 Initial stake distribution:', stakeStats);
       } catch (error) {
         console.error('❌ Error broadcasting AI clients:', error);
       }
     }, 100);
 
-    console.log('✅ AI client system started with dynamic name reassignment');
+    console.log('✅ AI client system started with dynamic name and stake reassignment');
     return createdUsers;
   } catch (error) {
     console.error('❌ Error creating/registering AI users:', error);

@@ -8,11 +8,17 @@ import { sendGameLostTimeoutNotification } from '../firebase/notifications';
 import { log } from 'console';
 
 // Constants
-const HEARTBEAT_INTERVAL = 30000; // 30 seconds - how often to check for dead connections
-const REGULAR_USER_TIMEOUT = 20000; // 10 seconds for regular disconnection
-const IN_GAME_GRACE_PERIOD = 30000; // 30 seconds grace period for players in games
-const PING_INTERVAL = 25000; // 25 seconds - how often to ping clients
-const PONG_TIMEOUT = 10000; // 10 seconds - timeout for pong response
+// const HEARTBEAT_INTERVAL = 30000; // 30 seconds - how often to check for dead connections
+// const REGULAR_USER_TIMEOUT = 20000; // 10 seconds for regular disconnection
+// const IN_GAME_GRACE_PERIOD = 30000; // 30 seconds grace period for players in games
+// const PING_INTERVAL = 25000; // 25 seconds - how often to ping clients
+// const PONG_TIMEOUT = 10000; // 10 seconds - timeout for pong response
+
+const HEARTBEAT_INTERVAL = 5000; // 5 seconds - check connections frequently
+const REGULAR_USER_TIMEOUT = 10000; // 10 seconds for regular disconnection  
+const IN_GAME_GRACE_PERIOD = 8000; // 8 seconds grace period - gives time to reconnect but not too long
+const PING_INTERVAL = 4000; // 4 seconds - ping frequently during short games
+const PONG_TIMEOUT = 3000; // 3 seconds - quick timeout for responsiveness
 
 interface DisconnectedUserInfo {
   gameId?: string;
