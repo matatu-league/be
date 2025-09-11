@@ -4,7 +4,6 @@ import { clients, gameStates, playerGameMap } from '../state';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
 import { validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
-import { forceIntervalUpdate } from '../heartbeatCleanup';
 
 interface EndGameProps {
   gameId: string;

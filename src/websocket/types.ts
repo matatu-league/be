@@ -216,6 +216,7 @@ export interface PlayerData {
   balance: number;
   stake: GameStake;
   uid: string;
+  isAI: boolean,
 }
 
 export interface MoveAction {

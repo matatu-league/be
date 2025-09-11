@@ -94,7 +94,7 @@ export const mobileMoneyPayment = async (userUID, { amount }) => {
       },
     };
   } catch (error) {
-    console.error('Payment error:', error);
+    console.log('====Payment error===', error.message);
 
     // Update transaction as failed if it was created
     if (transactionId) {
@@ -106,7 +106,7 @@ export const mobileMoneyPayment = async (userUID, { amount }) => {
       );
     }
 
-    throw error;
+    return;
   }
 };
 

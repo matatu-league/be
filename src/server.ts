@@ -13,7 +13,6 @@ import { createAIUsers } from './models/aiUsers';
 import cron from 'node-cron';
 import { resetWeeklyRankings } from './websocket/handlers/rankingHandlers';
 import { startHeartbeatCleanup } from './websocket/heartbeatCleanup';
-import { testGame } from './websocket/initialState';
 
 dotenv.config();
 

@@ -11,7 +11,6 @@ import { GameState, HandleIdentifyProps } from '../types';
 import User, { UserType } from '../../models/User';
 import { endGame } from './endGame';
 import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
-import { testSuitSelector } from '../initialState';
 import { handleUserReconnection } from '../heartbeatCleanup';
 
 // Constants
