@@ -6,6 +6,7 @@ import prizesRoutes from './prizes.routes';
 import { verifyToken } from '../middleware/auth';
 // import { sendPushNotification } from '../utils/pushNotifications';
 import { sendGameRequestNotification } from '../firebase/notifications';
+import Versions from './version';
 
 const router = express.Router();
 
@@ -13,6 +14,7 @@ router.use('/users', userRoutes);
 router.use('/payments', paymentRoutes);
 router.use('/transactions', transactionRoutes);
 router.use('/prizes', prizesRoutes);
+router.use('/app_v', Versions);
 // router.get('/test', (req, res) => {
 //   const user = {
 //     _id: '684245c0a3f6cfa741f9a41c',

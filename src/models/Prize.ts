@@ -51,7 +51,7 @@ const prizeSchema = new mongoose.Schema({
       { amount: 25, charge: 0, points: 5, name: 'LOSER_PAY' },
       { amount: 50, charge: 0, points: 10, name: 'LOSER_PAY' },
       { amount: 100, charge: 0, points: 20, name: 'LOSER_PAY' },
-      { amount: 200, charge: 25, points: 1, name: 'ALL_PAY' },
+      { amount: 200, charge: 0, points: 50, name: 'ALL_PAY' },
       { amount: 500, charge: 25, points: 2, name: 'ALL_PAY' },
       { amount: 1000, charge: 100, points: 5, name: 'ALL_PAY' }
     ],
