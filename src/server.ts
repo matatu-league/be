@@ -17,6 +17,7 @@ import { testGame } from './websocket/initialState';
 
 dotenv.config();
 
+
 const app = express();
 const server = createServer(app);
 const wss = new WebSocketServer({ server });
@@ -33,7 +34,6 @@ wss.on('connection', (ws: ExtendedWebSocket) => {
   // Handle the WebSocket connection with our custom handler
   handleWebSocketConnection(ws);
 });
-
 
 // MongoDB Connection
 
@@ -79,7 +79,6 @@ mongoose
   });
 
 startBonusCron();
-testGame()
 
 cron.schedule('59 23 * * 0', async () => {
   await resetWeeklyRankings();

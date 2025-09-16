@@ -215,6 +215,7 @@ export interface PlayerData {
   avatar: string;
   balance: number;
   stake: GameStake;
+  lastActivity?: number;
   uid: string;
   isAI: boolean,
 }
@@ -456,4 +457,30 @@ export interface AIMove {
   reasoning: string;
   confidence: number;
   expectedOutcome: NextActionType;
+}
+
+export interface PingMessage {
+  type: 'PING';
+  timestamp: number;
+  connectionQuality?: 'good' | 'poor';
+  adaptiveTimeout?: number;
+}
+
+export interface PongMessage {
+  type: 'PONG';
+  timestamp: number;
+  originalTimestamp?: number;
+}
+
+export interface ConnectivityCheckMessage {
+  type: 'CONNECTIVITY_CHECK';
+  timestamp: number;
+  message: string;
+}
+
+export interface ConnectionQualityUpdateMessage {
+  type: 'CONNECTION_QUALITY_UPDATE';
+  quality: 'good' | 'poor';
+  averageResponseTime: number;
+  suggestion?: string;
 }

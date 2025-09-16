@@ -12,6 +12,7 @@ import User, { UserType } from '../../models/User';
 import { endGame } from './endGame';
 import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
 import { handleUserReconnection } from '../heartbeatCleanup';
+import { testGame } from '../initialState';
 
 // Constants
 const REQUIRED_PLAYERS = 2;
@@ -200,6 +201,7 @@ export const handleIdentify = async ({
   const { uid, stake } = data;
 
   console.log(`🔑 Handling identify for user ${uid}`);
+  // testGame()
   
 
   try {

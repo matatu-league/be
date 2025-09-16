@@ -256,7 +256,7 @@ export const handleMove = async ({
           }),
         );
       } else {
-        log('=============FAILED TO SEND=======');
+        log('=============FAILED TO SEND=======', client?.ws?.readyState);
       }
     }
   });
