@@ -1,4 +1,5 @@
-// websocket/heartbeatCleanup.ts
+// websocket/heartbeatCleanup.ts - Complete enhanced version with race condition fixes
+
 import { WebSocket } from 'ws';
 import { clients, gameStates, playerGameMap, disconnectedUsers } from './state';
 import { ExtendedWebSocket, GameState } from './types';
@@ -9,11 +10,18 @@ import { sendGameLostTimeoutNotification } from '../firebase/notifications';
 const HEARTBEAT_INTERVAL = 1000;
 const REGULAR_USER_TIMEOUT = 40000;
 const IN_GAME_GRACE_PERIOD = 35000;
-const PING_INTERVAL = 2000;
-const PONG_TIMEOUT = 2000; // Increased from 3000 for poor connections
-const MAX_CONSECUTIVE_MISSED_PONGS = 3; // Allow multiple missed pongs before marking as dead
-const POOR_CONNECTION_THRESHOLD = 2; // Number of missed pongs before considering connection poor
-const ADAPTIVE_TIMEOUT_MULTIPLIER = 1.5; // Increase timeouts for poor connections
+const PING_INTERVAL = 3000;
+const PONG_TIMEOUT = 3000;
+const MAX_CONSECUTIVE_MISSED_PONGS = 3;
+const POOR_CONNECTION_THRESHOLD = 2;
+const ADAPTIVE_TIMEOUT_MULTIPLIER = 1.5;
+
+// Connection state tracking
+interface ConnectionState {
+  isProcessingDisconnection: boolean;
+  lastValidPong: number;
+  disconnectionReason?: string;
+}
 
 interface DisconnectedUserInfo {
   gameId?: string;
@@ -31,13 +39,15 @@ interface ConnectionHealth {
   adaptiveTimeout: number;
 }
 
-// Track connection health for each client
+// Track connection health and state for each client
 const connectionHealth = new Map<string, ConnectionHealth>();
+const connectionStates = new Map<string, ConnectionState>();
+const disconnectionInProgress = new Set<string>();
 
 /**
- * Initialize connection health tracking for a new client
+ * Initialize connection tracking for a new client
  */
-const initializeConnectionHealth = (uid: string): ConnectionHealth => {
+const initializeConnectionTracking = (uid: string): void => {
   const health: ConnectionHealth = {
     consecutiveMissedPongs: 0,
     lastPongReceived: Date.now(),
@@ -46,19 +56,117 @@ const initializeConnectionHealth = (uid: string): ConnectionHealth => {
     isPoorConnection: false,
     adaptiveTimeout: PONG_TIMEOUT,
   };
+
+  const state: ConnectionState = {
+    isProcessingDisconnection: false,
+    lastValidPong: Date.now(),
+  };
+
   connectionHealth.set(uid, health);
-  return health;
+  connectionStates.set(uid, state);
 };
 
 /**
- * Update connection health based on pong response time
+ * Set up WebSocket event listeners to catch immediate disconnections
+ */
+const setupWebSocketEventListeners = (uid: string, ws: ExtendedWebSocket): void => {
+  // Handle immediate socket closure
+  ws.on('close', (code: number, reason: Buffer) => {
+    console.log(`🔌 WebSocket closed for user ${uid} - Code: ${code}, Reason: ${reason.toString()}`);
+    // Immediately handle disconnection without waiting for heartbeat
+    setImmediate(() => handleUserDisconnection(uid, `WebSocket closed - Code: ${code}`));
+  });
+
+  // Handle socket errors
+  ws.on('error', (error: Error) => {
+    console.error(`❌ WebSocket error for user ${uid}:`, error);
+    setImmediate(() => handleUserDisconnection(uid, `WebSocket error: ${error.message}`));
+  });
+
+  // Handle unexpected response (connection issues)
+  ws.on('unexpected-response', (request: any, response: any) => {
+    console.error(`❌ Unexpected response for user ${uid}:`, response.statusCode);
+    setImmediate(() => handleUserDisconnection(uid, `Unexpected response: ${response.statusCode}`));
+  });
+};
+
+/**
+ * Check if a client is still valid and not in disconnection process
+ */
+const isClientValid = (uid: string): boolean => {
+  const playerData = clients.get(uid);
+  const state = connectionStates.get(uid);
+  
+  return (
+    playerData !== undefined && 
+    playerData.ws.readyState === WebSocket.OPEN &&
+    !state?.isProcessingDisconnection &&
+    !disconnectionInProgress.has(uid)
+  );
+};
+
+/**
+ * Enhanced client validity check with socket state verification
+ */
+const isConnectionHealthy = (uid: string, ws: ExtendedWebSocket): boolean => {
+  const state = connectionStates.get(uid);
+  const health = connectionHealth.get(uid);
+  
+  // Check if already processing disconnection
+  if (state?.isProcessingDisconnection || disconnectionInProgress.has(uid)) {
+    console.log(`⚠️ Skipping health check for ${uid} - already processing disconnection`);
+    return false;
+  }
+
+  // CRITICAL: Check socket state first
+  if (ws.readyState !== WebSocket.OPEN) {
+    console.log(`⚠️ Socket not open for ${uid} - state: ${ws.readyState}`);
+    // Immediately handle disconnection if socket is closed
+    if (ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+      setImmediate(() => handleUserDisconnection(uid, `Socket state ${ws.readyState}`));
+    }
+    return false;
+  }
+
+  // Check if client data still exists
+  if (!clients.has(uid)) {
+    console.log(`⚠️ Client data missing for ${uid}`);
+    return false;
+  }
+
+  // Check if too much time has passed since last valid pong
+  const timeSinceLastPong = Date.now() - (health?.lastPongReceived || 0);
+  if (timeSinceLastPong > 30000) { // 30 seconds threshold
+    console.log(`⚠️ No pong from ${uid} for ${timeSinceLastPong}ms`);
+    return false;
+  }
+
+  return true;
+};
+
+/**
+ * Update connection health with improved validation
  */
 const updateConnectionHealth = (uid: string, responseTime: number): void => {
-  const health = connectionHealth.get(uid) || initializeConnectionHealth(uid);
+  const health = connectionHealth.get(uid);
+  const state = connectionStates.get(uid);
   
+  if (!health || !state) {
+    console.log(`⚠️ Missing health/state data for user ${uid} - reinitializing`);
+    initializeConnectionTracking(uid);
+    return;
+  }
+
+  // Don't update if processing disconnection
+  if (state.isProcessingDisconnection || disconnectionInProgress.has(uid)) {
+    console.log(`⚠️ Ignoring health update for ${uid} - processing disconnection`);
+    return;
+  }
+
   // Reset consecutive missed pongs on successful response
   health.consecutiveMissedPongs = 0;
   health.lastPongReceived = Date.now();
+  state.lastValidPong = Date.now();
   
   // Track response time history (keep last 10 responses)
   health.responseTimeHistory.push(responseTime);
@@ -86,17 +194,26 @@ const updateConnectionHealth = (uid: string, responseTime: number): void => {
   }
   
   connectionHealth.set(uid, health);
-  
-  if (health.isPoorConnection) {
-    console.log(`📶 Poor connection detected for user ${uid} (avg: ${Math.round(health.averageResponseTime)}ms)`);
-  }
+  connectionStates.set(uid, state);
 };
 
 /**
- * Handle missed pong with graduated response
+ * Handle missed pong with improved state management
  */
 const handleMissedPong = (uid: string): boolean => {
-  const health = connectionHealth.get(uid) || initializeConnectionHealth(uid);
+  const health = connectionHealth.get(uid);
+  const state = connectionStates.get(uid);
+  
+  if (!health || !state) {
+    initializeConnectionTracking(uid);
+    return false;
+  }
+
+  // Don't process if already handling disconnection
+  if (state.isProcessingDisconnection || disconnectionInProgress.has(uid)) {
+    return false;
+  }
+
   health.consecutiveMissedPongs++;
   
   const timeSinceLastPong = Date.now() - health.lastPongReceived;
@@ -108,154 +225,242 @@ const handleMissedPong = (uid: string): boolean => {
   
   if (health.consecutiveMissedPongs >= effectiveMaxMissed) {
     console.error(`❌ Connection dead for user ${uid} (missed ${health.consecutiveMissedPongs} consecutive pongs)`);
+    state.disconnectionReason = `Missed ${health.consecutiveMissedPongs} consecutive pongs`;
     return true; // Mark as dead
-  }
-  
-  // For poor connections, send a connectivity check message
-  if (health.isPoorConnection && health.consecutiveMissedPongs >= POOR_CONNECTION_THRESHOLD) {
-    sendConnectivityCheck(uid);
   }
   
   return false; // Keep alive but flag as concerning
 };
 
 /**
- * Send connectivity check message to client
+ * Enhanced ping sending with better error handling
  */
-const sendConnectivityCheck = (uid: string): void => {
-  const playerData = clients.get(uid);
-  if (!playerData) return;
+const sendPingToClient = (uid: string, ws: ExtendedWebSocket, health: ConnectionHealth): boolean => {
+  const pingTimestamp = Date.now();
   
-  const ws = playerData.ws as ExtendedWebSocket;
-  if (ws.readyState === WebSocket.OPEN) {
-    try {
-      ws.send(JSON.stringify({
-        type: 'CONNECTIVITY_CHECK',
-        timestamp: Date.now(),
-        message: 'Your connection seems unstable. Please ensure stable internet.'
-      }));
-      console.log(`📡 Sent connectivity check to user ${uid}`);
-    } catch (error) {
-      console.error(`❌ Failed to send connectivity check to user ${uid}:`, error);
+  try {
+    // Double check socket is still open before sending
+    if (ws.readyState !== WebSocket.OPEN) {
+      console.log(`⚠️ Cannot ping ${uid} - socket state: ${ws.readyState}`);
+      return false;
     }
+
+    ws.send(JSON.stringify({
+      type: 'PING',
+      timestamp: pingTimestamp,
+      connectionQuality: health.isPoorConnection ? 'poor' : 'good',
+      adaptiveTimeout: health.adaptiveTimeout
+    }));
+
+    ws.lastPingTimestamp = pingTimestamp;
+    console.log(`🏓 Sent ping to ${uid} (timeout: ${health.adaptiveTimeout}ms)`);
+    return true;
+
+  } catch (error) {
+    console.error(`❌ Failed to send ping to user ${uid}:`, error);
+    // Schedule disconnection handling on next tick to avoid blocking
+    setImmediate(() => handleUserDisconnection(uid, `Ping failed: ${error.message}`));
+    return false;
   }
 };
 
 /**
- * Enhanced heartbeat cleanup that handles poor connections gracefully
+ * Safely terminate a WebSocket connection
+ */
+const terminateWebSocket = (ws: ExtendedWebSocket, uid: string, reason?: string): void => {
+  const state = connectionStates.get(uid);
+  
+  // Mark as processing disconnection to prevent race conditions
+  if (state) {
+    state.isProcessingDisconnection = true;
+    if (reason) state.disconnectionReason = reason;
+    connectionStates.set(uid, state);
+  }
+
+  try {
+    // Clear any pending pong timeout
+    if (ws.pongTimeout) {
+      clearTimeout(ws.pongTimeout);
+      ws.pongTimeout = undefined;
+    }
+
+    // Mark as not alive to prevent further processing
+    ws.isAlive = false;
+
+    // Force terminate the connection if it's still open
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      console.log(`🔌 Terminating WebSocket for user ${uid} (state: ${ws.readyState}) - Reason: ${reason || 'Unknown'}`);
+      // ws.terminate();
+    }
+  } catch (error) {
+    console.error(`❌ Error terminating WebSocket for user ${uid}:`, error);
+  }
+};
+
+/**
+ * Handle new connection with improved cleanup and event listeners
+ */
+export const handleNewConnection = (uid: string, newWs: ExtendedWebSocket): void => {
+  const existingPlayerData = clients.get(uid);
+  
+  if (existingPlayerData) {
+    const existingWs = existingPlayerData.ws as ExtendedWebSocket;
+    console.log(`🔄 Multiple connections detected for user ${uid}. Terminating old connection.`);
+    terminateWebSocket(existingWs, uid, 'New connection replacing old one');
+  }
+  
+  // Clean up old tracking data
+  connectionHealth.delete(uid);
+  connectionStates.delete(uid);
+  disconnectionInProgress.delete(uid);
+  
+  // Initialize fresh tracking for the new connection
+  initializeConnectionTracking(uid);
+  
+  // CRITICAL: Set up WebSocket event listeners
+  setupWebSocketEventListeners(uid, newWs);
+  
+  console.log(`✅ Registered new connection for user ${uid}`);
+};
+
+/**
+ * Enhanced heartbeat system with better race condition handling
  */
 export const startHeartbeatCleanup = () => {
-  console.log('🫀 Starting enhanced heartbeat cleanup system with poor connection handling...');
+  console.log('🫀 Starting enhanced heartbeat cleanup system...');
 
-  // Set up custom ping interval with adaptive timing
+  // Ping interval with improved validation
   const pingInterval = setInterval(() => {
     clients.forEach((playerData, uid) => {
       if (playerData?.uid.match('ai_bot_')) return;
       
       const ws = playerData.ws as ExtendedWebSocket;
-      const health = connectionHealth.get(uid) || initializeConnectionHealth(uid);
       
-      if (ws.readyState === WebSocket.OPEN) {
-        // Clear any existing pong timeout for this client
-        if (ws.pongTimeout) {
-          clearTimeout(ws.pongTimeout);
-        }
+      // Skip if not healthy or already processing disconnection
+      if (!isConnectionHealthy(uid, ws)) return;
+      
+      const health = connectionHealth.get(uid);
+      if (!health) {
+        initializeConnectionTracking(uid);
+        return;
+      }
+      
+      // Clear any existing pong timeout
+      if (ws.pongTimeout) {
+        clearTimeout(ws.pongTimeout);
+      }
 
-        const pingTimestamp = Date.now();
+      // Send ping with error handling
+      if (!sendPingToClient(uid, ws, health)) {
+        return; // Error already handled in sendPingToClient
+      }
+
+      // Set adaptive timeout
+      ws.pongTimeout = setTimeout(() => {
+        // Double-check client is still valid and not processing disconnection
+        if (!isConnectionHealthy(uid, ws)) return;
         
-        // Send custom PING message with connection quality info
-        try {
-          ws.send(JSON.stringify({
-            type: 'PING',
-            timestamp: pingTimestamp,
-            connectionQuality: health.isPoorConnection ? 'poor' : 'good',
-            adaptiveTimeout: health.adaptiveTimeout
-          }));
-
-          // Set adaptive timeout based on connection quality
-          ws.pongTimeout = setTimeout(() => {
-            const isDead = handleMissedPong(uid);
-            if (isDead) {
-              ws.isAlive = false;
-            }
-          }, health.adaptiveTimeout);
-
-          // Store ping timestamp for response time calculation
-          ws.lastPingTimestamp = pingTimestamp;
-
-        } catch (error) {
-          console.error(`❌ Failed to send ping to user ${uid}:`, error);
+        const isDead = handleMissedPong(uid);
+        if (isDead) {
           ws.isAlive = false;
         }
-      }
+      }, health.adaptiveTimeout);
     });
   }, PING_INTERVAL);
 
-  // Main heartbeat cleanup interval
+  // Main heartbeat cleanup with improved detection
   const heartbeatInterval = setInterval(() => {
     const currentTime = Date.now();
-    const clientsToCleanup: string[] = [];
+    const clientsToCleanup: Array<{uid: string, reason: string}> = [];
 
     clients.forEach((playerData, uid) => {
+      // Skip AI bots
+      if (uid.match(/ai_bot/)) return;
+      
       const ws = playerData.ws as ExtendedWebSocket;
       const health = connectionHealth.get(uid);
+      const state = connectionStates.get(uid);
 
-      // Check if connection is dead
-      if (ws.readyState !== WebSocket.OPEN || ws.isAlive === false) {
-        clientsToCleanup.push(uid);
+      // Skip if already processing disconnection
+      if (state?.isProcessingDisconnection || disconnectionInProgress.has(uid)) {
         return;
       }
 
-      // Additional check for long periods without any pong response
-      if (health && (currentTime - health.lastPongReceived) > (health.adaptiveTimeout * 3)) {
-        console.warn(`❌ No pong received from ${uid} for ${currentTime - health.lastPongReceived}ms - marking as dead`);
-        clientsToCleanup.push(uid);
+      let disconnectReason = '';
+
+      // PRIORITY 1: Check socket state first
+      if (ws.readyState === WebSocket.CLOSED) {
+        disconnectReason = 'Socket already closed';
+      } else if (ws.readyState === WebSocket.CLOSING) {
+        disconnectReason = 'Socket closing';
+      }
+      // PRIORITY 2: Check if connection is marked as dead
+      else if (ws.isAlive === false) {
+        disconnectReason = state?.disconnectionReason || 'Connection marked as dead';
+      }
+      // PRIORITY 3: Check for timeout (only if socket is still open)
+      else if (health && ws.readyState === WebSocket.OPEN) {
+        const timeSinceLastPong = currentTime - health.lastPongReceived;
+        const timeoutThreshold = health.adaptiveTimeout * 4; // 4x the normal timeout
+        
+        if (timeSinceLastPong > timeoutThreshold) {
+          disconnectReason = `No response for ${timeSinceLastPong}ms (threshold: ${timeoutThreshold}ms)`;
+        }
+      }
+
+      if (disconnectReason) {
+        clientsToCleanup.push({uid, reason: disconnectReason});
         return;
       }
 
-      // Reset isAlive flag for next heartbeat check
-      if (ws.isAlive === undefined) {
+      // Reset isAlive flag for next check (only for open sockets)
+      if (ws.readyState === WebSocket.OPEN && ws.isAlive === undefined) {
         ws.isAlive = true;
       }
     });
 
-    // Process cleanup for dead connections
-    clientsToCleanup.forEach((uid) => {
-      handleUserDisconnection(uid);
+    // Process cleanup
+    clientsToCleanup.forEach(({uid, reason}) => {
+      console.log(`🧹 Cleaning up user ${uid} - Reason: ${reason}`);
+      handleUserDisconnection(uid, reason);
     });
   }, HEARTBEAT_INTERVAL);
 
-  // Cleanup intervals on process termination
+  // Cleanup on process termination
   const cleanup = () => {
     clearInterval(pingInterval);
     clearInterval(heartbeatInterval);
     
-    // Clear all pong timeouts
     clients.forEach((playerData, uid) => {
       const ws = playerData.ws as ExtendedWebSocket;
-      if (ws.pongTimeout) {
-        clearTimeout(ws.pongTimeout);
-      }
+      terminateWebSocket(ws, uid, 'Server shutdown');
     });
     
     connectionHealth.clear();
+    connectionStates.clear();
+    disconnectionInProgress.clear();
   };
 
-  process.on('SIGTERM', () => {
-    cleanup();
-    process.exit(0);
-  });
-
-  process.on('SIGINT', () => {
-    cleanup();
-    process.exit(0);
-  });
+  // process.on('SIGTERM', cleanup);
+  // process.on('SIGINT', cleanup);
 };
 
 /**
- * Enhanced PONG response handler with response time tracking
+ * Enhanced PONG response handler with race condition prevention
  */
 export const handlePongResponse = (uid: string, originalTimestamp?: number) => {
+  // Validate that this client is still active and not processing disconnection
+  const state = connectionStates.get(uid);
+  if (state?.isProcessingDisconnection || disconnectionInProgress.has(uid)) {
+    console.log(`⚠️ Ignoring pong from user ${uid} - already processing disconnection`);
+    return;
+  }
+
+  if (!isClientValid(uid)) {
+    console.log(`⚠️ Ignoring pong from disconnected user ${uid}`);
+    return;
+  }
+  
   const playerData = clients.get(uid);
   if (!playerData) return;
 
@@ -271,7 +476,7 @@ export const handlePongResponse = (uid: string, originalTimestamp?: number) => {
   // Mark connection as alive
   ws.isAlive = true;
   
-  // Calculate response time if we have the original ping timestamp
+  // Calculate response time
   let responseTime = 0;
   if (originalTimestamp || ws.lastPingTimestamp) {
     responseTime = pongTimestamp - (originalTimestamp || ws.lastPingTimestamp || pongTimestamp);
@@ -281,55 +486,51 @@ export const handlePongResponse = (uid: string, originalTimestamp?: number) => {
   const health = connectionHealth.get(uid);
   const connectionStatus = health?.isPoorConnection ? '📶 poor' : '📶 good';
   
-  console.log(`💓 Received pong from user ${uid} (${responseTime}ms) - ${connectionStatus}`);
-  
-  // Send connection quality feedback to client if connection is poor
-  if (health?.isPoorConnection && ws.readyState === WebSocket.OPEN) {
-    try {
-      ws.send(JSON.stringify({
-        type: 'CONNECTION_QUALITY_UPDATE',
-        quality: 'poor',
-        averageResponseTime: Math.round(health.averageResponseTime),
-        suggestion: 'Consider switching to a more stable internet connection'
-      }));
-    } catch (error) {
-      console.error(`❌ Failed to send connection quality update to ${uid}:`, error);
-    }
-  }
+  console.log(`💓 Pong from ${uid} (${responseTime}ms) - ${connectionStatus}`);
 };
 
 /**
- * Handle user disconnection with connection quality consideration
+ * Enhanced user disconnection handler with deduplication
  */
-export const handleUserDisconnection = (uid: string) => {
-  const playerData = clients.get(uid);
-  if (!playerData || uid.match('ai_bot')) return;
-
-  const ws = playerData.ws as ExtendedWebSocket;
-  const health = connectionHealth.get(uid);
-  
-  // Clear any pending pong timeout
-  if (ws.pongTimeout) {
-    clearTimeout(ws.pongTimeout);
-    ws.pongTimeout = undefined;
+export const handleUserDisconnection = (uid: string, reason?: string) => {
+  // Prevent duplicate disconnection handling
+  if (disconnectionInProgress.has(uid)) {
+    console.log(`⚠️ Disconnection already in progress for user ${uid}`);
+    return;
   }
 
-  // Clean up connection health tracking
-  connectionHealth.delete(uid);
+  const playerData = clients.get(uid);
+  if (!playerData || uid.match(/ai_bot/)) return;
+
+  // Mark disconnection as in progress
+  disconnectionInProgress.add(uid);
+
+  const ws = playerData.ws as ExtendedWebSocket;
+  const state = connectionStates.get(uid);
+  
+  const health = connectionHealth.get(uid);
+  const connectionType = health?.isPoorConnection ? 'poor connection' : 'stable connection';
+  
+  console.log(`🔌 User ${uid} disconnecting (${connectionType}). Socket state: ${ws.readyState}. Reason: ${reason || 'Unknown'}`);
+
+  // Mark state as processing and terminate connection
+  if (state) {
+    state.isProcessingDisconnection = true;
+    if (reason) state.disconnectionReason = reason;
+    connectionStates.set(uid, state);
+  }
+
+  terminateWebSocket(ws, uid, reason);
 
   const gameId = playerGameMap.get(uid);
   const isInGame = !!gameId;
   const gameState = gameId ? gameStates.get(gameId) : null;
 
-  const connectionType = health?.isPoorConnection ? 'poor connection' : 'stable connection';
-  console.log(`🔌 User ${uid} disconnected (${connectionType}). In game: ${isInGame}`);
-
-  // Remove from active clients immediately
+  // Remove from active clients
   clients.delete(uid);
 
-  // Handle different disconnection scenarios
+  // Handle disconnection scenarios
   if (isInGame && gameState) {
-    // For poor connections, provide longer grace period
     const adjustedGracePeriod = health?.isPoorConnection ? 
       Math.round(IN_GAME_GRACE_PERIOD * 1.5) : 
       IN_GAME_GRACE_PERIOD;
@@ -339,321 +540,160 @@ export const handleUserDisconnection = (uid: string) => {
     handleRegularDisconnection(uid);
   }
 
-  // Always broadcast updated online users
+  // Clean up tracking data
+  connectionHealth.delete(uid);
+  connectionStates.delete(uid);
+  
+  // Remove from disconnection tracking after a delay
+  setTimeout(() => {
+    disconnectionInProgress.delete(uid);
+  }, 1000);
+
   broadcastOnlineUsers();
 };
 
 /**
- * Handle disconnection for players currently in a game with adaptive grace period
+ * Handle in-game disconnection with enhanced timeout management
  */
-const handleInGameDisconnection = (
-  uid: string,
-  gameId: string,
-  gameState: any,
-  gracePeriod: number = IN_GAME_GRACE_PERIOD
-) => {
-  const player = gameState.players[uid];
-  if (!player) return;
+const handleInGameDisconnection = (uid: string, gameId: string, gameState: GameState, gracePeriod: number) => {
+  console.log(`⏱️ Player ${uid} disconnected from game ${gameId}. Grace period: ${gracePeriod}ms`);
 
-  // Mark player as disconnected in game state
-  player.status = 'DISCONNECTED';
-  player.reconnectionGraceEndsIn = Date.now() + gracePeriod;
+  const disconnectTime = Date.now();
+  
+  const disconnectionTimer = setTimeout(async () => {
+    console.log(`⏰ Grace period expired for player ${uid} in game ${gameId}`);
+    
+    // Remove from disconnected users
+    disconnectedUsers.delete(uid);
+    
+    // Remove player from game
+    playerGameMap.delete(uid);
+    
+    const currentGameState = gameStates.get(gameId);
+    if (!currentGameState) return;
 
-  // Pause the move timeout if it's the disconnected player's turn
-  if (gameState.currentTurn === uid && gameState.moveTimeout) {
-    const remainingTime = gameState.turnExpiresAt
-      ? Math.max(0, gameState.turnExpiresAt - Date.now())
-      : 0;
+    // Remove player from game state
+    const updatedPlayers = currentGameState.players.filter(p => p.uid !== uid);
+    
+    if (updatedPlayers.length === 0) {
+      // End game if no players left
+      await endGame(gameId, 'All players disconnected');
+    } else if (updatedPlayers.length === 1 && currentGameState.status === 'active') {
+      // End game if only one player left in active game
+      const winner = updatedPlayers[0];
+      await endGame(gameId, 'Opponent disconnected', winner.uid);
+    } else {
+      // Update game state with remaining players
+      currentGameState.players = updatedPlayers;
+      gameStates.set(gameId, currentGameState);
+    }
 
-    gameState.pausedMoveTimeRemaining = remainingTime;
-    clearTimeout(gameState.moveTimeout);
-    gameState.moveTimeout = null;
-
-    console.log(
-      `⏸️ Paused move timeout for disconnected player ${uid} with ${remainingTime}ms remaining`,
-    );
-  }
-
-  // Set up grace period timer
-  const graceTimer = setTimeout(async () => {
-    await handleGracePeriodExpired(uid, gameId, gameState);
+    // Send timeout notification
+    try {
+      await sendGameLostTimeoutNotification(uid, gameId);
+    } catch (error) {
+      console.error('Failed to send timeout notification:', error);
+    }
+    
   }, gracePeriod);
 
-  // Store disconnection info
+  // Store disconnection info for potential reconnection
   const disconnectedInfo: DisconnectedUserInfo = {
     gameId,
-    disconnectTime: Date.now(),
-    timer: graceTimer,
+    disconnectTime,
+    timer: disconnectionTimer,
     isInGame: true,
   };
 
   disconnectedUsers.set(uid, disconnectedInfo);
-
-  // Notify opponent about disconnection with grace period info
-  notifyOpponentOfDisconnection(gameState, uid, gracePeriod);
-
-  console.log(
-    `⏰ Started ${gracePeriod / 1000}s grace period for player ${uid} in game ${gameId}`,
-  );
+  console.log(`💾 Stored disconnection info for player ${uid} with ${gracePeriod}ms grace period`);
 };
 
 /**
- * Handle regular disconnection (not in game)
+ * Handle regular disconnection (non-game)
  */
 const handleRegularDisconnection = (uid: string) => {
-  // Skip cleanup if this is an AI bot
-  if (uid.match('ai_bot_')) {
-    console.log(`🤖 Skipping disconnection cleanup for AI bot ${uid}`);
-    return;
-  }
-
-  // Set up regular timeout
-  const regularTimer = setTimeout(() => {
-    // Final cleanup after regular timeout
+  console.log(`👋 Regular disconnection for user ${uid}`);
+  
+  const disconnectTime = Date.now();
+  
+  const disconnectionTimer = setTimeout(() => {
+    console.log(`⏰ Regular timeout expired for user ${uid}`);
     disconnectedUsers.delete(uid);
-    console.log(
-      `🧹 Final cleanup for regular user ${uid} after ${
-        REGULAR_USER_TIMEOUT / 1000
-      }s`,
-    );
   }, REGULAR_USER_TIMEOUT);
 
-  // Store disconnection info
   const disconnectedInfo: DisconnectedUserInfo = {
-    disconnectTime: Date.now(),
-    timer: regularTimer,
+    disconnectTime,
+    timer: disconnectionTimer,
     isInGame: false,
   };
 
   disconnectedUsers.set(uid, disconnectedInfo);
-
-  console.log(
-    `⏰ Started ${
-      REGULAR_USER_TIMEOUT / 1000
-    }s cleanup timer for regular user ${uid}`,
-  );
 };
 
 /**
- * Handle reconnection within grace period
+ * Handle in-game reconnection
  */
-export const handleUserReconnection = async (uid: string) => {
+const handleInGameReconnection = async (uid: string, gameId: string) => {
+  const gameState = gameStates.get(gameId);
+  if (!gameState) {
+    console.log(`⚠️ Game ${gameId} not found for reconnecting player ${uid}`);
+    return;
+  }
+
+  // Check if player is still in the game
+  const playerInGame = gameState.players.find(p => p.uid === uid);
+  if (!playerInGame) {
+    console.log(`⚠️ Player ${uid} not found in game ${gameId}`);
+    return;
+  }
+
+  // Re-establish game mapping
+  playerGameMap.set(uid, gameId);
+  
+  const playerData = clients.get(uid);
+  if (playerData) {
+    try {
+      // Send current game state to reconnected player
+      playerData.ws.send(JSON.stringify({
+        type: 'GAME_STATE_SYNC',
+        gameState,
+        message: 'Reconnected to game'
+      }));
+      
+      console.log(`✅ Player ${uid} reconnected to game ${gameId}`);
+    } catch (error) {
+      console.error(`❌ Failed to sync game state for reconnected player ${uid}:`, error);
+    }
+  }
+};
+
+/**
+ * Handle reconnection with improved validation
+ */
+export const handleUserReconnection = async (uid: string, newWs: ExtendedWebSocket) => {
   const disconnectedInfo = disconnectedUsers.get(uid);
   if (!disconnectedInfo) return false;
 
   const timeSinceDisconnect = Date.now() - disconnectedInfo.disconnectTime;
   const maxGracePeriod = disconnectedInfo.isInGame
-    ? IN_GAME_GRACE_PERIOD
+    ? IN_GAME_GRACE_PERIOD * 1.5 // Extended for in-game
     : REGULAR_USER_TIMEOUT;
 
   if (timeSinceDisconnect <= maxGracePeriod) {
-    // Clear the cleanup timer
     clearTimeout(disconnectedInfo.timer);
     disconnectedUsers.delete(uid);
 
-    // Initialize fresh connection health for reconnected user
-    initializeConnectionHealth(uid);
+    handleNewConnection(uid, newWs);
 
     if (disconnectedInfo.isInGame && disconnectedInfo.gameId) {
       await handleInGameReconnection(uid, disconnectedInfo.gameId);
     }
 
-    console.log(
-      `✅ Player ${uid} reconnected within grace period (${timeSinceDisconnect}ms)`,
-    );
+    console.log(`✅ Player ${uid} reconnected within grace period (${timeSinceDisconnect}ms)`);
     return true;
   }
 
-  console.log(
-    `❌ Player ${uid} reconnection failed - grace period expired (${timeSinceDisconnect}ms > ${maxGracePeriod}ms)`,
-  );
+  console.log(`❌ Player ${uid} reconnection failed - grace period expired (${timeSinceDisconnect}ms > ${maxGracePeriod}ms)`);
   return false;
-};
-
-/**
- * Handle reconnection for in-game players
- */
-const handleInGameReconnection = async (uid: string, gameId: string) => {
-  const gameState = gameStates.get(gameId);
-  if (!gameState) return;
-
-  const player = gameState.players[uid];
-  if (!player) return;
-
-  // Update player status
-  player.status = 'WAITING';
-  delete player.reconnectionGraceEndsIn;
-
-  // Resume move timeout with fresh time if it's the player's turn
-  if (gameState.currentTurn === uid && gameState.pausedMoveTimeRemaining) {
-    const PLAY_TIMEOUT_DURATION = 35000;
-    const freshTime = PLAY_TIMEOUT_DURATION;
-    gameState.turnExpiresAt = Date.now() + freshTime;
-
-    gameState.moveTimeout = setTimeout(async () => {
-      console.log(`⏰ Move timeout expired for reconnected player ${uid}`);
-      const opponentId = Object.keys(gameState.players).find(
-        (id) => id !== uid,
-      );
-      if (opponentId) {
-        sendGameLostTimeoutNotification({
-          uid,
-          stake: gameState.stake.amount,
-        });
-        await endGame({
-          gameId,
-          winner: opponentId,
-          loser: { uid, stake: gameState.stake },
-          reason: 'TIMEOUT',
-        });
-      }
-    }, freshTime);
-
-    delete gameState.pausedMoveTimeRemaining;
-    console.log(`▶️ Resumed move timeout for ${uid} with fresh ${freshTime}ms`);
-  }
-
-  // Notify opponent of reconnection
-  notifyOpponentOfReconnection(gameState, uid);
-};
-
-/**
- * Handle grace period expiration for in-game players
- */
-const handleGracePeriodExpired = async (
-  uid: string,
-  gameId: string,
-  gameState: any,
-) => {
-  console.log(`⏰ Grace period expired for player ${uid} in game ${gameId}`);
-
-  // Remove from disconnected users
-  disconnectedUsers.delete(uid);
-
-  // Find opponent
-  const opponentId = Object.keys(gameState.players).find((id) => id !== uid);
-  if (!opponentId) return;
-
-  // End the game with timeout reason
-  await endGame({
-    gameId,
-    winner: opponentId,
-    loser: {
-      uid,
-      stake: gameState.players[uid]?.stake || gameState.stake,
-    },
-    reason: 'DISCONNECTION_TIMEOUT',
-  });
-
-  // Clean up game state
-  gameStates.delete(gameId);
-  playerGameMap.delete(uid);
-  playerGameMap.delete(opponentId);
-
-  console.log(
-    `🎮 Game ${gameId} ended due to player ${uid} disconnection timeout`,
-  );
-};
-
-/**
- * Notify opponent about player disconnection with grace period info
- */
-const notifyOpponentOfDisconnection = (
-  gameState: GameState,
-  disconnectedUid: string,
-  gracePeriod: number = IN_GAME_GRACE_PERIOD
-) => {
-  const opponentId = Object.keys(gameState.players).find(
-    (id) => id !== disconnectedUid,
-  );
-  if (!opponentId) return;
-
-  const opponent = clients.get(opponentId);
-  if (opponent?.ws.readyState === WebSocket.OPEN) {
-    const {
-      moveTimeout,
-      waitTimeout,
-      pausedMoveTimeRemaining,
-      ...cleanGameState
-    } = gameState;
-
-    opponent.ws.send(
-      JSON.stringify({
-        type: 'PLAYER_DISCONNECTED',
-        data: {
-          disconnectedPlayer: disconnectedUid,
-          gameState: cleanGameState,
-          reconnectionGraceEndsIn: gameState.players[disconnectedUid].reconnectionGraceEndsIn,
-          gracePeriodMs: gracePeriod,
-        },
-      }),
-    );
-
-    console.log(
-      `📢 Notified ${opponentId} about ${disconnectedUid}'s disconnection (${gracePeriod}ms grace period)`,
-    );
-  }
-};
-
-/**
- * Notify opponent about player reconnection
- */
-const notifyOpponentOfReconnection = (
-  gameState: GameState,
-  reconnectedUid: string,
-) => {
-  const opponentId = Object.keys(gameState.players).find(
-    (id) => id !== reconnectedUid,
-  );
-  if (!opponentId) return;
-
-  const opponent = clients.get(opponentId);
-  if (opponent?.ws.readyState === WebSocket.OPEN) {
-    const {
-      moveTimeout,
-      waitTimeout,
-      pausedMoveTimeRemaining,
-      ...cleanGameState
-    } = gameState;
-
-    opponent.ws.send(
-      JSON.stringify({
-        type: 'PLAYER_RECONNECTED',
-        data: {
-          reconnectedPlayer: reconnectedUid,
-          gameState: cleanGameState,
-        },
-      }),
-    );
-
-    console.log(
-      `📢 Notified ${opponentId} about ${reconnectedUid}'s reconnection`,
-    );
-  }
-};
-
-/**
- * Clean up resources when server shuts down
- */
-export const cleanupHeartbeatSystem = () => {
-  console.log('🧹 Cleaning up heartbeat system...');
-
-  // Clear all disconnection timers
-  disconnectedUsers.forEach((info, uid) => {
-    clearTimeout(info.timer);
-  });
-
-  // Clear all pong timeouts
-  clients.forEach((playerData, uid) => {
-    const ws = playerData.ws as ExtendedWebSocket;
-    if (ws.pongTimeout) {
-      clearTimeout(ws.pongTimeout);
-    }
-  });
-
-  // Clear connection health tracking
-  connectionHealth.clear();
-  disconnectedUsers.clear();
-
-  console.log('✅ Heartbeat cleanup system stopped');
 };

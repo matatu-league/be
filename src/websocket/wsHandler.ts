@@ -77,8 +77,6 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
           break;
 
         case WebSocketMessageType.PING:
-          console.log(`🏓 Received PING from user ${ws.uid || 'unknown'}`, WebSocket.OPEN);
-
           // Mark connection as alive when we receive a ping
           ws.isAlive = true;
 
@@ -98,7 +96,6 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
                   originalTimestamp: data?.timestamp,
                 }
               });
-
               ws.send(pongPayload);
               console.log(`🏓 Sent PONG to user ${ws.uid || 'unknown'}`);
 
@@ -122,9 +119,7 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
           break;
 
         case WebSocketMessageType.PONG:
-          console.log(`🏓 Received PONG from user ${ws.uid || 'unknown'}`);
-
-          // Mark connection as alive
+          // Mark connection as alive immediately
           ws.isAlive = true;
 
           // Clear pong timeout if it exists
@@ -134,7 +129,7 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
           }
 
           if (ws.uid) {
-            handlePongResponse(ws.uid);
+            handlePongResponse(ws.uid, data?.originalTimestamp);
           }
           break;
         // case WebSocketMessageType.PONG:

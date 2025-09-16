@@ -41,8 +41,18 @@ wss.on('connection', (ws: ExtendedWebSocket) => {
 app.use(express.static('public'));
 
 // Optional: make sure "/" loads index.html by default
-app.get('/', (req, res) => {
-  res.sendFile('index.html', { root: 'public' });
+
+
+app.get('/one', (req, res, next) => {
+  // Check if path is "/" and has no query params
+  console.log('req.query====', req.query, req.originalUrl);
+  
+  if (req.originalUrl === '/' && Object.keys(req.query).length === 0) {
+
+    return res.redirect('https://play.google.com/store/apps/details?id=com.matatu.nap');
+  } else {
+    res.sendFile('index.html', { root: 'public' });
+  }
 });
 
 app.use('/api', router);
@@ -60,8 +70,6 @@ const seedDefaultPrize = async () => {
     console.error('❌ Seeding error:', err);
   }
 };
-
-
 
 // Connect to MongoDB and then start the server
 mongoose
