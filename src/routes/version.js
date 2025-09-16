@@ -22,10 +22,6 @@ function compareVersions(version1, version2) {
 // Get current version from database
 async function getCurrentVersion() {
   let versionDoc = await AppVersion.findOne({ isActive: true });
-
-  console.log('=======', versionDoc);
-  // await AppVersion.deleteMany({});
-  
   
   if (!versionDoc) {
     // Create default version if none exists

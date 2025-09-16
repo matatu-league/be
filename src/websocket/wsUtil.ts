@@ -107,12 +107,28 @@ export const startTimeout = (gameId: string) => {
 
   gameState.waitTimeout = null;
 
+  // Don't create timeout if in grace period
+  if (gameState.gracePeriod?.isPaused) {
+    console.log(`⏸️ Move timeout creation blocked - game in grace period`);
+    return;
+  }
+
+  // Set turn expiry time
+  gameState.turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
+
   gameState.moveTimeout = setTimeout(() => {
     const opponentId = Object.keys(players).find((id) => id !== currentTurn);
     if (!opponentId) {
       console.error('No opponent found on timeout');
       return;
     }
+
+    // Don't timeout if in grace period
+    if (gameState.gracePeriod?.isPaused) {
+      console.log(`⏸️ Move timeout blocked - game in grace period`);
+      return;
+    }
+
     const { uid, stake } = players[currentTurn];
 
     sendGameLostTimeoutNotification({
@@ -129,6 +145,142 @@ export const startTimeout = (gameId: string) => {
   }, PLAY_TIMEOUT_DURATION);
 
   gameStates.set(gameId, gameState);
+};
+
+// Grace Period Management Functions
+export const startGracePeriod = (gameId: string, playerId: string, duration: number): void => {
+  const gameState = gameStates.get(gameId);
+  if (!gameState) return;
+
+  console.log(`🕐 Starting grace period for ${playerId} in game ${gameId}`);
+
+  // Clear existing move timeout
+  if (gameState.moveTimeout) {
+    clearTimeout(gameState.moveTimeout);
+    gameState.moveTimeout = null;
+  }
+
+  // Calculate remaining time if it was the disconnected player's turn
+  let originalTurnExpiresAt = gameState.turnExpiresAt;
+  let pausedMoveTimeRemaining = gameState.pausedMoveTimeRemaining;
+
+  if (gameState.currentTurn === playerId && gameState.turnExpiresAt) {
+    const now = Date.now();
+    const remainingTime = gameState.turnExpiresAt - now;
+    pausedMoveTimeRemaining = Math.max(0, remainingTime);
+    console.log(`⏸️ Pausing move timer with ${pausedMoveTimeRemaining}ms remaining`);
+  }
+
+  // Set grace period
+  gameState.gracePeriod = {
+    playerId,
+    startTime: Date.now(),
+    duration,
+    originalTurnExpiresAt,
+    isPaused: true
+  };
+
+  gameState.pausedMoveTimeRemaining = pausedMoveTimeRemaining;
+  gameState.turnExpiresAt = undefined; // Clear turn expiry during grace period
+  gameState.status = 'SUSPENDED';
+
+  gameStates.set(gameId, gameState);
+  
+  // Broadcast game state update to remaining players
+  broadcastToGame({
+    gameId,
+    message: {
+      type: 'GRACE_PERIOD_STARTED',
+      playerId,
+      duration,
+      message: `Player disconnected. Grace period: ${duration / 1000}s`
+    }
+  });
+};
+
+export const endGracePeriod = (gameId: string, reconnected: boolean): void => {
+  const gameState = gameStates.get(gameId);
+  if (!gameState || !gameState.gracePeriod) return;
+
+  const { playerId, originalTurnExpiresAt } = gameState.gracePeriod;
+  
+  console.log(`🕐 Ending grace period for ${playerId} - Reconnected: ${reconnected}`);
+
+  if (reconnected) {
+    // Player reconnected - resume the game
+    gameState.status = 'PLAYING';
+    
+    // Restore move timeout if it was the disconnected player's turn
+    if (gameState.currentTurn === playerId && gameState.pausedMoveTimeRemaining) {
+      const newTurnExpiresAt = Date.now() + gameState.pausedMoveTimeRemaining;
+      gameState.turnExpiresAt = newTurnExpiresAt;
+      
+      // Restart move timeout with remaining time
+      gameState.moveTimeout = setTimeout(() => {
+        const opponentId = Object.keys(gameState.players).find((id) => id !== gameState.currentTurn);
+        if (!opponentId) {
+          console.error('No opponent found on timeout');
+          return;
+        }
+
+        const { uid, stake } = gameState.players[gameState.currentTurn];
+
+        sendGameLostTimeoutNotification({
+          uid,
+          stake: stake.amount,
+        });
+
+        endGame({
+          gameId,
+          winner: opponentId,
+          loser: { stake, uid },
+          reason: 'TIMEOUT',
+        });
+      }, gameState.pausedMoveTimeRemaining);
+      
+      console.log(`▶️ Resumed move timer with ${gameState.pausedMoveTimeRemaining}ms remaining`);
+    }
+    
+    broadcastToGame({
+      gameId,
+      message: {
+        type: 'GRACE_PERIOD_ENDED',
+        playerId,
+        reconnected: true,
+        message: `Player reconnected. Game resumed.`
+      }
+    });
+  } else {
+    // Grace period expired - handle as disconnection
+    console.log(`❌ Grace period expired for ${playerId}`);
+    
+    broadcastToGame({
+      gameId,
+      message: {
+        type: 'GRACE_PERIOD_EXPIRED',
+        playerId,
+        message: `Player did not reconnect. Game ending.`
+      }
+    });
+  }
+
+  // Clear grace period data
+  gameState.gracePeriod = undefined;
+  gameState.pausedMoveTimeRemaining = undefined;
+  
+  gameStates.set(gameId, gameState);
+};
+
+// Helper function to check if game is in grace period
+export const isGameInGracePeriod = (gameId: string): boolean => {
+  const gameState = gameStates.get(gameId);
+  return gameState?.gracePeriod?.isPaused || false;
+};
+
+// Helper function to get grace period info
+export const getGracePeriodInfo = (gameId: string) => {
+  const gameState = gameStates.get(gameId);
+  return gameState?.gracePeriod || null;
 };
 
 interface ValidateStakeParams {

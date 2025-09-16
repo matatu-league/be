@@ -169,6 +169,7 @@ export const endGame = async ({
   const allPlayers = Object.keys(gameState.players);
   allPlayers.forEach((playerId) => {
     let client = clients.get(playerId);
+    // console.log('==========client',client.ws.OPEN,client.ws.CLOSED,client.ws.CONNECTING,client.ws.CLOSING)
     if (client) {
       client.stake = gameState.stake;
 

@@ -12,7 +12,6 @@ import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { handleMove } from './handlers/moves';
 import { ExtendedWebSocket } from './types';
 import {
-  handleUserDisconnection,
   handlePongResponse,
 } from './heartbeatCleanup';
 import { clients } from './state';
@@ -28,10 +27,6 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
       clearTimeout(ws.pongTimeout);
       ws.pongTimeout = undefined;
     }
-
-    if (ws.uid) {
-      handleUserDisconnection(ws.uid);
-    }
   });
 
   // Handle connection errors
@@ -42,10 +37,6 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
     if (ws.pongTimeout) {
       clearTimeout(ws.pongTimeout);
       ws.pongTimeout = undefined;
-    }
-
-    if (ws.uid) {
-      handleUserDisconnection(ws.uid);
     }
   });
 
@@ -76,71 +67,13 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
           await handleMove({ ws, data });
           break;
 
-        case WebSocketMessageType.PING:
-          // Mark connection as alive when we receive a ping
-          ws.isAlive = true;
-
-          // Clear any existing pong timeout for this connection
-          if (ws.pongTimeout) {
-            clearTimeout(ws.pongTimeout);
-            ws.pongTimeout = undefined;
-          }
-
-          // Always respond to PING, even if user isn't fully identified
-          if (ws.readyState === WebSocket.OPEN) {
-            try {
-              const pongPayload = JSON.stringify({
-                type: WebSocketMessageType.PONG,
-                data: {
-                  timestamp: Date.now(),
-                  originalTimestamp: data?.timestamp,
-                }
-              });
-              ws.send(pongPayload);
-              console.log(`🏓 Sent PONG to user ${ws.uid || 'unknown'}`);
-
-            } catch (error) {
-              console.error(`❌ Failed to send PONG to user ${ws.uid || 'unknown'}:`, error);
-
-              // If we can't send PONG, the connection might be broken
-              ws.isAlive = false;
-
-              // Consider closing the connection if PONG fails
-              try {
-                ws.close(1011, 'Failed to send pong response');
-              } catch (closeError) {
-                console.error('Failed to close broken connection:', closeError);
-              }
-            }
-          } else {
-            console.warn(`⚠️ Cannot send PONG - WebSocket not open for user ${ws.uid || 'unknown'} (state: ${ws.readyState})`);
-            ws.isAlive = false;
-          }
-          break;
-
         case WebSocketMessageType.PONG:
-          // Mark connection as alive immediately
           ws.isAlive = true;
-
-          // Clear pong timeout if it exists
-          if (ws.pongTimeout) {
-            clearTimeout(ws.pongTimeout);
-            ws.pongTimeout = undefined;
-          }
 
           if (ws.uid) {
-            handlePongResponse(ws.uid, data?.originalTimestamp);
+            handlePongResponse(ws.uid);
           }
           break;
-        // case WebSocketMessageType.PONG:
-        //   // Handle pong response from client (if server also pings clients)
-        //   console.log('==pong',ws.uid);
-
-        //   if (ws.uid) {
-        //     handlePongResponse(ws.uid);
-        //   }
-        //   break;
-
         case WebSocketMessageType.GAME_REQUEST:
           // Handle AI game requests
           if (data.opponent.uid.match('ai_bot')) {
