@@ -187,7 +187,11 @@ export const endGame = async ({
         JSON.stringify({
           type: WebSocketMessageType.GAME_OVER,
           data: {
-            gameState: safeGameState,
+            gameState: {
+              ...safeGameState,
+              status: 'GAME_OVER',
+              gameOverState,
+            },
           },
         }),
       );

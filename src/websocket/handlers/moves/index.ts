@@ -217,6 +217,8 @@ export const handleMove = async ({
 
   gameState.actions = cards;
   gameState.lastActionAt = Date.now()
+  console.log('=================',Date.now());
+  
 
   const lastCard = cards[cards.length - 1];
   if (lastCard?.type === 'PLAY') {

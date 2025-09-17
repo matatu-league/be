@@ -206,7 +206,7 @@ export const handleIdentify = async ({
 
   try {
     // Check if this is a reconnection attempt using the heartbeat system
-    await handleUserReconnection(uid,ws);
+    
 
     // const disconnectedInfo = disconnectedUsers.get(uid);
 
@@ -239,68 +239,7 @@ export const handleIdentify = async ({
 
     clients.set(uid, playerData);
 
-    if (gameId) {
-
-      const gameState = gameStates.get(gameId);
-
-      const {
-        moveTimeout,
-        waitTimeout,
-        pausedMoveTimeRemaining,
-        ...cleanGameState
-      } = gameState;
-
-
-      if (gameState?.status === 'GAME_OVER' || gameState.gameOverState) {
-        console.log('GAME_OVER=======', playerData.ws.readyState);
-        
-        playerData.ws.send(JSON.stringify({
-          type: WebSocketMessageType.GAME_OVER,
-          data: { 
-            gameState: {
-              ...cleanGameState,
-              status: 'GAME_OVER',
-              gameOverState: gameState.gameOverState
-            }
-          }
-        }));
-      }
-
-      // ws.uid = uid;
-
-      // clients.set(uid, playerData);
-  // playerData.ws.uid = playerData.ws.uid;
-
-      // const {
-      //   moveTimeout,
-      //   waitTimeout,
-      //   pausedMoveTimeRemaining,
-      //   ...cleanGameState
-      // } = gameState;
-      // ws.uid = uid;
-
-      
-      // console.log('====DISCONNECTION====', cleanGameState.lastActionAt > cleanGameState.players[uid].disconectedAt);
-
-      // if (cleanGameState.lastActionAt > cleanGameState.players[uid]?.disconectedAt) {
-      //   console.log('===MOVE SENT==',);
-        
-      //   sendToClient({
-      //     ws,
-      //     message: {
-      //       type: WebSocketMessageType.MOVE,
-      //       data: { gameState: cleanGameState },
-      //     },
-      //   });
-      // }
-
-      
-      // registerClient(playerData);
-      // console.log(`✅ Player ${uid} reconnected to game ${gameId}`);
-      return;
-      // return handleInGameReconnection(ws,uid)
-      // console.log(`🔄 Heartbeat system handled reconnection for ${uid}`);
-    }
+    await handleUserReconnection(uid, ws);
 
 
     // Fetch user details from database

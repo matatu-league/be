@@ -1,4 +1,4 @@
-// websocket/heartbeatCleanup.ts - Fixed with proper grace period reset and fresh timeouts
+// websocket/heartbeatCleanup.ts - Simplified with moveTimeout only (no grace period complexity)
 
 import { WebSocket } from 'ws';
 import { clients, gameStates, playerGameMap, disconnectedUsers } from './state';
@@ -6,60 +6,44 @@ import { ExtendedWebSocket, GameState, PlayerState } from './types';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { endGame } from './handlers/endGame';
 import { sendGameLostTimeoutNotification } from '../firebase/notifications';
-
-import { 
-  startGracePeriod, 
-  endGracePeriod, 
-  isGameInGracePeriod,
-  getGracePeriodInfo,
-  clearGracePeriod  // Add this import if it exists in wsUtil
-} from './wsUtil';
-import { WebSocketMessageType } from '../types/messageTypes';
+import { broadcastToGame, startTimeout } from './wsUtil';
 
 const PING_INTERVAL = 2000;
-const REGULAR_USER_TIMEOUT = 40000;
-const IN_GAME_GRACE_PERIOD = 35000;
+const REGULAR_USER_TIMEOUT = 3500;
+const DISCONNECTION_MOVE_TIMEOUT = 35000; // Time given to disconnected player to reconnect
 
 // Simple counter: how many pings sent without pong
 const pingsSent = new Map<string, number>();
 const disconnectionInProgress = new Set<string>();
 
-// Track active game timeouts for cleanup on reconnection
+// Track active game timeouts for cleanup
 const activeGameTimeouts = new Map<string, {
   moveTimeout?: NodeJS.Timeout;
   waitTimeout?: NodeJS.Timeout;
-  gracePeriodTimeout?: NodeJS.Timeout;
 }>();
-
-interface DisconnectedUserInfo {
-  gameId?: string;
-  disconnectTime: number;
-  timer: NodeJS.Timeout;
-  isInGame: boolean;
-}
 
 /**
  * Start the heartbeat system
  */
 export const startHeartbeatCleanup = (): void => {
-  console.log('🚀 Starting enhanced ping counter system with grace period support...');
+  console.log('🚀 Starting simplified ping system with moveTimeout only...');
 
   setInterval(() => {
     clients.forEach((playerData, uid) => {
       // Skip AI bots
       if (uid.match(/ai_bot/)) return;
-      
+
       const ws = playerData.ws as ExtendedWebSocket;
-      
+
       // Skip if already processing disconnection
       if (disconnectionInProgress.has(uid)) return;
-      
+
       // Skip if socket is not open
       if (ws.readyState !== WebSocket.OPEN) return;
 
       // Get current ping count
       const currentPings = pingsSent.get(uid) || 0;
-      
+
       // If we've already sent 3 pings, disconnect
       if (currentPings >= 3) {
         console.log('💀 Connection lost - no response to pings');
@@ -87,16 +71,16 @@ export const startHeartbeatCleanup = (): void => {
 export const handlePongResponse = (uid: string): void => {
   // Skip if processing disconnection
   if (disconnectionInProgress.has(uid)) return;
-  
+
   const playerData = clients.get(uid);
   if (!playerData) return;
 
   const ws = playerData.ws as ExtendedWebSocket;
   ws.isAlive = true;
-  
+
   // Clear ping counter
   pingsSent.set(uid, 0);
-  
+
   console.log(`🏓 Pong ← ${uid} (cleared ping counter)`);
 };
 
@@ -108,9 +92,8 @@ export const handleNewConnection = (uid: string, newWs: ExtendedWebSocket): void
 
   if (existingPlayerData) {
     const existingWs = existingPlayerData.ws as ExtendedWebSocket;
-    existingPlayerData.ws = newWs;
     console.log(`🔄 Replacing old connection for ${uid}`);
-    
+
     if (existingWs.pongTimeout) {
       clearTimeout(existingWs.pongTimeout);
       existingWs.pongTimeout = undefined;
@@ -121,54 +104,17 @@ export const handleNewConnection = (uid: string, newWs: ExtendedWebSocket): void
   // Reset ping counter for fresh start
   pingsSent.set(uid, 0);
   disconnectionInProgress.delete(uid);
-  const gameId = playerGameMap.get(uid);
 
-  function findGameByPlayerUid(uid: string) {
-    for (const [gameId, gameState] of gameStates.entries()) {
-      if (gameState.players[uid]) {
-        return gameState;
-      }
-    }
-    return null; // not found
-  }
-// 
-  // log
-
-  // existingPlayerData.ws.send(
-
-  // )
-
-  const gameState = findGameByPlayerUid(uid);
-
-      const {
-        moveTimeout,
-        waitTimeout,
-        pausedMoveTimeRemaining,
-        ...cleanGameState
-      } = gameState;
-
-
-      if (gameState?.status === 'SUSPENDED' || gameState.gameOverState) {
-        existingPlayerData.ws.send(JSON.stringify({
-          type: WebSocketMessageType.GAME_OVER,
-          data: { 
-            gameState: cleanGameState
-          }
-        }));
-        gameStates.delete(gameState.gameId);
-      }
-
-
-  console.log(`✅✅✅✅✅ New connection registered for ${uid}`,gameId, playerGameMap, gameStates, gameStates.get(gameId));
+  console.log(`✅ New connection registered for ${uid}`);
 };
 
 /**
- * Enhanced user disconnection handler with grace period integration
+ * Simplified user disconnection handler using moveTimeout only
  */
 export const handleUserDisconnection = (uid: string, reason?: string): void => {
   // Prevent duplicate processing
   if (disconnectionInProgress.has(uid)) return;
-  
+
   const playerData = clients.get(uid);
   if (!playerData || uid.match(/ai_bot/)) return;
 
@@ -176,7 +122,7 @@ export const handleUserDisconnection = (uid: string, reason?: string): void => {
   console.log(`👋 ${uid} disconnecting: ${reason || 'Unknown'}`);
 
   const ws = playerData.ws as ExtendedWebSocket;
-  
+
   // Clean up WebSocket
   try {
     if (ws.pongTimeout) {
@@ -194,7 +140,7 @@ export const handleUserDisconnection = (uid: string, reason?: string): void => {
   const gameState = gameId ? gameStates.get(gameId) : null;
 
   if (isInGame && gameState) {
-    handleInGameDisconnectionWithGracePeriod(uid, gameId, gameState);
+    handleInGameDisconnection(uid, gameId, gameState);
   } else {
     handleRegularDisconnection(uid);
   }
@@ -209,127 +155,121 @@ export const handleUserDisconnection = (uid: string, reason?: string): void => {
 };
 
 /**
- * Enhanced in-game disconnection handler using grace period system
+ * Simplified in-game disconnection using moveTimeout with custom duration
  */
-const handleInGameDisconnectionWithGracePeriod = (uid: string, gameId: string, gameState: GameState): void => {
-  console.log(`🎮 In-game disconnect: ${uid} from game ${gameId}`);
+const handleInGameDisconnection = (uid: string, gameId: string, gameState: GameState): void => {
+  console.log(`🎮 In-game disconnect: ${uid} from game ${gameId}=======DISCONECTED`);
 
-  // Check if game is already in a grace period
-  if (isGameInGracePeriod(gameId)) {
-    console.log(`⚠️ Game ${gameId} already in grace period - handling immediate disconnection`);
-    handleImmediateGameDisconnection(uid, gameId, gameState);
-    return;
-  }
-
-  // Clear any existing game timeouts for this game
-  clearAllGameTimeouts(gameId);
-
-  // Start grace period using the utils function
-  startGracePeriod(gameId, uid, IN_GAME_GRACE_PERIOD);
-
-  // Update player status to DISCONNECTED in the game state
-  if (gameState.players[uid]) {
+  // Update player status to DISCONNECTED
+  if (gameState.players[uid] && gameState.players[uid].status !== 'DISCONNECTED') {
+    console.log('==ONe========================RUN ONCE ')
     gameState.players[uid].status = 'DISCONNECTED';
     gameState.players[uid].disconectedAt = Date.now();
-    gameState.players[uid].reconnectionGraceEndsIn = Date.now() + IN_GAME_GRACE_PERIOD;
-    
-    // Store the remaining move time if player was on turn
-    if (gameState.currentTurn === uid && gameState.moveTimeout) {
-      // Calculate how much time was left on their move
-      const timeElapsed = Date.now() - (gameState.turnStartTime || Date.now());
-      const moveTimeLimit = gameState.moveTimeLimit || 30000; // Default 30s
-      gameState.pausedMoveTimeRemaining = Math.max(0, moveTimeLimit - timeElapsed);
-      
-      // Clear the active move timeout
-      clearTimeout(gameState.moveTimeout);
-      delete gameState.moveTimeout;
-    }
-    
+    gameState.players[uid].reconnectionGraceEndsIn = Date.now() + DISCONNECTION_MOVE_TIMEOUT;
+
     gameStates.set(gameId, gameState);
   }
 
-  // Set up disconnection tracking with grace period timer
-  const gracePeriodTimer = setTimeout(async () => {
-    console.log(`⏰ Grace period expired for ${uid} in game ${gameId}`);
-    
-    // Get fresh game state in case it changed during grace period
+  // Temporarily update PLAY_TIMEOUT_DURATION for disconnection timeout
+  const originalTimeout = gameState.moveTimeLimit || 30000;
+
+  // Create custom disconnection timeout
+  const disconnectionMoveTimeout = setTimeout(async () => {
+    console.log(`⏰ Disconnection move timeout expired for ${uid} in game ${gameId}`);
+
+    // Get fresh game state
     const currentGameState = gameStates.get(gameId);
     if (!currentGameState) {
       console.log(`❌ Game ${gameId} no longer exists`);
       disconnectedUsers.delete(uid);
-      // playerGameMap.delete(uid);
+      playerGameMap.delete(uid);
       clearGameTimeouts(gameId);
       return;
     }
 
-    // End grace period as expired (not reconnected)
-    endGracePeriod(gameId, false);
-
-    // Find the opponent (the other player in the game)
+    // Find the opponent
     const allPlayerIds = Object.keys(currentGameState.players);
     const opponentId = allPlayerIds.find(playerId => playerId !== uid);
-    
+
     if (opponentId && currentGameState.players[uid]) {
       const disconnectedPlayerStake = currentGameState.stake;
 
-      console.log('===================END', {
+      // Send timeout notification
+      await sendGameLostTimeoutNotification({
+        uid,
+        stake: disconnectedPlayerStake,
+      });
+
+      console.log('===================END GAME DUE TO DISCONNECTION TIMEOUT', {
         gameId,
         winner: opponentId,
-        loser: { 
-          stake: disconnectedPlayerStake, 
-          uid 
+        loser: {
+          stake: disconnectedPlayerStake,
+          uid
         },
-        reason: 'TIMEOUT',
+        reason: 'DISCONNECTION_TIMEOUT',
       });
-      
-      // End the game with the opponent as winner
+
+      // End the game
       await endGame({
         gameId,
         winner: opponentId,
-        loser: { 
-          stake: disconnectedPlayerStake, 
-          uid 
+        loser: {
+          stake: disconnectedPlayerStake,
+          uid
         },
-        reason: 'TIMEOUT',
+        reason: 'DISCONNECTION_TIMEOUT',
       });
     }
-    
-    // Clean up disconnected user tracking
-    disconnectedUsers.delete(uid);
-    // playerGameMap.delete(uid);
-    clearGameTimeouts(gameId);
-  }, IN_GAME_GRACE_PERIOD);
 
-  // Store the grace period timeout for potential cleanup
-  storeGameTimeout(gameId, 'gracePeriodTimeout', gracePeriodTimer);
+    // Clean up
+    disconnectedUsers.delete(uid);
+    playerGameMap.delete(uid);
+    clearGameTimeouts(gameId);
+  }, DISCONNECTION_MOVE_TIMEOUT);
+
+  // Clear existing timeouts and set the custom disconnection timeout
+  const updatedGameState = gameStates.get(gameId);
+  if (updatedGameState) {
+    // Clear existing timeouts
+    if (updatedGameState.moveTimeout) clearTimeout(updatedGameState.moveTimeout);
+    if (updatedGameState.waitTimeout) clearTimeout(updatedGameState.waitTimeout);
+
+    updatedGameState.moveTimeout = disconnectionMoveTimeout;
+    updatedGameState.waitTimeout = null;
+    updatedGameState.turnExpiresAt = Date.now() + DISCONNECTION_MOVE_TIMEOUT;
+    updatedGameState.moveTimeLimit = DISCONNECTION_MOVE_TIMEOUT;
+    updatedGameState.status = 'SUSPENDED';
+    gameStates.set(gameId, updatedGameState);
+  }
+
+  // Store the timeout for cleanup tracking
+  storeGameTimeout(gameId, 'moveTimeout', disconnectionMoveTimeout);
 
   // Track disconnected user
   disconnectedUsers.set(uid, {
     gameId,
     disconnectTime: Date.now(),
-    timer: gracePeriodTimer,
+    timer: disconnectionMoveTimeout,
     isInGame: true,
   });
 
-  console.log(`🕐 Grace period started for ${uid} - ${IN_GAME_GRACE_PERIOD / 1000}s to reconnect`);
-};
+  // Broadcast to remaining players
+  console.log('===PLAYER_DISCONNECTED===');
 
-/**
- * Handle immediate disconnection when game is already in grace period
- */
-const handleImmediateGameDisconnection = async (uid: string, gameId: string, gameState: GameState): void => {
-  const gracePeriodInfo = getGracePeriodInfo(gameId);
-  
-  if (gracePeriodInfo && gracePeriodInfo.playerId !== uid) {
-    // Different player disconnected while another is in grace period
-    console.log(`🚨 Both players disconnected in game ${gameId} - ending game immediately`);
-    clearAllGameTimeouts(gameId);
-    await endGame({ gameId, reason: 'Both players disconnected' });
-  } else {
-    // Same player disconnected again - treat as regular disconnection
-    console.log(`🔄 Player ${uid} disconnected again during grace period`);
-    handleRegularDisconnection(uid);
-  }
+  broadcastToGame({
+    gameId,
+    message: {
+      type: 'PLAYER_DISCONNECTED',
+      disconnectedPlayer: uid,
+      reconnectionTimeLimit: DISCONNECTION_MOVE_TIMEOUT,
+      turnExpiresAt: Date.now() + DISCONNECTION_MOVE_TIMEOUT,
+      gameStatus: 'SUSPENDED',
+      message: `Player ${uid} disconnected. ${DISCONNECTION_MOVE_TIMEOUT / 1000}s to reconnect or game ends.`
+    }
+  });
+
+  console.log(`🕐 Disconnection timeout started for ${uid} - ${DISCONNECTION_MOVE_TIMEOUT / 1000}s to reconnect`);
 };
 
 /**
@@ -337,7 +277,7 @@ const handleImmediateGameDisconnection = async (uid: string, gameId: string, gam
  */
 const handleRegularDisconnection = (uid: string): void => {
   console.log(`👤 Regular disconnect: ${uid}`);
-  
+
   const disconnectionTimer = setTimeout(() => {
     console.log(`🧹 Cleaning up ${uid}`);
     disconnectedUsers.delete(uid);
@@ -351,51 +291,49 @@ const handleRegularDisconnection = (uid: string): void => {
 };
 
 /**
- * Enhanced user reconnection with grace period integration and timeout reset
+ * Simplified user reconnection
  */
 export const handleUserReconnection = async (uid: string, newWs: ExtendedWebSocket): Promise<boolean> => {
   const disconnectedInfo = disconnectedUsers.get(uid);
-  
+
   if (!disconnectedInfo) return false;
 
   const timeSinceDisconnect = Date.now() - disconnectedInfo.disconnectTime;
-  const maxGracePeriod = disconnectedInfo.isInGame ? IN_GAME_GRACE_PERIOD : REGULAR_USER_TIMEOUT;
-  
+  const maxReconnectTime = disconnectedInfo.isInGame ? DISCONNECTION_MOVE_TIMEOUT : REGULAR_USER_TIMEOUT;
+
   console.log(`🔄 Reconnection attempt for ${uid} after ${timeSinceDisconnect}ms`);
 
-  if (timeSinceDisconnect <= maxGracePeriod) {
+  if (timeSinceDisconnect <= maxReconnectTime) {
     // Clear disconnection timer
     clearTimeout(disconnectedInfo.timer);
     disconnectedUsers.delete(uid);
-    
-    console.log('handleNewConnection=====3');
+
     // Register new connection
     handleNewConnection(uid, newWs);
 
-    // Handle game reconnection with grace period integration
+    // Handle game reconnection
     if (disconnectedInfo.isInGame && disconnectedInfo.gameId) {
-      await handleInGameReconnectionWithGracePeriod(uid, disconnectedInfo.gameId);
+      await handleInGameReconnection(uid, disconnectedInfo.gameId);
     }
 
     console.log(`✅ ${uid} reconnected within ${timeSinceDisconnect}ms`);
     return true;
   }
 
-  console.log(`❌ ${uid} reconnection failed - grace period expired`);
+  console.log(`❌ ${uid} reconnection failed - timeout expired`);
   return false;
 };
 
 /**
- * Enhanced in-game reconnection with grace period management and fresh timeouts
+ * Simplified in-game reconnection using startTimeout from wsUtil
  */
-const handleInGameReconnectionWithGracePeriod = async (uid: string, gameId: string): Promise<void> => {
+const handleInGameReconnection = async (uid: string, gameId: string): Promise<void> => {
   const gameState = gameStates.get(gameId);
   if (!gameState) {
     console.log(`❌ Game ${gameId} not found for reconnection`);
     return;
   }
 
-  // Check if player exists in the Record<string, PlayerState>
   const playerState = gameState.players[uid];
   if (!playerState) {
     console.log(`❌ Player ${uid} not found in game ${gameId}`);
@@ -406,50 +344,50 @@ const handleInGameReconnectionWithGracePeriod = async (uid: string, gameId: stri
 
   // Update player status back to PLAYING
   playerState.status = 'PLAYING';
-  delete playerState.reconnectionGraceEndsIn;
-  delete playerState.disconectedAt;
+  gameState.turnExpiresAt = Date.now() + REGULAR_USER_TIMEOUT
 
-  // Clear any existing grace period and timeouts for this game
+
+  // Clear existing timeouts
   clearAllGameTimeouts(gameId);
 
-  // Check if this reconnection should end a grace period
-  const gracePeriodInfo = getGracePeriodInfo(gameId);
-  if (gracePeriodInfo && gracePeriodInfo.playerId === uid) {
-    console.log(`🕐 Ending grace period for successful reconnection of ${uid}`);
-    endGracePeriod(gameId, true);
-  }
+  // Reset game status to PLAYING
+  gameState.status = 'PLAYING';
+  gameStates.set(gameId, gameState);
 
-  playerGameMap.set(uid, gameId);
-
-  // Reset game timeouts with fresh time - not paused time
-  resetGameTimeouts(gameState, gameId);
+  // Use startTimeout from wsUtil to set normal game timeout
+  startTimeout(gameId);
 
   // Re-establish player-game mapping
-  
-  
-  // Update game state
-  gameStates.set(gameId, gameState);
-  
+  playerGameMap.set(uid, gameId);
+
   // Send current game state to reconnected player
   const playerData = clients.get(uid);
   if (playerData) {
-    const {
-      moveTimeout,
-      waitTimeout,
-      pausedMoveTimeRemaining,
-      ...cleanGameState
-    } = gameState;
+    const updatedGameState = gameStates.get(gameId);
+    const { moveTimeout, waitTimeout, ...cleanGameState } = updatedGameState!;
 
     try {
-      playerData.ws.send(JSON.stringify({
-        type: 'MOVE',
-        data: { gameState: cleanGameState },
-        message: 'Reconnected to game successfully',
-        gracePeriodEnded: !!gracePeriodInfo,
-        freshTimeouts: true // Indicate that timeouts are reset
-      }));
-      
-      console.log(`🎮 ${uid} successfully reconnected to game ${gameId} with fresh timeouts`);
+      // playerData.ws.send(JSON.stringify({
+      //   type: 'MOVE',
+      //   data: { gameState: cleanGameState },
+      //   message: 'Reconnected to game successfully'
+      // }));
+
+      // Broadcast reconnection to all players
+      console.log('=====PLAYER_RECONNECTED=======', cleanGameState.lastActionAt > playerState.disconectedAt);
+
+      broadcastToGame({
+        gameId,
+        message: {
+          type: 'PLAYER_RECONNECTED',
+          data: { gameState: cleanGameState }
+        }
+      });
+
+      delete playerState.reconnectionGraceEndsIn;
+      delete playerState.disconectedAt;
+
+      console.log(`🎮 ${uid} successfully reconnected to game ${gameId} using startTimeout`);
     } catch (error) {
       console.error(`❌ Failed to sync game state for ${uid}:`, error);
     }
@@ -457,49 +395,20 @@ const handleInGameReconnectionWithGracePeriod = async (uid: string, gameId: stri
 };
 
 /**
- * Reset game timeouts with fresh time (not paused time)
- */
-const resetGameTimeouts = (gameState: GameState, gameId: string): void => {
-  // Clear any existing paused time - user gets fresh time on reconnection
-  delete gameState.pausedMoveTimeRemaining;
-  
-  // If it's the reconnecting player's turn, start fresh move timeout
-  if (gameState.status === 'PLAYING' && gameState.currentTurn) {
-    const moveTimeLimit = gameState.moveTimeLimit || 30000; // Default 30s
-    
-    // Set fresh turn start time
-    gameState.turnStartTime = Date.now();
-    
-    // Create fresh move timeout
-    const moveTimeout = setTimeout(() => {
-      // Handle move timeout logic here
-      console.log(`⏰ Fresh move timeout for player ${gameState.currentTurn} in game ${gameId}`);
-      // Add your move timeout handler logic here
-      
-    }, moveTimeLimit);
-    
-    gameState.moveTimeout = moveTimeout;
-    storeGameTimeout(gameId, 'moveTimeout', moveTimeout);
-    
-    console.log(`🕐 Fresh move timeout set for ${gameState.currentTurn}: ${moveTimeLimit}ms`);
-  }
-};
-
-/**
  * Store game timeout for cleanup tracking
  */
-const storeGameTimeout = (gameId: string, type: 'moveTimeout' | 'waitTimeout' | 'gracePeriodTimeout', timeout: NodeJS.Timeout): void => {
+const storeGameTimeout = (gameId: string, type: 'moveTimeout' | 'waitTimeout', timeout: NodeJS.Timeout): void => {
   if (!activeGameTimeouts.has(gameId)) {
     activeGameTimeouts.set(gameId, {});
   }
-  
+
   const timeouts = activeGameTimeouts.get(gameId)!;
-  
+
   // Clear existing timeout of same type
   if (timeouts[type]) {
     clearTimeout(timeouts[type]);
   }
-  
+
   timeouts[type] = timeout;
 };
 
@@ -523,6 +432,6 @@ const clearAllGameTimeouts = (gameId: string): void => {
     });
     activeGameTimeouts.delete(gameId);
   }
-  
+
   console.log(`🧹 Cleared all timeouts for game ${gameId}`);
 };

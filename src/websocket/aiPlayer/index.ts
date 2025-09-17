@@ -136,12 +136,14 @@ export const handleAIGameRequest = async ({
     playerGameMap.set(aiPlayer.uid, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
 
+    const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
+
     // Send response to human player
     setTimeout(() => {
       ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-          data: { gameState },
+          data: { gameState:cleanGameState },
         }),
       );
     }, 3000);
