@@ -1,7 +1,7 @@
 import { WebSocket } from 'ws';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { clients, gameStates, PLAY_TIMEOUT_DURATION } from './state';
-import { ClientsMap, ExtendedWebSocket, PlayerData } from './types';
+import { ClientsMap, ExtendedWebSocket, GameState, PlayerData } from './types';
 import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
 import { sendGameLostTimeoutNotification } from '../firebase/notifications';
@@ -212,7 +212,7 @@ export const endGracePeriod = (gameId: string, reconnected: boolean): void => {
     
     // Restore move timeout if it was the disconnected player's turn
     if (gameState.currentTurn === playerId && gameState.pausedMoveTimeRemaining) {
-      const newTurnExpiresAt = Date.now() + gameState.pausedMoveTimeRemaining;
+      const newTurnExpiresAt = Date.now() + 35000;
       gameState.turnExpiresAt = newTurnExpiresAt;
       
       // Restart move timeout with remaining time
@@ -236,9 +236,9 @@ export const endGracePeriod = (gameId: string, reconnected: boolean): void => {
           loser: { stake, uid },
           reason: 'TIMEOUT',
         });
-      }, gameState.pausedMoveTimeRemaining);
+      }, 35000);
       
-      console.log(`▶️ Resumed move timer with ${gameState.pausedMoveTimeRemaining}ms remaining`);
+      console.log(`▶️ Resumed move timer with ${3500}ms remaining`);
     }
     
     broadcastToGame({
@@ -347,4 +347,9 @@ export const findHighestAffordableStake = (levels: any[], balance: number) => {
       ? level
       : highest,
   );
+};
+
+export const sanitizeGameState = (gameState: GameState) => {
+  const { moveTimeout, waitTimeout, pausedMoveTimeRemaining, ...rest } = gameState;
+  return rest;
 };

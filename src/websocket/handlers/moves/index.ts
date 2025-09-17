@@ -42,7 +42,7 @@ const playCard = (
   );
 
   console.log('==========PLAYED CARD=========', card, gameState.players[playerId].hand);
-  
+
 
   // Add the played card to playedCards and update currentCard
   gameState.playedCards.push(card);
@@ -84,7 +84,7 @@ export const handleMove = async ({
 
   // Basic game state validations
   if (!gameState) {
-    
+
     ws.send(JSON.stringify({ type: 'ERROR', message: 'Game not found' }));
     return;
   }
@@ -216,6 +216,7 @@ export const handleMove = async ({
   gameStates.set(gameId, gameState);
 
   gameState.actions = cards;
+  gameState.lastActionAt = Date.now()
 
   const lastCard = cards[cards.length - 1];
   if (lastCard?.type === 'PLAY') {
@@ -229,24 +230,12 @@ export const handleMove = async ({
 
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
-  console.log('====NEW====', cleanGameState);
+  // console.log('====',gameStateMaps);
+  
 
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {
     if (!gameState.currentTurn.match('ai_bot')) {
-      // console.log("=HUMAN=",data, {
-      //   hands: Object.fromEntries(
-      //     Object.entries(cleanGameState.players).map(([id, player]) => [
-      //       player.username || id,
-      //       player.hand.map(c => `${c.v}${c.s}`) // format like "10S", "9C"
-      //     ])
-      //   ),
-      //   playedCards: cleanGameState.playedCards.map(c => `${c.v}${c.s}`),
-      //   deck: cleanGameState.deck.slice(0, 10).map(c => `${c.v}${c.s}`),
-      // });
-      
-
-
       const client = clients.get(playerId);
       if (client?.ws?.readyState === 1) {
         client.ws.send(
@@ -256,7 +245,7 @@ export const handleMove = async ({
           }),
         );
       } else {
-        log('=============FAILED TO SEND=======', client?.ws?.readyState);
+        log('=============FAILED TO SEND=======', client);
       }
     }
   });
@@ -276,9 +265,11 @@ export const handleMove = async ({
       gameState.activePenaltyCount = activePenaltyCount;
     }
 
+setTimeout(async() => {
+  await manageAIMove({ ws, data });
+}, 5000);
     
-      await manageAIMove({ ws, data });
-    
+
 
     // await
   }

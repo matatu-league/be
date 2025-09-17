@@ -41,7 +41,7 @@ const handleExpiredGame = (
   });
 
   gameStates.delete(gameId);
-  playerGameMap.delete(uid);
+  // playerGameMap.delete(uid);
   broadcastOnlineUsers();
 };
 
@@ -164,7 +164,7 @@ const handleExistingGame = async (
 
   if (!gameState) {
     // Cleanup stale mapping if game no longer exists
-    playerGameMap.delete(uid);
+    // playerGameMap.delete(uid);
     return 'continue';
   }
 
@@ -202,33 +202,22 @@ export const handleIdentify = async ({
 
   console.log(`🔑 Handling identify for user ${uid}`);
   // testGame()
-  
+
 
   try {
     // Check if this is a reconnection attempt using the heartbeat system
-    const reconnectionSuccessful = await handleUserReconnection(uid);
+    await handleUserReconnection(uid,ws);
 
-    if (reconnectionSuccessful) {
-      console.log(`🔄 Heartbeat system handled reconnection for ${uid}`);
-    }
+    // const disconnectedInfo = disconnectedUsers.get(uid);
 
+    // console.log('===========', disconnectedInfo);
+    const gameId = playerGameMap.get(uid);
 
-    // Fetch user details from database
+    console.log('====gameId====', data, gameId);
+    
+
     const user = await User.findOne({ uid });
 
-    if (!user) {
-      console.error(`❌ User with uid ${uid} not found in database`);
-      sendToClient({
-        ws,
-        message: {
-          type: WebSocketMessageType.ERROR,
-          data: { message: 'User not found' },
-        },
-      });
-      return;
-    }
-
-    // Create player data object with database values
     const playerData = {
       ws,
       uid: user.uid,
@@ -246,47 +235,156 @@ export const handleIdentify = async ({
       rank: user.rank,
       stake: stake,
     };
+    
+
+    clients.set(uid, playerData);
+
+    if (gameId) {
+
+      const gameState = gameStates.get(gameId);
+
+      const {
+        moveTimeout,
+        waitTimeout,
+        pausedMoveTimeRemaining,
+        ...cleanGameState
+      } = gameState;
+
+
+      if (gameState?.status === 'GAME_OVER' || gameState.gameOverState) {
+        console.log('GAME_OVER=======', playerData.ws.readyState);
+        
+        playerData.ws.send(JSON.stringify({
+          type: WebSocketMessageType.GAME_OVER,
+          data: { 
+            gameState: {
+              ...cleanGameState,
+              status: 'GAME_OVER',
+              gameOverState: gameState.gameOverState
+            }
+          }
+        }));
+      }
+
+      // ws.uid = uid;
+
+      // clients.set(uid, playerData);
+  // playerData.ws.uid = playerData.ws.uid;
+
+      // const {
+      //   moveTimeout,
+      //   waitTimeout,
+      //   pausedMoveTimeRemaining,
+      //   ...cleanGameState
+      // } = gameState;
+      // ws.uid = uid;
+
+      
+      // console.log('====DISCONNECTION====', cleanGameState.lastActionAt > cleanGameState.players[uid].disconectedAt);
+
+      // if (cleanGameState.lastActionAt > cleanGameState.players[uid]?.disconectedAt) {
+      //   console.log('===MOVE SENT==',);
+        
+      //   sendToClient({
+      //     ws,
+      //     message: {
+      //       type: WebSocketMessageType.MOVE,
+      //       data: { gameState: cleanGameState },
+      //     },
+      //   });
+      // }
+
+      
+      // registerClient(playerData);
+      // console.log(`✅ Player ${uid} reconnected to game ${gameId}`);
+      return;
+      // return handleInGameReconnection(ws,uid)
+      // console.log(`🔄 Heartbeat system handled reconnection for ${uid}`);
+    }
+
+
+    // Fetch user details from database
+    // const user = await User.findOne({ uid });
+
+    if (!user) {
+      console.error(`❌ User with uid ${uid} not found in database`);
+      sendToClient({
+        ws,
+        message: {
+          type: WebSocketMessageType.ERROR,
+          data: { message: 'User not found' },
+        },
+      });
+      return;
+    }
+
+    // Create player data object with database values
+    
 
     // Check for existing disconnection info (handled by heartbeat system)
-    const disconnectedInfo = disconnectedUsers.get(uid);
-    if (disconnectedInfo) {
-      const gracePeriod = disconnectedInfo.isInGame ? 30000 : 10000;
-      const timeSinceDisconnect = Date.now() - disconnectedInfo.disconnectTime;
+    // const disconnectedInfo = disconnectedUsers.get(uid);
+    // if (disconnectedInfo) {
+    //   const gracePeriod = disconnectedInfo.isInGame ? 30000 : 10000;
+    //   const timeSinceDisconnect = Date.now() - disconnectedInfo.disconnectTime;
 
-      if (timeSinceDisconnect <= gracePeriod && disconnectedInfo.gameId) {
-        console.log(
-          `✅ Player ${uid} reconnected within grace period (${timeSinceDisconnect}ms)`,
-        );
+    //   if (timeSinceDisconnect <= gracePeriod && disconnectedInfo.gameId) {
+    //     console.log(
+    //       `✅ Player ${uid} reconnected within grace period (${timeSinceDisconnect}ms)`,
+    //     );
 
-        const gameState = gameStates.get(disconnectedInfo.gameId);
-        if (gameState) {
-          await handleInGameReconnection(
-            ws,
-            uid,
-            disconnectedInfo.gameId,
-            gameState,
-            playerData,
-          );
+    //     const gameState = gameStates.get(disconnectedInfo.gameId);
+    //     if (gameState) {
+    //       await handleInGameReconnection(
+    //         ws,
+    //         uid,
+    //         disconnectedInfo.gameId,
+    //         gameState,
+    //         playerData,
+    //       );
 
-          // Clear the disconnection timer
-          clearTimeout(disconnectedInfo.timer);
-          disconnectedUsers.delete(uid);
-          return;
-        }
-      }
-    }
+    //       // Clear the disconnection timer
+    //       clearTimeout(disconnectedInfo.timer);
+    //       disconnectedUsers.delete(uid);
+    //       return;
+    //     }
+    //   }
+    // }
 
     // Check for existing game (for testing purposes - your testSuitSelector)
     // const gameId = 'hgsru70cbilk794omf8z1';
-    const gameId = playerGameMap.get(uid);
-    if (gameId) {
-      gameStates.set(gameId, gameStates.get(gameId));
-      // gameStates.set('hgsru70cbilk794omf8z1', testSuitSelector);
+    // const gameId = playerGameMap.get(uid);
+    // if (gameId) {
+    //   gameStates.set(gameId, gameStates.get(gameId));
+    //   // gameStates.set('hgsru70cbilk794omf8z1', testSuitSelector);
 
-      const result = await handleExistingGame(ws, uid, gameId, playerData);
+    //   const result = await handleExistingGame(ws, uid, gameId, playerData);
 
-      if (result === 'handled') return;
-    }
+    //   if (result === 'handled') return;
+    // }
+
+    
+
+    // console.log('========', disconnectedInfo);
+
+    // const playerData = {
+    //   ws,
+    //   uid: user.uid,
+    //   username: user.username,
+    //   balance: user.balance,
+    //   avatar: user.avatar,
+    //   email: user.email,
+    //   photoURL: user.photoURL,
+    //   position: user.position,
+    //   points: user.points,
+    //   gamesPlayed: user.gamesPlayed,
+    //   gamesWon: user.gamesWon,
+    //   winRate: user.winRate,
+    //   lives: user.lives,
+    //   rank: user.rank,
+    //   stake: stake,
+    // };
+    
+
 
     // New user or no valid game
     await handleNewUser(ws, uid, playerData);

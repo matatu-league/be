@@ -27,7 +27,7 @@ export const endGame = async ({
   reason,
   additionalData = {},
 }: EndGameProps): Promise<void> => {
-  
+
   const gameState = gameStates.get(gameId);
   console.log('GAME_OVER 0000');
 
@@ -87,7 +87,7 @@ export const endGame = async ({
 
     if (winnerUser) {
       console.log(`Winner: ${winnerUser.username}, Used Life: ${winnerUsedLife}`);
-  
+
       if (!isNoShowScenario) {
         // Normal game completion
         if (isSpecialStake) {
@@ -96,7 +96,7 @@ export const endGame = async ({
           winnerUser.balance += amount - charge;
           winnerUser.points += points;
         }
-  
+
         // Update game stats
         winnerUser.gamesPlayed += 1;
         winnerUser.gamesWon += 1;
@@ -167,11 +167,18 @@ export const endGame = async ({
   };
 
   const allPlayers = Object.keys(gameState.players);
+  gameStates.set(gameState.gameId, {
+    ...gameState,
+    status: 'GAME_OVER',
+    gameOverState,
+  })
+
   allPlayers.forEach((playerId) => {
     let client = clients.get(playerId);
     // console.log('==========client',client.ws.OPEN,client.ws.CLOSED,client.ws.CONNECTING,client.ws.CLOSING)
     if (client) {
       client.stake = gameState.stake;
+
 
       // Create a shallow clone of gameState without circular Timeout properties
       const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
@@ -180,19 +187,10 @@ export const endGame = async ({
         JSON.stringify({
           type: WebSocketMessageType.GAME_OVER,
           data: {
-            gameState: {
-              ...safeGameState,
-              status: 'GAME_OVER',
-              gameOverState,
-            },
+            gameState: safeGameState,
           },
         }),
       );
     }
   });
-
-  // Clean up game state
-  setTimeout(() => {
-    gameStates.delete(gameId);
-  }, 10000);
 };

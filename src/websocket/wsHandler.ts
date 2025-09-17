@@ -63,6 +63,8 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
           break;
 
         case WebSocketMessageType.MOVE:
+          console.log(ws.readyState === WebSocket.OPEN, ws.readyState);
+          
           // Use enhanced move handler that processes AI turns
           await handleMove({ ws, data });
           break;

@@ -164,6 +164,7 @@ export interface PlayerState {
   stake: GameStake;
   lives: number;
   isAI: boolean;
+  disconectedAt?:number;
   reconnectionGraceEndsIn?: number;
   status:
     | 'PLAYING'
@@ -174,6 +175,14 @@ export interface PlayerState {
     | 'LOSER'
     | 'DISCONNECTED';
 }
+
+export type GameOverState = {
+  winner: string;
+  loser: string;
+  stake: GameStake;
+  reason: 'TIMEOUT' | 'CUTTING_CARD' | 'ALL_CARDS_PLAYED';
+} | null;
+
 
 export interface GameState {
   gameId: string;
@@ -195,6 +204,8 @@ export interface GameState {
   activePenaltyCount: number;
   type: 'NORMAL' | 'DAILY_PURSUIT' | 'CHAMPIONSHIP';
   actions: ActionCardType[];
+  gameOverState?: GameOverState;
+  lastActionAt?: number;
   status:
     | 'ACTIVE'
     | 'PLAYING'
