@@ -406,7 +406,7 @@ const reassignStake = async (uid: string) => {
     clientData.stake = newStake;
   }
 
-  console.log(`💰 Reassigned stake for AI user ${uid}: ${oldStakeAmount} → ${newStake.amount}`);
+  // console.log(`💰 Reassigned stake for AI user ${uid}: ${oldStakeAmount} → ${newStake.amount}`);
 
   // Broadcast the update to all users (if needed by your system)
   broadcastOnlineUsers();
@@ -500,7 +500,7 @@ export const forceReassignAllStakes = async () => {
       await reassignStake(uid);
     }
   }
-  console.log('🔄 Force reassigned stakes for all available AI users');
+  // console.log('🔄 Force reassigned stakes for all available AI users');
 };
 
 // Main function to create/register AI users as clients (ENHANCED)
