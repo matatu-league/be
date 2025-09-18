@@ -17,12 +17,6 @@ export const handleDeckReshuffle = (gameState: GameState): void => {
   gameState.deck = reshuffleResult.newDeck;
   gameState.playedCards = [topCard];
   gameState.status = 'RESHUFFLING';
-
-  // console.log('===AFTER RESHUFFLE====', gameState);
-
-  console.log(
-    `Reshuffled ${reshuffledCount} cards back into deck. Deck size: ${gameState.deck.length}`,
-  );
 };
 
 function validateDrawActions(
@@ -66,7 +60,6 @@ export const validateDeckState = (
   requiredCards: number,
 ): { isValid: boolean; error?: string } => {
   if (gameState.deck.length <= requiredCards + requiredCards) {
-    console.log(`Reshuffling deck. Current size: ${gameState.deck.length}`);
     handleDeckReshuffle(gameState);
   }
 

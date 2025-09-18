@@ -154,14 +154,8 @@ const fetchPrizeLevels = async (): Promise<any[]> => {
     if (prizeData && prizeData.levels && prizeData.levels.length > 0) {
       cachedPrizeLevels = prizeData.levels;
       lastPrizeFetch = now;
-      console.log(
-        `📊 Fetched ${cachedPrizeLevels.length} prize levels from database`,
-      );
       return cachedPrizeLevels;
     } else {
-      console.log(
-        '⚠️ No prize levels found in database, using fallback stakes',
-      );
       // Fallback to basic stakes if no prize data exists
       cachedPrizeLevels = [
         { amount: 25, charge: 2, points: 5, name: 'Basic Stakes' },
@@ -372,9 +366,6 @@ const reassignNameAndAvatar = (uid: string) => {
       clientData.username = randomData.username;
       clientData.avatar = randomData.avatar;
     }
-
-    console.log(`🔄 Reassigned AI user ${uid}: ${randomData.username} (Avatar ${randomData.avatar})`);
-
     // Broadcast the update to all users
     broadcastOnlineUsers();
   }
@@ -533,7 +524,7 @@ export const createAIUsers = async () => {
           
           // Log initial stake distribution
           const stakeStats = getStakeDistributionStats();
-          console.log('📊 Initial stake distribution:', stakeStats);
+          // console.log('📊 Initial stake distribution:', stakeStats);
         } catch (error) {
           console.error('❌ Error broadcasting AI clients:', error);
         }
@@ -607,7 +598,7 @@ export const createAIUsers = async () => {
         
         // Log initial stake distribution
         const stakeStats = getStakeDistributionStats();
-        console.log('📊 Initial stake distribution:', stakeStats);
+        // console.log('📊 Initial stake distribution:', stakeStats);
       } catch (error) {
         console.error('❌ Error broadcasting AI clients:', error);
       }

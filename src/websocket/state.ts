@@ -3,6 +3,7 @@ import {
   GameStatesMap,
   PlayerGameMap,
   PendingRequestsMap,
+  GameState,
 } from './types';
 
 // Initialize typed maps
@@ -11,6 +12,7 @@ export const pendingRequests: PendingRequestsMap = new Map(); // requestId -> Ga
 export const gameStates: GameStatesMap = new Map(); // gameId -> GameState
 export const playerGameMap: PlayerGameMap = new Map(); // uid -> gameId
 export const disconnectedUsers = new Map(); // uid -> gameId
+export const missedGameResults = new Map<string, GameState>();
 
 export const bestOf: number = 11;
 

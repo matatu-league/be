@@ -41,9 +41,6 @@ const playCard = (
     (c) => !(c.v === card.v && c.s === card.s),
   );
 
-  console.log('==========PLAYED CARD=========', card, gameState.players[playerId].hand);
-
-
   // Add the played card to playedCards and update currentCard
   gameState.playedCards.push(card);
   gameState.currentCard = card;
@@ -88,10 +85,6 @@ export const handleMove = async ({
     ws.send(JSON.stringify({ type: 'ERROR', message: 'Game not found' }));
     return;
   }
-
-  console.log('====================================');
-  console.log('RECEIVED MOVE:', { from, to, cards, newSuit, activePenaltyCount });
-  console.log('====================================');
 
   const isAiBot = gameState.currentTurn.match('ai_bot');
 
@@ -217,8 +210,6 @@ export const handleMove = async ({
 
   gameState.actions = cards;
   gameState.lastActionAt = Date.now()
-  console.log('=================',Date.now());
-  
 
   const lastCard = cards[cards.length - 1];
   if (lastCard?.type === 'PLAY') {
@@ -232,12 +223,9 @@ export const handleMove = async ({
 
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
-  // console.log('====',gameStateMaps);
-  
-
   Object.keys(gameState.players).forEach((playerId) => {
     // if (playerId !== to) {
-    if (!gameState.currentTurn.match('ai_bot')) {
+    // if (!gameState.currentTurn.match('ai_bot')) {
       const client = clients.get(playerId);
       if (client?.ws?.readyState === 1) {
         client.ws.send(
@@ -249,7 +237,7 @@ export const handleMove = async ({
       } else {
         log('=============FAILED TO SEND=======', client);
       }
-    }
+    // }
   });
 
   //
@@ -258,19 +246,15 @@ export const handleMove = async ({
   // }
 
   if (gameState.currentTurn.match('ai_bot') && !gameEnded) {
-    // console.log('====BEFORE==AI=====', gameState);
+
     // await new Promise(resolve => setTimeout(resolve, 10));
     if (activePenaltyCount) {
-      console.log('=================REACHED===================');
-      console.log(activePenaltyCount);
-      console.log('====================================');
       gameState.activePenaltyCount = activePenaltyCount;
     }
 
-setTimeout(async() => {
+
   await manageAIMove({ ws, data });
-}, 5000);
-    
+
 
 
     // await

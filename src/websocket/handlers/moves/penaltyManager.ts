@@ -153,14 +153,11 @@ export const managePenalties = (
     fromPlayer
   );
 
-  console.log(`Penalty management: ${context.reason}`);
-  
   if (context.shouldClearPenalty) {
     gameState.activePenaltyCount = 0;
-    console.log('Penalty cleared');
+
   } else if (context.shouldAccumulatePenalty) {
     gameState.activePenaltyCount = context.newPenaltyCount;
-    console.log(`Penalty updated to: ${context.newPenaltyCount}`);
   }
 
   // Special handling for AI bots - don't clear penalties immediately

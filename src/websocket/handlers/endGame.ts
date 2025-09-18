@@ -1,8 +1,8 @@
 import User from '../../models/User';
 import { WebSocketMessageType } from '../../types/messageTypes';
-import { clients, gameStates, playerGameMap } from '../state';
+import { clients, gameStates, missedGameResults, playerGameMap } from '../state';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
-import { validateNewStake } from '../wsUtil';
+import { clearAllGameTimeouts, validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 
 interface EndGameProps {
@@ -29,7 +29,7 @@ export const endGame = async ({
 }: EndGameProps): Promise<void> => {
 
   const gameState = gameStates.get(gameId);
-  console.log('GAME_OVER 0000');
+  console.log('GAME_OVER 0000', gameStates.size);
 
   if (!gameState) return;
 
@@ -173,28 +173,28 @@ export const endGame = async ({
     gameOverState,
   })
 
+  const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
+
   allPlayers.forEach((playerId) => {
-    let client = clients.get(playerId);
-    // console.log('==========client',client.ws.OPEN,client.ws.CLOSED,client.ws.CONNECTING,client.ws.CLOSING)
-    if (client) {
-      client.stake = gameState.stake;
-
-
-      // Create a shallow clone of gameState without circular Timeout properties
-      const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
-
-      client.ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.GAME_OVER,
-          data: {
-            gameState: {
-              ...safeGameState,
-              status: 'GAME_OVER',
-              gameOverState,
-            },
-          },
-        }),
-      );
-    }
+    const client = clients.get(playerId);
+    // Send directly if socket is ready
+    client.ws.send(JSON.stringify({
+      type: WebSocketMessageType.GAME_OVER,
+      data: {
+        gameState: {
+          ...safeGameState,
+          status: 'GAME_OVER',
+          gameOverState,
+        },
+      },
+    }));
+    missedGameResults.set(playerId, {
+      ...safeGameState,
+      status: 'GAME_OVER',
+      gameOverState,
+    });
   });
+
+  gameStates.delete(gameId)
+  clearAllGameTimeouts(gameId)
 };

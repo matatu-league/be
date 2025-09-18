@@ -422,8 +422,6 @@ describe('validateMove Tests', () => {
       ];
       const result = validateMove(gameState, mockUser.uid, cards);
 
-      console.log('=====CCCC========', result);
-
       expect(result.isValid).toBe(false);
     });
   });

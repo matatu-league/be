@@ -5,8 +5,9 @@ import {
   gameStates,
   playerGameMap,
   disconnectedUsers,
+  missedGameResults,
 } from '../state';
-import { registerClient, sendToClient } from '../wsUtil';
+import { registerClient, sanitizeGameState, sendToClient, startTimeout } from '../wsUtil';
 import { GameState, HandleIdentifyProps } from '../types';
 import User, { UserType } from '../../models/User';
 import { endGame } from './endGame';
@@ -141,7 +142,7 @@ export const handleIdentify = async ({
 
   try {
     // Check if this is a reconnection attempt using the heartbeat system
-    
+
 
     // const disconnectedInfo = disconnectedUsers.get(uid);
 
@@ -150,9 +151,9 @@ export const handleIdentify = async ({
 
     // console.log('====gameId====', data, gameId);
     // console.log('====gameState====', gameStates.get(gameId), gameStates);
-    
 
-    
+
+
 
     const user = await User.findOne({ uid });
 
@@ -173,34 +174,47 @@ export const handleIdentify = async ({
       rank: user.rank,
       stake: stake,
     };
-    
 
     clients.set(uid, playerData);
-    if(gameId){
+    
+    ws.uid = uid;
+    const client = clients.get(uid);
 
-    const gameState = gameStates.get(gameId)
+    
 
-    if(gameState?.gameOverState){
-      const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
+    if (!gameId) {
+      const gameMapId = playerGameMap.get(uid)
+      const gameState = gameStates.get(gameMapId)
+      if (gameState && !gameState?.gameOverState) {
+        startTimeout(gameState.gameId)
+        client.ws.send(
+          JSON.stringify({
+            type: WebSocketMessageType.IDENTIFY,
+            data: {
+              gameState: sanitizeGameState(gameState),
+            },
+          }),
+        );
+        return;
+      }
+    }
 
-      const client = clients.get(uid);
+    const missed = missedGameResults.get(uid);
+
+    if (missed) {
       client.ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_OVER,
           data: {
-            gameState: safeGameState,
+            gameState: missed,
           },
         }),
       );
-      gameStates.delete(gameId)
+      missedGameResults.delete(uid)
       return;
     }
-  }
-
 
     await handleUserReconnection(uid, ws);
-
-
     // Fetch user details from database
     // const user = await User.findOne({ uid });
 
@@ -217,7 +231,7 @@ export const handleIdentify = async ({
     }
 
     // Create player data object with database values
-    
+
 
     // Check for existing disconnection info (handled by heartbeat system)
     // const disconnectedInfo = disconnectedUsers.get(uid);
@@ -260,7 +274,7 @@ export const handleIdentify = async ({
     //   if (result === 'handled') return;
     // }
 
-    
+
 
     // console.log('========', disconnectedInfo);
 
@@ -281,7 +295,7 @@ export const handleIdentify = async ({
     //   rank: user.rank,
     //   stake: stake,
     // };
-    
+
 
 
     // New user or no valid game

@@ -1,7 +1,7 @@
 import { sendGameRequestNotification } from '../../firebase/notifications';
 import BattleSession from '../../models/BattleSession';
 import { WebSocketMessageType } from '../../types/messageTypes';
-import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
+import { clients, gameStates, missedGameResults, pendingRequests, playerGameMap } from '../state';
 import { WsRequestProps } from '../types';
 import { generateId } from '../wsUtil';
 
@@ -12,9 +12,14 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   // Check if either player is already in a game
   const gameId = playerGameMap.get(user.uid);
   const game = gameStates.get(gameId)
-  if(game.gameOverState){
+  if(game?.gameOverState){
     gameStates.delete(gameId)
   }
+  const missed = missedGameResults.get(user.uid);
+
+    if (missed) {
+      missedGameResults.delete(user.uid);
+    }
 
   if (playerGameMap.has(user.uid) || playerGameMap.has(opponent.uid) ) {
     ws.send(
