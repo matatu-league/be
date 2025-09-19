@@ -2,7 +2,7 @@ import User from '../../models/User';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { clients, gameStates, missedGameResults, playerGameMap } from '../state';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
-import { clearAllGameTimeouts, validateNewStake } from '../wsUtil';
+import { validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 
 interface EndGameProps {
@@ -195,6 +195,5 @@ export const endGame = async ({
     });
   });
 
-  gameStates.delete(gameId)
-  clearAllGameTimeouts(gameId)
+  gameStates.delete(gameId);
 };

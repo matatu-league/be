@@ -236,17 +236,11 @@ const stakeReassignmentTimers = new Map<string, NodeJS.Timeout>();
 const registerAIClient = async (userData: any) => {
   // Only register if it's one of our 4 DB-seeded users
   if (!DB_SEEDED_AI_UIDS.includes(userData.uid)) {
-    console.log(
-      `⚠️ Attempted to register non-DB-seeded user ${userData.uid}, skipping`,
-    );
     return null;
   }
 
   // Check if client already exists
   if (activeAIClients.has(userData.uid)) {
-    console.log(
-      `🔄 AI Client ${userData.uid} already exists, skipping registration`,
-    );
     return activeAIClients.get(userData.uid);
   }
 
@@ -284,8 +278,6 @@ const registerAIClient = async (userData: any) => {
   
   // Start the stake reassignment timer for this AI user
   startStakeReassignmentTimer(userData.uid);
-
-  console.log(`🎯 AI user ${userData.uid} registered with stake: ${randomStake.amount}`);
 
   return playerData;
 };
@@ -338,7 +330,6 @@ const startStakeReassignmentTimer = (uid: string) => {
 const reassignNameAndAvatar = (uid: string) => {
   // Don't reassign if AI is in a game
   if (aiUsersInGame.has(uid)) {
-    console.log(`⏸️ AI user ${uid} is in game, skipping name/avatar reassignment`);
     return;
   }
 
@@ -375,7 +366,6 @@ const reassignNameAndAvatar = (uid: string) => {
 const reassignStake = async (uid: string) => {
   // Don't reassign if AI is in a game
   if (aiUsersInGame.has(uid)) {
-    console.log(`⏸️ AI user ${uid} is in game, skipping stake reassignment`);
     return;
   }
 

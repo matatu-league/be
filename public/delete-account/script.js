@@ -68,10 +68,6 @@ document.addEventListener('DOMContentLoaded', function() {
         
         setLoadingState(true);
 
-        console.log('====================================');
-        console.log(data.email);
-        console.log('====================================');
-        
         try {
             const response = await fetch(`/api/users/${data.email}`, {
                 method: 'DELETE',
@@ -163,8 +159,3 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 });
-
-// Add some console info for developers
-console.log('🗑️ Account Deletion Page Loaded');
-console.log('API Endpoint: /api/delete-account');
-console.log('For support, contact: support@yourapp.com');

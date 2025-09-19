@@ -164,7 +164,6 @@ export const managePenalties = (
   // as they might need to process the penalty in their next move
   if (isAiBot && context.shouldClearPenalty) {
     // Delay penalty clearing for AI bots
-    console.log('Delaying penalty clear for AI bot');
     // You might want to set a flag here instead of clearing immediately
   }
 };

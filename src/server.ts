@@ -45,8 +45,7 @@ app.use(express.static('public'));
 
 app.get('/one', (req, res, next) => {
   // Check if path is "/" and has no query params
-  console.log('req.query====', req.query, req.originalUrl);
-  
+
   if (req.originalUrl === '/' && Object.keys(req.query).length === 0) {
 
     return res.redirect('https://play.google.com/store/apps/details?id=com.matatu.nap');

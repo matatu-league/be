@@ -762,9 +762,6 @@ describe('handleMove', () => {
       });
 
       const response = mockWs.getLastMessage();
-      console.log('====================================');
-      console.log(response);
-      console.log('====================================');
       expect(response?.type).not.toBe('ERROR');
 
       const updatedGameState = getGameState();

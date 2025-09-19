@@ -4,119 +4,13 @@ import {
   clients,
   gameStates,
   playerGameMap,
-  disconnectedUsers,
   missedGameResults,
 } from '../state';
-import { registerClient, sanitizeGameState, sendToClient, startTimeout } from '../wsUtil';
-import { GameState, HandleIdentifyProps } from '../types';
-import User, { UserType } from '../../models/User';
-import { endGame } from './endGame';
-import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
-import { handleUserReconnection } from '../heartbeatCleanup';
-import { testGame } from '../initialState';
-
-// Constants
-const REQUIRED_PLAYERS = 2;
-const PLAY_TIMEOUT_DURATION = 35000; // 35 seconds
-
-// Helper functions
-const isGameExpired = (gameState: any): boolean => {
-  const now = Date.now();
-  return gameState.turnExpiresAt && now > gameState.turnExpiresAt;
-};
-
-const handleExpiredGame = (
-  ws: any,
-  uid: string,
-  gameId: string,
-  playerData: any,
-) => {
-  console.log(`🕘 Game ${gameId} expired, cleaning up for player ${uid}`);
-
-  ws.uid = uid;
-  clients.set(uid, playerData);
-
-  sendToClient({
-    ws,
-    message: { type: WebSocketMessageType.IDENTIFY },
-  });
-
-  gameStates.delete(gameId);
-  // playerGameMap.delete(uid);
-  broadcastOnlineUsers();
-};
-
-// Helper function to resume move timeout with fresh time
-const resumeMoveTimeout = (
-  gameState: GameState,
-  reconnectedUid: string,
-): void => {
-  if (gameState.currentTurn === reconnectedUid && !gameState.moveTimeout) {
-    console.log(
-      `▶️ Setting fresh move timeout for reconnected player ${reconnectedUid}`,
-    );
-
-    // Use fresh PLAY_TIMEOUT_DURATION instead of pausedMoveTimeRemaining
-    const freshTime = PLAY_TIMEOUT_DURATION;
-    gameState.turnExpiresAt = Date.now() + freshTime;
-
-    // Set new timeout
-    gameState.moveTimeout = setTimeout(() => {
-      console.log(`⏰ Move timeout expired for player ${reconnectedUid}`);
-      const opponentId = Object.keys(gameState.players).find(
-        (id) => id !== reconnectedUid,
-      );
-      if (opponentId) {
-        sendGameLostTimeoutNotification({
-          uid: reconnectedUid,
-          stake: gameState.stake.amount,
-        });
-        endGame({
-          gameId: gameState.gameId,
-          winner: opponentId,
-          loser: { uid: reconnectedUid, stake: gameState.stake },
-          reason: 'TIMEOUT',
-        });
-      }
-    }, freshTime);
-
-    // Clean up the paused state if it exists
-    if (gameState.pausedMoveTimeRemaining) {
-      delete gameState.pausedMoveTimeRemaining;
-    }
-
-    console.log(`▶️ Set fresh timeout with ${freshTime}ms`);
-  }
-};
-
-const notifyOpponentOfReconnection = (gameState: any, uid: string): void => {
-  const opponentId = Object.keys(gameState.players).find((id) => id !== uid);
-  const opponent = clients.get(opponentId || '');
-
-  if (opponent?.ws.readyState === opponent.ws.OPEN) {
-    // Send updated game state to opponent
-    const {
-      moveTimeout,
-      waitTimeout,
-      pausedMoveTimeRemaining,
-      ...cleanGameState
-    } = gameState;
-
-    sendToClient({
-      ws: opponent.ws,
-      message: {
-        type: 'PLAYER_RECONNECTED',
-        data: {
-          reconnectedPlayer: uid,
-          gameState: cleanGameState,
-        },
-      },
-    });
-  }
-};
+import { sanitizeGameState, sendToClient, startTimeout } from '../wsUtil';
+import { HandleIdentifyProps } from '../types';
+import User from '../../models/User';
 
 const handleNewUser = (ws: any, uid: string, playerData: any) => {
-  console.log(`🆕 New user ${uid} connecting`);
 
   ws.uid = uid;
   clients.set(uid, playerData);
@@ -143,18 +37,6 @@ export const handleIdentify = async ({
   try {
     // Check if this is a reconnection attempt using the heartbeat system
 
-
-    // const disconnectedInfo = disconnectedUsers.get(uid);
-
-    // console.log('===========', disconnectedInfo);
-    // const gameId = playerGameMap.get(uid);
-
-    // console.log('====gameId====', data, gameId);
-    // console.log('====gameState====', gameStates.get(gameId), gameStates);
-
-
-
-
     const user = await User.findOne({ uid });
 
     const playerData = {
@@ -175,9 +57,10 @@ export const handleIdentify = async ({
       stake: stake,
     };
 
+    ws.uid = uid;
+
     clients.set(uid, playerData);
     
-    ws.uid = uid;
     const client = clients.get(uid);
 
     
@@ -214,10 +97,6 @@ export const handleIdentify = async ({
       return;
     }
 
-    await handleUserReconnection(uid, ws);
-    // Fetch user details from database
-    // const user = await User.findOne({ uid });
-
     if (!user) {
       console.error(`❌ User with uid ${uid} not found in database`);
       sendToClient({
@@ -229,75 +108,6 @@ export const handleIdentify = async ({
       });
       return;
     }
-
-    // Create player data object with database values
-
-
-    // Check for existing disconnection info (handled by heartbeat system)
-    // const disconnectedInfo = disconnectedUsers.get(uid);
-    // if (disconnectedInfo) {
-    //   const gracePeriod = disconnectedInfo.isInGame ? 30000 : 10000;
-    //   const timeSinceDisconnect = Date.now() - disconnectedInfo.disconnectTime;
-
-    //   if (timeSinceDisconnect <= gracePeriod && disconnectedInfo.gameId) {
-    //     console.log(
-    //       `✅ Player ${uid} reconnected within grace period (${timeSinceDisconnect}ms)`,
-    //     );
-
-    //     const gameState = gameStates.get(disconnectedInfo.gameId);
-    //     if (gameState) {
-    //       await handleInGameReconnection(
-    //         ws,
-    //         uid,
-    //         disconnectedInfo.gameId,
-    //         gameState,
-    //         playerData,
-    //       );
-
-    //       // Clear the disconnection timer
-    //       clearTimeout(disconnectedInfo.timer);
-    //       disconnectedUsers.delete(uid);
-    //       return;
-    //     }
-    //   }
-    // }
-
-    // Check for existing game (for testing purposes - your testSuitSelector)
-    // const gameId = 'hgsru70cbilk794omf8z1';
-    // const gameId = playerGameMap.get(uid);
-    // if (gameId) {
-    //   gameStates.set(gameId, gameStates.get(gameId));
-    //   // gameStates.set('hgsru70cbilk794omf8z1', testSuitSelector);
-
-    //   const result = await handleExistingGame(ws, uid, gameId, playerData);
-
-    //   if (result === 'handled') return;
-    // }
-
-
-
-    // console.log('========', disconnectedInfo);
-
-    // const playerData = {
-    //   ws,
-    //   uid: user.uid,
-    //   username: user.username,
-    //   balance: user.balance,
-    //   avatar: user.avatar,
-    //   email: user.email,
-    //   photoURL: user.photoURL,
-    //   position: user.position,
-    //   points: user.points,
-    //   gamesPlayed: user.gamesPlayed,
-    //   gamesWon: user.gamesWon,
-    //   winRate: user.winRate,
-    //   lives: user.lives,
-    //   rank: user.rank,
-    //   stake: stake,
-    // };
-
-
-
     // New user or no valid game
     await handleNewUser(ws, uid, playerData);
   } catch (error) {

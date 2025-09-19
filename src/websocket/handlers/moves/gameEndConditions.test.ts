@@ -123,7 +123,6 @@ describe('Player + AI draw flow', () => {
       return Promise.resolve();
     });
 
-    console.log(gameState.players);
 
     // Player draws top card
     await handleMove({
@@ -136,27 +135,12 @@ describe('Player + AI draw flow', () => {
       },
     });
 
-    console.log('After player move:', {
-      playerHand: gameState.players.player1.hand.length,
-      aiHand: gameState.players.ai_bot.hand.length,
-      deckSize: gameState.deck.length,
-      currentTurn: gameState.currentTurn,
-    });
-
     // Human draw assertions
     expect(gameState.players.player1.hand.length).toBeGreaterThan(2); // Original 2 + drawn card
     expect(gameState.currentTurn).toBe('ai_bot');
 
     // Wait a bit for the setTimeout to trigger the AI move
     await new Promise((resolve) => setTimeout(resolve, 600)); // Wait longer than the 500ms timeout
-
-    console.log('After AI timeout:', {
-      playerHand: gameState.players.player1.hand.length,
-      aiHand: gameState.players.ai_bot.hand.length,
-      deckSize: gameState.deck.length,
-      currentTurn: gameState.currentTurn,
-      manageAICallCount: (manageAIMove as jest.Mock).mock.calls.length,
-    });
 
     // AI move assertions
     expect(manageAIMove).toHaveBeenCalledWith({
@@ -186,9 +170,7 @@ describe('Player + AI draw flow', () => {
     //     aiMoveCount++;
     //   }
     //   return Promise.resolve();
-    // });
-    console.log('===11====', gameState.deck.length,gameState.playedCards.length, gameState.players.player1.hand);
-
+    
     // First move - player draws
     await handleMove({
       ws: mockPlayerWs,
@@ -214,8 +196,6 @@ describe('Player + AI draw flow', () => {
     // Wait for first AI move
     await new Promise((resolve) => setTimeout(resolve, 600));
 
-    console.log('===2====', gameState.deck.length,gameState.playedCards.length, gameState.players.player1.hand);
-
     // expect(aiMoveCount).toBe(1);
     // expect(gameState.players.ai_bot.hand.length).toBeGreaterThan(2);
 
@@ -235,12 +215,6 @@ describe('Player + AI draw flow', () => {
 
     // Wait for second AI move
     await new Promise((resolve) => setTimeout(resolve, 600));
-
-    // console.log('Final state:', {
-    //   aiMoveCount,
-    //   currentTurn: gameState.currentTurn,
-    //   manageAICallCount: (manageAIMove as jest.Mock).mock.calls.length,
-    // });
 
     // expect(aiMoveCount).toBe(2);
     // expect(manageAIMove as jest.Mock).toHaveBeenCalledTimes(2);

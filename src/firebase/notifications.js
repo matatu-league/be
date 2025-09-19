@@ -30,7 +30,6 @@ const sendPushNotification = async ({ token, type, title, body, data = {} })=> {
     };
 
     const response = await admin.messaging().send(message);
-    console.log('Push notification sent successfully:', response);
     return { success: true, response };
   } catch (error) {
     console.error('Error sending push notification:', error.message);
@@ -41,7 +40,6 @@ const sendPushNotification = async ({ token, type, title, body, data = {} })=> {
     ) {
       // Clean up invalid token
       await User.updateOne({ fcmToken: token }, { $unset: { fcmToken: "" } });
-      console.log(`Removed invalid FCM token: ${token}`);
     }
 
     return { success: false, error: error.message };

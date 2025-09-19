@@ -136,7 +136,6 @@ export const getUser = async (req, res) => {
 
     res.json(user);
   } catch (err) {
-    console.log('===============user=====================', err.message);
     return res
       .status(500)
       .json({ message: 'Error fetching user', error: err.message });

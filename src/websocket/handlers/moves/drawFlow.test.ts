@@ -381,12 +381,6 @@ describe('handleMove', () => {
       const initialAIHandSize = gameState.players.ai_bot.hand.length;
       const initialDeckSize = gameState.deck.length;
 
-      console.log('=== INITIAL STATE ===');
-      console.log('Human hand:', gameState.players.player1.hand);
-      console.log('AI hand:', gameState.players.ai_bot.hand);
-      console.log('Deck size:', gameState.deck.length);
-      console.log('Current turn:', gameState.currentTurn);
-
       // STEP 1: Human draws a card
       await handleMove({
         ws: mockWs,
@@ -397,13 +391,6 @@ describe('handleMove', () => {
           cards: [{ v: 2, s: 'H', type: 'DRAW' }],
         },
       });
-
-      console.log('=== AFTER HUMAN DRAW ===');
-      console.log('Human hand:', gameState.players.player1.hand);
-      console.log('AI hand:', gameState.players.ai_bot.hand);
-      console.log('Deck size:', gameState.deck.length);
-      console.log('Current turn:', gameState.currentTurn);
-
       // Verify human draw results
       expect(gameState.players.player1.hand).toHaveLength(
         initialHumanHandSize + 1,
