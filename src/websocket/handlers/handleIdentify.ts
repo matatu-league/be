@@ -109,7 +109,9 @@ export const handleIdentify = async ({
       return;
     }
     // New user or no valid game
+    if(!gameId){
     await handleNewUser(ws, uid, playerData);
+  }
   } catch (error) {
     console.error(`❌ Error handling identify for ${uid}:`, error);
 
