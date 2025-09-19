@@ -157,7 +157,7 @@ export interface PlayerState {
   uid: string;
   hand: CardType[];
   username: string;
-  avatar: string;
+  avatar: number;
   balance: number;
   hasUsedLife: boolean;
   ready: boolean;
@@ -180,7 +180,7 @@ export type GameOverState = {
   winner: string;
   loser: string;
   stake: GameStake;
-  reason: 'TIMEOUT' | 'CUTTING_CARD' | 'ALL_CARDS_PLAYED';
+  reason: string;
 } | null;
 
 
@@ -223,12 +223,12 @@ export interface GameState {
 export interface PlayerData {
   ws: WebSocket & { uid: string };
   username: string;
-  avatar: string;
+  avatar: number;
   balance: number;
   stake: GameStake;
   lastActivity?: number;
   uid: string;
-  isAI: boolean,
+  isAI?: boolean,
 }
 
 export interface MoveAction {
@@ -281,6 +281,7 @@ export interface WsMoveDataProps {
 
 export interface IdentifyData extends PlayerData {
   gameStates: GameStatesMap;
+  gameId?: string;
 }
 
 export interface HandleIdentifyProps {

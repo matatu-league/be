@@ -203,7 +203,6 @@ export const setDisconnectionTimeout = (
     gameState.moveTimeout = disconnectionTimeout;
     gameState.waitTimeout = null;
     gameState.turnExpiresAt = Date.now() + duration;
-    gameState.moveTimeLimit = duration;
     gameState.status = 'SUSPENDED';
     gameStates.set(gameId, gameState);
   }

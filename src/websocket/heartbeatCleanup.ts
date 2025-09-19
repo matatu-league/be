@@ -25,7 +25,7 @@ const failedPingAttempts = new Map<string, number>();
 const disconnectionInProgress = new Set<string>();
 const activeDisconnectionTimeouts = new Set<string>();
 
-let pingInterval: NodeJS.Timer | null = null;
+let pingInterval: NodeJS.Timeout | null = null;
 
 /**
  * Start the reliable heartbeat system
