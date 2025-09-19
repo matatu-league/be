@@ -102,8 +102,6 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
           break;
 
         case WebSocketMessageType.EMOJI_MESSAGE:
-          console.log('EMOJI_MESSAGE data=======', data);
-
           const client = clients.get(data.to!);
           if (client?.ws.readyState === client.ws.OPEN) {
             client.ws.send(
