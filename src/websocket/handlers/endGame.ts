@@ -4,6 +4,7 @@ import { clients, gameStates, missedGameResults, playerGameMap } from '../state'
 import { handleNearbyPlayers } from './handleNearbyPlayers';
 import { validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
+import { WebSocket } from 'ws';
 
 interface EndGameProps {
   gameId: string;
@@ -177,8 +178,8 @@ export const endGame = async ({
 
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);
-    // Send directly if socket is ready
-    client.ws.send(JSON.stringify({
+  
+    const gameOverPayload = {
       type: WebSocketMessageType.GAME_OVER,
       data: {
         gameState: {
@@ -187,12 +188,25 @@ export const endGame = async ({
           gameOverState,
         },
       },
-    }));
-    missedGameResults.set(playerId, {
-      ...safeGameState,
-      status: 'GAME_OVER',
-      gameOverState,
-    });
+    };
+  
+    if (client && client.ws && client.ws.readyState === WebSocket.OPEN) {
+      // Online player → send directly
+      try {
+        client.ws.send(JSON.stringify(gameOverPayload));
+      } catch (err) {
+        console.error(`Failed to send GAME_OVER to ${playerId}:`, err);
+      }
+    } else {
+
+      // Offline player → store in missedGameResults
+      console.log('===Offline player → store in missedGameResults===')
+      missedGameResults.set(playerId, {
+        ...safeGameState,
+        status: 'GAME_OVER',
+        gameOverState,
+      });
+    }
   });
 
   gameStates.delete(gameId);
