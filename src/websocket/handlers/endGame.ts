@@ -31,7 +31,7 @@ export const endGame = async ({
 
   const gameState = gameStates.get(gameId);
   console.log('GAME_OVER 0000', gameStates.size);
-  
+
 
   if (!gameState) return;
 
@@ -176,6 +176,7 @@ export const endGame = async ({
   })
 
   const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
+  gameStates.delete(gameId);
 
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);
@@ -209,6 +210,4 @@ export const endGame = async ({
       });
     }
   });
-
-  gameStates.delete(gameId);
 };
