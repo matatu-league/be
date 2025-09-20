@@ -9,8 +9,8 @@ import {
   startTimeout
 } from './wsUtil';
 
-const PING_INTERVAL = 1000;
-const PONG_TIMEOUT = 2000;
+const PING_INTERVAL = 2000;
+const PONG_TIMEOUT = 4000;
 const DISCONNECTION_TIMEOUT = 35000;
 
 const failedPingAttempts = new Map<string, number>();

@@ -31,6 +31,7 @@ export const endGame = async ({
 
   const gameState = gameStates.get(gameId);
   console.log('GAME_OVER 0000', gameStates.size);
+  
 
   if (!gameState) return;
 
