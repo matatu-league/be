@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Matatu – Privacy Policy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --card: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --brand: #0e7490;
+      --accent: #a16207;
+      --border: #e5e7eb;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Kanit', system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      font-weight: 300;
+      color: var(--ink);
+      background: var(--bg);
+      font-size: 16px;
+      line-height: 1.6;
+    }
+
+    a {
+      color: var(--brand);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: saturate(180%) blur(6px);
+      border-bottom: 1px solid var(--border);
+      z-index: 50;
+      padding: 12px 0;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      letter-spacing: .2px;
+      font-size: 18px;
+    }
+
+    .brand .logo {
+      width: 28px;
+      height: 28px;
+      background: linear-gradient(135deg, var(--brand), var(--accent));
+      box-shadow: 0 4px 12px rgba(0, 0, 0, .12);
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .nav a.btn {
+      display: inline-block;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      cursor: pointer;
+      transition: all 0.2s;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .nav a.btn:hover {
+      background: #f3f4f6;
+    }
+
+    .nav a.btn.active {
+      background: var(--brand);
+      color: white;
+      border-color: var(--brand);
+    }
+
+    .hero {
+      padding: 24px 0 16px;
+      text-align: center;
+    }
+
+    .hero h1 {
+      font-size: clamp(28px, 6vw, 42px);
+      margin: 8px 0 12px;
+      font-weight: 600;
+    }
+
+    .hero p {
+      color: var(--muted);
+      margin: 0 0 16px;
+      font-size: 14px;
+    }
+
+    .breadcrumb {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 8px;
+    }
+
+    .breadcrumb a {
+      color: var(--brand);
+    }
+
+    .content {
+      background: var(--card);
+      margin: 24px 0;
+    }
+
+    h2 {
+      margin: 0 0 24px;
+      font-size: clamp(24px, 5vw, 32px);
+      font-weight: 500;
+      line-height: 1.3;
+      color: var(--brand);
+    }
+
+    h3 {
+      margin: 32px 0 16px;
+      font-size: clamp(18px, 4vw, 20px);
+      font-weight: 500;
+      line-height: 1.4;
+    }
+
+    p {
+      margin: 0 0 16px;
+      line-height: 1.7;
+    }
+
+    ul {
+      margin: 0 0 20px 20px;
+      padding: 0;
+    }
+
+    li {
+      margin: 10px 0;
+      line-height: 1.6;
+    }
+
+    strong {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    em {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 4px 8px;
+      background: #eff6ff;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      border-radius: 4px;
+    }
+
+    footer {
+      margin: 48px 0 40px;
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+      padding: 24px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Mobile optimizations */
+    @media (max-width: 768px) {
+      .container {
+        padding: 12px;
+      }
+
+      header {
+        padding: 8px 0;
+      }
+
+      .nav {
+        gap: 8px;
+      }
+
+      .nav-links {
+        gap: 6px;
+        width: 100%;
+        justify-content: flex-end;
+      }
+
+      .nav a.btn {
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+
+      .brand {
+        font-size: 16px;
+        gap: 6px;
+      }
+
+      .brand .logo {
+        width: 24px;
+        height: 24px;
+      }
+
+      .hero {
+        padding: 16px 0 12px;
+      }
+
+      .content {
+        padding: 20px;
+        margin: 16px 0;
+      }
+
+      h2 {
+        margin-bottom: 20px;
+      }
+
+      h3 {
+        margin: 24px 0 12px;
+      }
+
+      ul {
+        margin-left: 16px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .container {
+        padding: 8px;
+      }
+
+      .nav {
+        flex-direction: column;
+        gap: 12px;
+        align-items: stretch;
+      }
+
+      .nav-links {
+        justify-content: center;
+      }
+
+      .content {
+        padding: 16px;
+      }
+
+      .brand {
+        justify-content: center;
+      }
+
+      ul {
+        margin-left: 12px;
+      }
+
+      li {
+        font-size: 15px;
+      }
+    }
+
+    @media (max-width: 320px) {
+      .nav a.btn {
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+
+      .badge {
+        font-size: 10px;
+        padding: 3px 6px;
+      }
+
+      .content {
+        padding: 12px;
+      }
+    }
+
+    /* Print styles */
+    @media print {
+      header .nav-links {
+        display: none !important;
+      }
+
+      body {
+        background: white;
+      }
+
+      .content {
+        box-shadow: none;
+      }
+
+      a {
+        color: #000;
+        text-decoration: underline;
+      }
+    }
+
+    /* Touch improvements */
+    @media (hover: none) and (pointer: coarse) {
+      .nav a.btn {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="container nav">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"></div>
+        <span>Matatu</span>
+        <span class="badge" title="Informational template – not legal advice">Legal</span>
+      </div>
+      <div class="nav-links">
+        <a class="btn" href="/terms">Terms</a>
+        <a class="btn active" href="/privacy">Privacy</a>
+        <a class="btn" href="/rules">Rules</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="breadcrumb">
+        <a href="/">Home</a> / Legal
+      </div>
+      <h1>Privacy Policy</h1>
+      <p>Last updated: 28 August 2025</p>
+    </section>
+
+    <section class="content">
+      <p>This Privacy Policy explains how <strong>Airdady</strong> we collects,
+        uses, shares, and protects your information when you use the Matatu game and related services.
+        We comply with applicable data protection laws, including Uganda's Data Protection and Privacy Act (2019) and,
+        where applicable, the GDPR.</p>
+
+      <h3>1. Information We Collect</h3>
+      <ul>
+        <li><strong>Account & Profile:</strong> username, avatar, country/region, and any details you choose to provide.
+        </li>
+        <li><strong>Device & Usage:</strong> IP address, device identifiers, OS and app version, language, crash
+          reports, diagnostics, and engagement data (e.g., level progression, session length).</li>
+        <li><strong>Purchase & Payment:</strong> transaction amount, time, and status for in‑app purchases via
+          <strong>mobile money</strong> or other methods. We do not store your mobile wallet PIN; payments are processed
+          by third‑party providers.
+        </li>
+        <li><strong>Support:</strong> details you provide when you contact us.</li>
+        <li><strong>Cookies & Similar Technologies:</strong> used to remember preferences and analyze usage. You can
+          control cookies through your device settings where applicable.</li>
+      </ul>
+
+      <h3>1.1 Account Deletion</h3>
+      <ul>
+        <li>You may request the deletion of your account at any time by contacting our
+          support team or accessing our deletion link directly from the app.</li>
+        <li>Upon deletion, we will remove or anonymize your personal information, except where retention is required by
+          law (e.g., transaction records for accounting or legal compliance).</li>
+        <li>Please note that some data, such as aggregated analytics or information already shared with other users, may
+          remain in anonymized form.</li>
+      </ul>
+
+      <h3>2. How We Use Information</h3>
+      <ul>
+        <li>Provide, operate, and improve the Service and gameplay balance.</li>
+        <li>Process in‑app purchases and deliver Virtual Items.</li>
+        <li>Enforce game rules, prevent fraud and cheating, and ensure halal‑aligned use (e.g., no gambling mechanics).
+        </li>
+        <li>Communicate with you about updates, security alerts, and support.</li>
+        <li>Personalize features, events, and non‑intrusive promotions in the app.</li>
+        <li>Comply with legal obligations and resolve disputes.</li>
+      </ul>
+
+      <h3>3. Legal Bases (if applicable)</h3>
+      <ul>
+        <li><strong>Contract:</strong> to provide the Service and deliver purchases.</li>
+        <li><strong>Legitimate Interests:</strong> to secure and improve the Service, combat fraud, and analyze
+          performance.</li>
+        <li><strong>Consent:</strong> for optional features like push notifications or analytics when required by law.
+          You can withdraw consent at any time in settings.</li>
+        <li><strong>Legal Obligation:</strong> to comply with accounting, tax, and regulatory requirements.</li>
+      </ul>
+
+      <h3>4. How We Share Information</h3>
+      <ul>
+        <li><strong>Service Providers:</strong> hosting, analytics, customer support, and content moderation partners
+          under confidentiality agreements.</li>
+        <li><strong>Payment Processors:</strong> mobile money and other providers to complete your transactions.</li>
+        <li><strong>Legal & Safety:</strong> to comply with law, respond to lawful requests, or protect rights, safety,
+          and integrity of the Service.</li>
+        <li><strong>Business Transfers:</strong> in connection with a merger, acquisition, or sale of assets, subject to
+          appropriate safeguards.</li>
+        <li>We do <strong>not</strong> sell your personal data.</li>
+      </ul>
+
+      <h3>5. International Transfers</h3>
+      <p>Your data may be processed outside your country. Where required, we implement safeguards such as standard
+        contractual clauses or rely on adequate legal mechanisms.</p>
+
+      <h3>6. Data Retention</h3>
+      <p>We keep information only as long as necessary for the purposes above and as required by law. We may anonymize
+        and retain data for analytics.</p>
+
+      <h3>7. Your Rights</h3>
+      <ul>
+        <li>Access, correct, or delete your personal data.</li>
+        <li>Object to or restrict certain processing, and request data portability.</li>
+        <li>Where processing is based on consent, withdraw consent at any time without affecting prior processing.</li>
+        <li>Complain to your local data protection authority if you believe your rights are infringed.</li>
+      </ul>
+
+      <h3>8. Children</h3>
+      <p>The Service is not directed to children under 13 (or the age defined by your local law). If you believe we have
+        collected information from a child without appropriate consent, contact us and we will take steps to delete it.
+      </p>
+
+      <h3>9. Security</h3>
+      <p>We use reasonable administrative, technical, and physical measures to protect your information. No security is
+        perfect, and we cannot guarantee absolute security.</p>
+
+      <h3>10. Third‑Party Links & Features</h3>
+      <p>The Service may link to third‑party sites or include SDKs (e.g., analytics, crash reporting). Their privacy
+        practices are governed by their own policies.</p>
+
+      <h3>11. Changes to This Policy</h3>
+      <p>We may update this Privacy Policy from time to time. We will post changes with a new "Last updated" date.
+        Material changes may be highlighted in‑app.</p>
+
+      <h3>12. Contact Us</h3>
+      <p>Email: <a href="mailto:matatu.league@gmail.com">matatu.league@gmail.com</a></p>
+    </section>
+
+    <footer>
+      <p>© 2025 <strong>Airdady</strong>. All rights reserved.</p>
+    </footer>
+  </main>
+</body>
+
+</html>

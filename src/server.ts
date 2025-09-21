@@ -43,8 +43,10 @@ app.use(express.static('public'));
 // Optional: make sure "/" loads index.html by default
 
 
-app.get('/one', (req, res, next) => {
+app.get('/', (req, res, next) => {
   // Check if path is "/" and has no query params
+  console.log('=====req.originalUrl======', req.originalUrl);
+  
 
   if (req.originalUrl === '/' && Object.keys(req.query).length === 0) {
 

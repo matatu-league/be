@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Matatu – Game Rules</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --card: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --brand: #0e7490;
+      --accent: #a16207;
+      --border: #e5e7eb;
+      --success: #065f46;
+      --warning: #92400e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Kanit', system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      font-weight: 300;
+      color: var(--ink);
+      background: var(--bg);
+      font-size: 16px;
+      line-height: 1.6;
+    }
+
+    a {
+      color: var(--brand);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: saturate(180%) blur(6px);
+      border-bottom: 1px solid var(--border);
+      z-index: 50;
+      padding: 12px 0;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      letter-spacing: .2px;
+      font-size: 18px;
+    }
+
+    .brand .logo {
+      width: 28px;
+      height: 28px;
+      background: linear-gradient(135deg, var(--brand), var(--accent));
+      box-shadow: 0 4px 12px rgba(0, 0, 0, .12);
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .nav a.btn {
+      display: inline-block;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      cursor: pointer;
+      transition: all 0.2s;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .nav a.btn:hover {
+      background: #f3f4f6;
+    }
+
+    .nav a.btn.active {
+      background: var(--brand);
+      color: white;
+      border-color: var(--brand);
+    }
+
+    .hero {
+      padding: 24px 0 16px;
+      text-align: center;
+    }
+
+    .hero h1 {
+      font-size: clamp(28px, 6vw, 42px);
+      margin: 8px 0 12px;
+      font-weight: 600;
+    }
+
+    .hero p {
+      color: var(--muted);
+      margin: 0 0 16px;
+      font-size: 14px;
+    }
+
+    .breadcrumb {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 8px;
+    }
+
+    .breadcrumb a {
+      color: var(--brand);
+    }
+
+    .content {
+      background: var(--card);
+      margin: 24px 0;
+    }
+
+    h2 {
+      margin: 0 0 24px;
+      font-size: clamp(24px, 5vw, 32px);
+      font-weight: 500;
+      line-height: 1.3;
+      color: var(--brand);
+    }
+
+    h3 {
+      margin: 32px 0 16px;
+      font-size: clamp(18px, 4vw, 20px);
+      font-weight: 500;
+      line-height: 1.4;
+    }
+
+    p {
+      margin: 0 0 16px;
+      line-height: 1.7;
+    }
+
+    ul {
+      margin: 0 0 20px 20px;
+      padding: 0;
+    }
+
+    li {
+      margin: 10px 0;
+      line-height: 1.6;
+    }
+
+    strong {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    em {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 4px 8px;
+      background: #eff6ff;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      border-radius: 4px;
+    }
+
+    .rule-card {
+      background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+      border-left: 4px solid var(--brand);
+      margin: 24px 0;
+      padding: 24px;
+      border-radius: 8px;
+    }
+
+    .rule-card h3 {
+      margin: 0 0 16px 0;
+      color: var(--brand);
+      font-size: 20px;
+    }
+
+    .highlight-box {
+      background: linear-gradient(135deg, #fef3c7 0%, #fed7aa 100%);
+      border: 1px solid #f59e0b;
+      border-left: 4px solid #f59e0b;
+      padding: 20px;
+      margin: 24px 0;
+      border-radius: 8px;
+    }
+
+    .highlight-box strong {
+      color: var(--warning);
+    }
+
+    .success-box {
+      background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%);
+      border: 1px solid #10b981;
+      border-left: 4px solid #10b981;
+      padding: 20px;
+      margin: 24px 0;
+      border-radius: 8px;
+    }
+
+    .success-box strong {
+      color: var(--success);
+    }
+
+    footer {
+      margin: 48px 0 40px;
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+      padding: 24px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Mobile optimizations */
+    @media (max-width: 768px) {
+      .container {
+        padding: 12px;
+      }
+
+      header {
+        padding: 8px 0;
+      }
+
+      .nav {
+        gap: 8px;
+      }
+
+      .nav-links {
+        gap: 6px;
+        width: 100%;
+        justify-content: flex-end;
+      }
+
+      .nav a.btn {
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+
+      .brand {
+        font-size: 16px;
+        gap: 6px;
+      }
+
+      .brand .logo {
+        width: 24px;
+        height: 24px;
+      }
+
+      .hero {
+        padding: 16px 0 12px;
+      }
+
+      .content {
+        padding: 20px;
+        margin: 16px 0;
+      }
+
+      .rule-card {
+        padding: 16px;
+        margin: 16px 0;
+      }
+
+      .highlight-box,
+      .success-box {
+        padding: 16px;
+        margin: 16px 0;
+      }
+
+      h2 {
+        margin-bottom: 20px;
+      }
+
+      h3 {
+        margin: 24px 0 12px;
+      }
+
+      ul {
+        margin-left: 16px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .container {
+        padding: 8px;
+      }
+
+      .nav {
+        flex-direction: column;
+        gap: 12px;
+        align-items: stretch;
+      }
+
+      .nav-links {
+        justify-content: center;
+      }
+
+      .content {
+        padding: 16px;
+      }
+
+      .rule-card {
+        padding: 12px;
+      }
+
+      .highlight-box,
+      .success-box {
+        padding: 12px;
+      }
+
+      .brand {
+        justify-content: center;
+      }
+
+      ul {
+        margin-left: 12px;
+      }
+
+      li {
+        font-size: 15px;
+      }
+    }
+
+    @media (max-width: 320px) {
+      .nav a.btn {
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+
+      .badge {
+        font-size: 10px;
+        padding: 3px 6px;
+      }
+
+      .content {
+        padding: 12px;
+      }
+
+      .rule-card {
+        padding: 10px;
+      }
+
+      .highlight-box,
+      .success-box {
+        padding: 10px;
+      }
+    }
+
+    /* Print styles */
+    @media print {
+      header .nav-links {
+        display: none !important;
+      }
+
+      body {
+        background: white;
+      }
+
+      .content,
+      .rule-card,
+      .highlight-box,
+      .success-box {
+        box-shadow: none;
+        border: 1px solid #ddd;
+      }
+
+      a {
+        color: #000;
+        text-decoration: underline;
+      }
+    }
+
+    /* Touch improvements */
+    @media (hover: none) and (pointer: coarse) {
+      .nav a.btn {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="container nav">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"></div>
+        <span>Matatu</span>
+        <span class="badge" title="Informational template – not legal advice">Legal</span>
+      </div>
+      <div class="nav-links">
+        <a class="btn" href="/terms">Terms</a>
+        <a class="btn" href="/privacy">Privacy</a>
+        <a class="btn active" href="/rules">Rules</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="breadcrumb">
+        <a href="/">Home</a> / Legal
+      </div>
+      <h1>Matatu Game Rules</h1>
+      <p>Master the classic East African card game</p>
+    </section>
+
+    <section class="content">
+      <p>Matatu is a popular East African card shedding game similar to Uno or Crazy Eights. The goal is to be the first
+        player to get rid of all your cards by matching the suit or rank of the previous card played.</p>
+
+      <div class="rule-card">
+        <h3>🎯 Objective</h3>
+        <p>Be the first player to play all your cards. When you have only one card left, you must say "Matatu!" or
+          you'll be penalized.</p>
+      </div>
+
+      <div class="rule-card">
+        <h3>🎮 Basic Gameplay</h3>
+        <ul>
+          <li>Players take turns clockwise</li>
+          <li>On your turn, play a card that matches either the <strong>suit</strong> or <strong>rank</strong> of the
+            top discard pile card</li>
+          <li>If you cannot play, draw one card from the stock pile</li>
+          <li>If you still cannot play after drawing, your turn ends</li>
+          <li>When you have one card left, announce "Matatu!" before your next turn</li>
+        </ul>
+      </div>
+
+      <div class="highlight-box">
+        <strong>💡 Pro Tip:</strong> Always pay attention to special card effects and plan your moves strategically!
+      </div>
+
+      <div class="rule-card">
+        <h3>⚡ Special Cards & Effects</h3>
+        <ul>
+          <li><strong>8 (Eight):</strong> Next player skips their turn</li>
+          <li><strong>2 (Two):</strong> Next player draws 2 cards and loses their turn (unless they play another 2)</li>
+          <li><strong>Jack (11):</strong> Changes the suit to any suit you choose (announce the new suit)</li>
+          <li><strong>King (13):</strong> Reverses the direction of play (clockwise ↔ counterclockwise)</li>
+          <li><strong>Ace (15):</strong> Suit selection card - allows you to choose the next suit</li>
+          <li><strong>Queen of Spades (12S):</strong> Next player draws 5 cards and loses their turn</li>
+        </ul>
+      </div>
+
+      <div class="rule-card">
+        <h3>🎯 Ace (15) Special Rules - Suit Selection</h3>
+        <ul>
+          <li><strong>Primary Function:</strong> Only the Ace (15) can trigger suit selection</li>
+          <li><strong>Penalty Neutralization:</strong> Ace of Spades (15S) can neutralize active penalties</li>
+          <li><strong>Last Card Exception:</strong> If Ace (15) is your last card, no suit selection occurs - game ends
+            immediately</li>
+          <li><strong>Priority System:</strong> When Ace of Spades (15S) is played during active penalty, it neutralizes
+            penalty first, then allows suit selection if no penalty exists</li>
+        </ul>
+
+        <div class="highlight-box">
+          <strong>Examples:</strong><br>
+          • <strong>15H played, no penalty:</strong> Player selects new suit<br>
+          • <strong>15S played, penalty active:</strong> Penalty neutralized, no suit selection<br>
+          • <strong>15D played as last card:</strong> Game ends, no suit selection
+        </div>
+      </div>
+
+      <div class="rule-card">
+        <h3>🔄 Stacking Rules</h3>
+        <ul>
+          <li><strong>Twos can stack:</strong> If a 2 is played, the next player can play another 2 to pass the penalty
+            to the following player</li>
+          <li>The penalty accumulates (2+2=4 cards, 2+2+2=6 cards, etc.)</li>
+          <li>Player who cannot stack must draw all accumulated cards</li>
+          <li><strong>Queen of Spades stacking:</strong> Some variations allow Queen of Spades to stack with 2s</li>
+        </ul>
+      </div>
+
+      <div class="rule-card">
+        <h3>📢 "Matatu!" Declaration</h3>
+        <ul>
+          <li>When you have exactly <strong>one card left</strong>, you must say "Matatu!" before the next player starts
+            their turn</li>
+          <li>If you forget to say "Matatu!" and another player notices, you must draw 2 penalty cards</li>
+          <li>You can still win on your next turn if you can play your last card legally</li>
+        </ul>
+      </div>
+
+      <div class="rule-card">
+        <h3>🏆 Winning & Scoring</h3>
+        <ul>
+          <li><strong>Instant Win:</strong> First player to legally play all their cards wins the round</li>
+          <li><strong>Points System (Optional):</strong> Players who still have cards score penalty points based on
+            remaining cards:</li>
+          <li>Number cards (2-10): Face value</li>
+          <li>Face cards (J, Q, K): 10 points each</li>
+          <li>Ace: 1 point</li>
+          <li>Play multiple rounds - lowest total score wins the game</li>
+        </ul>
+      </div>
+
+      <div class="rule-card">
+        <h3>❌ Common Penalties</h3>
+        <ul>
+          <li><strong>Illegal play:</strong> Draw 2 cards and lose your turn</li>
+          <li><strong>Forgetting "Matatu!":</strong> Draw 2 cards when caught</li>
+          <li><strong>Playing out of turn:</strong> Draw 1 card</li>
+          <li><strong>False "Matatu!" call:</strong> Draw 2 cards (if you have more than 1 card)</li>
+        </ul>
+      </div>
+
+      <div class="rule-card">
+        <h3>🎲 Digital Game Features</h3>
+        <ul>
+          <li><strong>Auto-validation:</strong> Illegal moves are prevented automatically</li>
+          <li><strong>Hint system:</strong> Get suggestions for valid plays</li>
+          <li><strong>Quick play:</strong> Fast-paced games with shorter timers</li>
+          <li><strong>Tournaments:</strong> Compete in structured competitions</li>
+          <li><strong>Statistics:</strong> Track your wins, losses, and improvement over time</li>
+          <li><strong>Custom rules:</strong> Play with house rule variations</li>
+        </ul>
+      </div>
+
+      <div class="success-box">
+        <strong>🌍 Cultural Note:</strong> Matatu rules can vary by region and family traditions. Our digital version
+        includes the most commonly accepted East African rules, with options for popular variations.
+      </div>
+
+      <h3>❓ Need Help?</h3>
+      <p>If you have questions about gameplay or need clarification on any rules, contact our support team at <a
+          href="mailto:matatu.leage@gmail.com">matatu.leage@gmail.com</a></p>
+    </section>
+
+    <footer>
+      <p>© 2025 <strong>Airdady</strong>. All rights reserved.</p>
+    </footer>
+  </main>
+</body>
+
+</html>

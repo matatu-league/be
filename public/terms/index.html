@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Matatu – Terms of Service</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Kanit:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --bg: #ffffff;
+      --card: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --brand: #0e7490;
+      --accent: #a16207;
+      --border: #e5e7eb;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Kanit', system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      font-weight: 300;
+      color: var(--ink);
+      background: var(--bg);
+      font-size: 16px;
+      line-height: 1.6;
+    }
+
+    a {
+      color: var(--brand);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: saturate(180%) blur(6px);
+      border-bottom: 1px solid var(--border);
+      z-index: 50;
+      padding: 12px 0;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      letter-spacing: .2px;
+      font-size: 18px;
+    }
+
+    .brand .logo {
+      width: 28px;
+      height: 28px;
+      background: linear-gradient(135deg, var(--brand), var(--accent));
+      box-shadow: 0 4px 12px rgba(0, 0, 0, .12);
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .nav a.btn {
+      display: inline-block;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      cursor: pointer;
+      transition: all 0.2s;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .nav a.btn:hover {
+      background: #f3f4f6;
+    }
+
+    .nav a.btn.active {
+      background: var(--brand);
+      color: white;
+      border-color: var(--brand);
+    }
+
+    .hero {
+      padding: 24px 0 16px;
+      text-align: center;
+    }
+
+    .hero h1 {
+      font-size: clamp(28px, 6vw, 42px);
+      margin: 8px 0 12px;
+      font-weight: 600;
+    }
+
+    .hero p {
+      color: var(--muted);
+      margin: 0 0 16px;
+      font-size: 14px;
+    }
+
+    .breadcrumb {
+      color: var(--muted);
+      font-size: 14px;
+      margin-bottom: 8px;
+    }
+
+    .breadcrumb a {
+      color: var(--brand);
+    }
+
+    .content {
+      background: var(--card);
+      padding: 32px;
+      margin: 4px 0;
+      border-radius: 0px;
+    }
+
+    h2 {
+      margin: 0 0 24px;
+      font-size: clamp(24px, 5vw, 32px);
+      font-weight: 500;
+      line-height: 1.3;
+      color: var(--brand);
+    }
+
+    h3 {
+      margin: 32px 0 16px;
+      font-size: clamp(18px, 4vw, 20px);
+      font-weight: 500;
+      line-height: 1.4;
+    }
+
+    p {
+      margin: 0 0 16px;
+      line-height: 1.7;
+    }
+
+    ul {
+      margin: 0 0 20px 20px;
+      padding: 0;
+    }
+
+    li {
+      margin: 10px 0;
+      line-height: 1.6;
+    }
+
+    strong {
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    em {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .badge {
+      font-size: 11px;
+      padding: 4px 8px;
+      background: #eff6ff;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      border-radius: 4px;
+    }
+
+    footer {
+      margin: 48px 0 40px;
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+      padding: 24px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Mobile optimizations */
+    @media (max-width: 768px) {
+      .container {
+        padding: 12px;
+      }
+
+      header {
+        padding: 8px 0;
+      }
+
+      .nav {
+        gap: 8px;
+      }
+
+      .nav-links {
+        gap: 6px;
+        width: 100%;
+        justify-content: flex-end;
+      }
+
+      .nav a.btn {
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+
+      .brand {
+        font-size: 16px;
+        gap: 6px;
+      }
+
+      .brand .logo {
+        width: 24px;
+        height: 24px;
+      }
+
+      .hero {
+        padding: 16px 0 12px;
+      }
+
+      .content {
+        padding: 20px;
+        margin: 16px 0;
+      }
+
+      h2 {
+        margin-bottom: 20px;
+      }
+
+      h3 {
+        margin: 24px 0 12px;
+      }
+
+      ul {
+        margin-left: 16px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .container {
+        padding: 8px;
+      }
+
+      .nav {
+        flex-direction: column;
+        gap: 12px;
+        align-items: stretch;
+      }
+
+      .nav-links {
+        justify-content: center;
+      }
+
+      .content {
+        padding: 16px;
+      }
+
+      .brand {
+        justify-content: center;
+      }
+
+      ul {
+        margin-left: 12px;
+      }
+
+      li {
+        font-size: 15px;
+      }
+    }
+
+    @media (max-width: 320px) {
+      .nav a.btn {
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+
+      .badge {
+        font-size: 10px;
+        padding: 3px 6px;
+      }
+
+      .content {
+        padding: 12px;
+      }
+    }
+
+    /* Print styles */
+    @media print {
+      header .nav-links {
+        display: none !important;
+      }
+
+      body {
+        background: white;
+      }
+
+      .content {
+        box-shadow: none;
+        border: 1px solid #ddd;
+      }
+
+      a {
+        color: #000;
+        text-decoration: underline;
+      }
+    }
+
+    /* Touch improvements */
+    @media (hover: none) and (pointer: coarse) {
+      .nav a.btn {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="container nav">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"></div>
+        <span>Matatu</span>
+        <span class="badge" title="Informational template – not legal advice">Legal</span>
+      </div>
+      <div class="nav-links">
+        <a class="btn active" href="/terms">Terms</a>
+        <a class="btn" href="/privacy">Privacy</a>
+        <a class="btn" href="/rules">Rules</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="breadcrumb">
+        <a href="/">Home</a> / Legal
+      </div>
+      <h1>Terms of Service</h1>
+      <p>Last updated: 28 August 2025</p>
+    </section>
+
+    <section class="content">
+      <p>These Terms of Service (the "Terms") govern your access to and use of the Matatu mobile game, website, and
+        related services provided by <strong>Airdady</strong> we. By accessing or using
+        the Service, you agree to be bound by these Terms.</p>
+
+      <h3>1. Who May Use the Service</h3>
+      <ul>
+        <li>You must be at least 13 years old, or the minimum age required by your local law, to use the Service. If you
+          are under the age of majority, you must have your parent or legal guardian's permission.</li>
+        <li>You represent that you can form a binding contract with us and are not barred from using the Service under
+          applicable law.</li>
+      </ul>
+
+      <h3>2. Accounts</h3>
+      <ul>
+        <li>To use certain features, you must create an account through Google Login. Creating an account via Google is
+          mandatory.</li>
+        <li>As part of the account creation process, you will also be required to provide your phone number, which must
+          be accurate and kept up to date.</li>
+        <li>You are responsible for maintaining the confidentiality of your login credentials and for all activities
+          carried out under your account.</li>
+      </ul>
+
+      <h3>3. Virtual Coins, Rewards & In‑App Purchases</h3>
+      <ul>
+        <li>The Service offers in‑app purchases, including virtual coins and rewards ("Virtual Items"). Purchases may be
+          made via <strong>mobile money</strong> or other available payment methods provided by our payment partners.
+        </li>
+        <li><strong>Virtual Items have no real‑world monetary value, are non‑redeemable, non‑transferable, and cannot be
+            exchanged for cash or any legal tender.</strong></li>
+        <li>All purchases are final and non‑refundable to the fullest extent permitted by law. We may, at our
+          discretion, correct billing errors or provide refunds as required by applicable law.</li>
+        <li>Prices are displayed in the app and may change at any time. You are responsible for any taxes, carrier fees,
+          or charges imposed by your provider.</li>
+      </ul>
+
+      <h3>4. Halal‑Aligned Use</h3>
+      <p>We strive to ensure the Service aligns with halal principles. Without limitation:</p>
+      <ul>
+        <li>No gambling: gameplay does not allow staking real money or converting Virtual Items into money or prizes of
+          monetary value.</li>
+        <li>No interest (riba) mechanics: in‑game economies avoid interest‑bearing loans or similar instruments.</li>
+        <li>Fairness and transparency: rules of play are disclosed, and chances of success are not manipulated to induce
+          spending unfairly.</li>
+      </ul>
+      <p><em>Note:</em> Cultural and religious standards vary. If you believe any feature conflicts with halal values,
+        please contact us so we can review.</p>
+
+      <h3>5. Payments via Mobile Money</h3>
+      <ul>
+        <li>When you purchase Virtual Items using mobile money, you authorize our payment partners to charge your mobile
+          wallet for the displayed amount, including any applicable taxes and fees.</li>
+        <li>Mobile money transactions are processed by third‑party providers. We do not control their systems and are
+          not responsible for outages or delays.</li>
+        <li>You must ensure your mobile wallet has sufficient funds. Failed payments may limit access to purchased
+          content.</li>
+      </ul>
+
+      <h3>6. User Conduct</h3>
+      <ul>
+        <li>Follow the game rules and play fairly. No cheating, exploiting bugs, botting, or reverse engineering.</li>
+        <li>Do not harass, bully, or offend other users. Do not post illegal, hateful, or infringing content.</li>
+        <li>Do not use the Service for unlawful purposes or to violate others' rights.</li>
+      </ul>
+
+      <h3>7. Intellectual Property</h3>
+      <ul>
+        <li>The Service, including game assets, code, artwork, and trademarks, is owned by us or our licensors and
+          protected by law.</li>
+        <li>We grant you a limited, non‑exclusive, non‑transferable, revocable license to use the Service for personal,
+          non‑commercial entertainment.</li>
+      </ul>
+
+      <h3>8. User Content</h3>
+      <ul>
+        <li>Some features may allow you to share content (e.g., profile names or chat). You retain your rights to your
+          content.</li>
+        <li>You grant us a worldwide, royalty‑free license to use, host, reproduce, and display your content solely to
+          provide and improve the Service.</li>
+        <li>Do not upload content you do not own or have permission to use.</li>
+      </ul>
+
+      <h3>9. Suspension & Termination</h3>
+      <ul>
+        <li>We may suspend or terminate access if you violate these Terms, harm the Service or other users, or if
+          required by law.</li>
+        <li>You may stop using the Service at any time. Some data may remain as required for legal or operational
+          purposes.</li>
+      </ul>
+
+      <h3>10. Disclaimers</h3>
+      <ul>
+        <li>The Service is provided "as is" and "as available." We disclaim warranties of merchantability, fitness for a
+          particular purpose, non‑infringement, and uninterrupted availability to the extent permitted by law.</li>
+      </ul>
+
+      <h3>13. Changes to the Service or Terms</h3>
+      <ul>
+        <li>We may update the Service and these Terms from time to time. We will post the updated Terms with a revised
+          "Last updated" date.</li>
+        <li>Continued use after changes means you accept the updated Terms.</li>
+      </ul>
+
+      <h3>14. Contact</h3>
+      <p>Questions? Email us at <a href="mailto:matatu.leage@gmail.com">matatu.leage@gmail.com</a></p>
+    </section>
+
+    <footer>
+      <p>© 2025 <strong>Airdady</strong>. All rights reserved.</p>
+    </footer>
+  </main>
+</body>
+
+</html>
