@@ -146,7 +146,7 @@ export const handleAIGameRequest = async ({
           data: { gameState:cleanGameState },
         }),
       );
-    }, 3000);
+    }, 1000);
     
 
     console.log(`AI game created: ${gameState.gameId} vs ${aiPlayer.username}`);

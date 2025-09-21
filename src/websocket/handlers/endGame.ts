@@ -30,7 +30,7 @@ export const endGame = async ({
 }: EndGameProps): Promise<void> => {
 
   const gameState = gameStates.get(gameId);
-  console.log('GAME_OVER 0000', gameStates.size);
+  console.log('GAME_OVER 0000',gameStates.size, gameStates.keys());
 
 
   if (!gameState) return;

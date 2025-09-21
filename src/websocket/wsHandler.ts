@@ -13,8 +13,10 @@ import { handleMove } from './handlers/moves';
 import { ExtendedWebSocket } from './types';
 import {
   handlePongResponse,
+  handleUserDisconnection,
 } from './heartbeatCleanup';
 import { clients } from './state';
+import { log } from 'console';
 
 export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
   // Initialize heartbeat properties
@@ -22,10 +24,23 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
 
   // Handle connection close with proper cleanup
   ws.on('close', () => {
+
     // Clear pong timeout if it exists
     if (ws.pongTimeout) {
       clearTimeout(ws.pongTimeout);
       ws.pongTimeout = undefined;
+    }
+  
+    // If this socket belongs to a known user, trigger disconnection handling
+    if (ws.uid) {
+      handleUserDisconnection(ws.uid, 'Socket closed');
+    } else {
+      // No UID (unauthenticated/never identified), just hard cleanup
+      try {
+        ws.terminate();
+      } catch (err) {
+        console.error('Error terminating untracked socket:', err);
+      }
     }
   });
 
@@ -63,8 +78,6 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
           break;
 
         case WebSocketMessageType.MOVE:
-          console.log(ws.readyState === WebSocket.OPEN, ws.readyState);
-          
           // Use enhanced move handler that processes AI turns
           await handleMove({ ws, data });
           break;

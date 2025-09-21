@@ -122,6 +122,8 @@ export const handleMove = async ({
   // Additional validation for penalty scenarios using separated validation
   if (activePenaltyCount && activePenaltyCount > 0) {
     gameState.activePenaltyCount = activePenaltyCount;
+  }else{
+    gameState.activePenaltyCount = 0;
   }
 
   gameState.waitTimeout = null;
@@ -145,10 +147,6 @@ export const handleMove = async ({
     }
   }
 
-  // Update penalty count from payload if provided
-  // if (activePenaltyCount) {
-  //   gameState.activePenaltyCount = activePenaltyCount;
-  // }
 
   // STEP 3: Process play actions
   let cuttingCardPlayed = false;
@@ -217,15 +215,9 @@ export const handleMove = async ({
     gameState.chosenSuit = newSuit ?? null;
   }
 
-  // if (gameState.activePenaltyCount) {
-  //   gameState.activePenaltyCount = 0;
-  // }
-
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
   Object.keys(gameState.players).forEach((playerId) => {
-    // if (playerId !== to) {
-    // if (!gameState.currentTurn.match('ai_bot')) {
       const client = clients.get(playerId);
       if (client?.ws?.readyState === 1) {
         client.ws.send(
@@ -237,40 +229,12 @@ export const handleMove = async ({
       } else {
         log('=============FAILED TO SEND=======', client);
       }
-    // }
   });
 
-  //
-  // if (gameState.currentTurn.match('ai_bot')) {
-  //   await manageAIMove({ ws, data });
-  // }
-
   if (gameState.currentTurn.match('ai_bot') && !gameEnded) {
-
-    // await new Promise(resolve => setTimeout(resolve, 10));
-    if (activePenaltyCount) {
-      gameState.activePenaltyCount = activePenaltyCount;
-    }
-
-
   await manageAIMove({ ws, data });
-
-
-
-    // await
   }
 
-  if (gameState.activePenaltyCount) {
-    gameState.activePenaltyCount = 0;
-  }
-
-  // gameState.activePenaltyCount = 0;
-
-  // STEP 7: Reset penalty count after processing move (if it was resolved)
-
-  if (!isAiBot) {
-    gameState.activePenaltyCount = 0;
-  }
   if (gameState.status === 'RESHUFFLING') {
     gameState.status = 'PLAYING';
   }

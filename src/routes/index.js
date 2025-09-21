@@ -15,7 +15,7 @@ router.use('/payments', paymentRoutes);
 router.use('/transactions', transactionRoutes);
 router.use('/prizes', prizesRoutes);
 router.use('/app_v', Versions);
-// router.get('/test', (req, res) => {
+router.get('/test', (req, res) => {
 //   const user = {
 //     _id: '684245c0a3f6cfa741f9a41c',
 //     uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
@@ -42,18 +42,18 @@ router.use('/app_v', Versions);
 //     isAI: false,
 //   };
 
-//   sendGameRequestNotification({
-//     uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
-//     requestId: 'requestId',
-//     stake: 25,
-//   });
-//   //   sendPushNotification(
-//   //     'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
-//   //     'Test Notification',
-//   //     'This is a test notification from the server.',
-//   //     { test: 'data' },
-//   //   );
-//   return res.send('Test notification sent');
-// });
+  sendGameRequestNotification({
+    uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
+    requestId: 'requestId',
+    stake: 25,
+  });
+  //   sendPushNotification(
+  //     'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
+  //     'Test Notification',
+  //     'This is a test notification from the server.',
+  //     { test: 'data' },
+  //   );
+  return res.send('Test notification sent');
+});
 
 export default router;
