@@ -94,6 +94,7 @@ export const endGame = async ({
         // Normal game completion
         if (isSpecialStake) {
           winnerUser.points += points; // only points for special stakes
+          winnerUser.balance += amount;
         } else {
           winnerUser.balance += amount - charge;
           winnerUser.points += points;
