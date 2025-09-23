@@ -28,6 +28,9 @@ export const endGame = async ({
   reason,
   additionalData = {},
 }: EndGameProps): Promise<void> => {
+  // if (loser.uid.match('ai_bot') || winner.match('ai_bot')) {
+  //   return;
+  // }
 
   const gameState = gameStates.get(gameId);
   console.log('GAME_OVER 0000',gameStates.size, gameStates.keys());
@@ -88,8 +91,6 @@ export const endGame = async ({
     const [winnerUser, loserUser] = await Promise.all(userPromises);
 
     if (winnerUser) {
-      console.log(`Winner: ${winnerUser.username}, Used Life: ${winnerUsedLife}`);
-
       if (!isNoShowScenario) {
         // Normal game completion
         if (isSpecialStake) {
@@ -170,11 +171,6 @@ export const endGame = async ({
   };
 
   const allPlayers = Object.keys(gameState.players);
-  gameStates.set(gameState.gameId, {
-    ...gameState,
-    status: 'GAME_OVER',
-    gameOverState,
-  })
 
   const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
   gameStates.delete(gameId);
@@ -201,9 +197,6 @@ export const endGame = async ({
         console.error(`Failed to send GAME_OVER to ${playerId}:`, err);
       }
     } else {
-
-      // Offline player → store in missedGameResults
-      console.log('===Offline player → store in missedGameResults===')
       missedGameResults.set(playerId, {
         ...safeGameState,
         status: 'GAME_OVER',
