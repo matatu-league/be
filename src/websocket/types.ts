@@ -128,7 +128,8 @@ export interface GameRequest {
   opponent: PlayerInfo;
   stake: GameStake;
   timestamp: number;
-  isBattle?: boolean;
+  tournamentId?: string;
+  gameType: 'NORMAL'|'TOURNAMENT'|'BATTLE';
   timeout?: NodeJS.Timeout | null;
 }
 
@@ -202,10 +203,11 @@ export interface GameState {
   moveTimeout?: NodeJS.Timeout | null;
   stake: GameStake;
   activePenaltyCount: number;
-  type: 'NORMAL' | 'DAILY_PURSUIT' | 'CHAMPIONSHIP';
+  gameType: 'NORMAL'|'TOURNAMENT'|'BATTLE';
   actions: ActionCardType[];
   gameOverState?: GameOverState;
   lastActionAt?: number;
+  tournamentId?: string;
   status:
     | 'ACTIVE'
     | 'PLAYING'
@@ -261,7 +263,8 @@ export interface RequestData {
   opponent: PlayerInfo;
   stake: GameStake;
   expiresAt: number;
-  isBattle?: boolean;
+  tournamentId?: string;
+  gameType: 'NORMAL'|'TOURNAMENT'|'BATTLE';
 }
 
 export interface WsRequestProps {

@@ -1,10 +1,18 @@
 import User from '../../models/User';
+import Tournament from '../../models/Tournament';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { clients, gameStates, missedGameResults, playerGameMap } from '../state';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
 import { validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 import { WebSocket } from 'ws';
+
+// Game type constants
+const GAME_TYPES = {
+  NORMAL: 'NORMAL',
+  TOURNAMENT: 'TOURNAMENT',
+  BATTLE: 'BATTLE'
+};
 
 interface EndGameProps {
   gameId: string;
@@ -33,33 +41,32 @@ export const endGame = async ({
   // }
 
   const gameState = gameStates.get(gameId);
-  console.log('GAME_OVER 0000',gameStates.size, gameStates.keys());
-
+  console.log('GAME_OVER 0000', reason, gameStates.size, gameStates.keys());
 
   if (!gameState) return;
 
   gameState.actions = [];
-  gameState.chosenSuit = ''
-  gameState.activePenaltyCount = 0
+  gameState.chosenSuit = '';
+  gameState.activePenaltyCount = 0;
 
   playerGameMap.delete(winner);
   if (loser?.uid) {
     playerGameMap.delete(loser.uid);
   }
 
-  // Clear timeout if exists
+  // Clear timeouts if they exist
   if (gameState.moveTimeout) {
     clearTimeout(gameState.moveTimeout);
     gameState.moveTimeout = null;
   }
 
-  // Clear timeout if exists
   if (gameState.waitTimeout) {
     clearTimeout(gameState.waitTimeout);
     gameState.waitTimeout = null;
   }
 
   const { charge = 0, amount = 0, points = 0 } = gameState.stake || {};
+  const { gameType } = gameState;
 
   // Check if this is a special stake amount
   const isSpecialStake = SPECIAL_STAKE_AMOUNTS.includes(amount);
@@ -81,6 +88,13 @@ export const endGame = async ({
     ? gameState.players[loser.uid]?.hasUsedLife || false
     : false;
 
+  // Tournament-specific variables
+  let tournamentData = null;
+  let tournamentCompleted = false;
+  let grandPrizeAwarded = false;
+  let winnerNewLevel = null;
+  let loserResetToLevel = null;
+
   // Update balances
   try {
     const userPromises = [User.findOne({ uid: winner })];
@@ -90,15 +104,90 @@ export const endGame = async ({
 
     const [winnerUser, loserUser] = await Promise.all(userPromises);
 
+    // Handle tournament logic
+    if (gameType === GAME_TYPES.TOURNAMENT && gameState.tournamentId) {
+      const tournament = await Tournament.findById(gameState.tournamentId);
+      if (tournament) {
+        tournamentData = tournament;
+
+        // Handle winner's tournament progression
+        if (winnerUser) {
+          const winnerTournamentProgress = winnerUser.tournamentProgress.find(
+            tp => tp.tournamentId.toString() === gameState.tournamentId.toString()
+          );
+
+          if (winnerTournamentProgress) {
+            const currentLevel = winnerTournamentProgress.currentLevel;
+            const maxLevel = tournament.levels;
+
+            if (currentLevel >= maxLevel) {
+              // Winner completed the tournament!
+              winnerTournamentProgress.status = 'completed';
+              winnerTournamentProgress.lastUpdated = new Date();
+              tournamentCompleted = true;
+              grandPrizeAwarded = true;
+              winnerNewLevel = maxLevel; // Stay at max level
+
+              // Award grand prize
+              const { type: prizeType, value: prizeValue } = tournament.grandPrize;
+              switch (prizeType) {
+                case 'coins':
+                  winnerUser.balance += prizeValue;
+                  console.log(`Tournament completed! Awarded ${prizeValue} coins to ${winner}`);
+                  break;
+                case 'points':
+                  winnerUser.points += prizeValue;
+                  console.log(`Tournament completed! Awarded ${prizeValue} points to ${winner}`);
+                  break;
+                case 'item':
+                  // Handle item rewards if you have an inventory system
+                  console.log(`Tournament completed! Awarded item (ID: ${prizeValue}) to ${winner}`);
+                  break;
+              }
+            } else {
+              // Advance to next level
+              winnerTournamentProgress.currentLevel += 1;
+              winnerTournamentProgress.lastUpdated = new Date();
+              winnerNewLevel = winnerTournamentProgress.currentLevel;
+              console.log(`${winner} advanced to level ${winnerNewLevel}`);
+            }
+          }
+        }
+
+        // Handle loser's tournament progression
+        if (loserUser) {
+          const loserTournamentProgress = loserUser.tournamentProgress.find(
+            tp => tp.tournamentId.toString() === gameState.tournamentId.toString()
+          );
+
+          if (loserTournamentProgress && !isNoShowScenario) {
+            // Reset loser to level 1
+            loserTournamentProgress.currentLevel = 1;
+            loserTournamentProgress.opponentsPlayed = []; // Reset opponents played
+            loserTournamentProgress.lastUpdated = new Date();
+            loserResetToLevel = 1;
+            console.log(`${loser?.uid} reset to level 1 in tournament`);
+          }
+        }
+      }
+    }
+
+    // Handle regular balance updates
     if (winnerUser) {
       if (!isNoShowScenario) {
-        // Normal game completion
-        if (isSpecialStake) {
-          winnerUser.points += points; // only points for special stakes
-          winnerUser.balance += amount;
+        // For tournaments, don't add the stake amount to balance (only grand prize)
+        if (gameType === GAME_TYPES.TOURNAMENT) {
+          winnerUser.points += points; // Always add points
+          // Grand prize already handled above if applicable
         } else {
-          winnerUser.balance += amount - charge;
-          winnerUser.points += points;
+          // Normal/Battle game completion
+          if (isSpecialStake) {
+            winnerUser.points += points; // only points for special stakes
+            winnerUser.balance += amount;
+          } else {
+            winnerUser.balance += amount - charge;
+            winnerUser.points += points;
+          }
         }
 
         // Update game stats
@@ -122,12 +211,19 @@ export const endGame = async ({
         }
         // Don't change balance for no-show scenarios
       } else {
-        // Normal game completion - always deduct amount regardless of stake type
-        if (loserUsedLife) {
-          loserUser.lives = Math.max(0, loserUser.lives - 1);
+        // For tournaments, don't deduct balance (tournament entry is separate)
+        if (gameType === GAME_TYPES.TOURNAMENT) {
+          // Only handle life usage for tournaments
+          if (loserUsedLife) {
+            loserUser.lives = Math.max(0, loserUser.lives - 1);
+          }
         } else {
-          // Deduct amount for both special and regular stakes
-          loserUser.balance -= amount + charge;
+          // Normal/Battle game completion - deduct amount
+          if (loserUsedLife) {
+            loserUser.lives = Math.max(0, loserUser.lives - 1);
+          } else {
+            loserUser.balance -= amount + charge;
+          }
         }
       }
 
@@ -140,8 +236,8 @@ export const endGame = async ({
         );
       }
 
-      // Only validate new stake if balance was actually changed
-      if (!isNoShowScenario) {
+      // Only validate new stake if balance was actually changed (not for tournaments)
+      if (!isNoShowScenario && gameType !== GAME_TYPES.TOURNAMENT) {
         loserStake = await validateNewStake({
           balance: loserUser.balance,
           gameStake: gameState.stake.amount,
@@ -149,6 +245,7 @@ export const endGame = async ({
           hasUsedLife: loserUsedLife,
         });
       }
+      
       loserUser.lastPlayed = new Date();
       await loserUser.save();
     }
@@ -167,6 +264,18 @@ export const endGame = async ({
     isSpecialStake, // Add this flag to indicate special stake behavior
     winnerUsedLife, // Add winner life usage information
     loserUsedLife, // Add loser life usage information
+    gameType, // Add game type
+    // Tournament-specific data
+    tournamentData: tournamentData ? {
+      id: tournamentData._id,
+      name: tournamentData.name,
+      levels: tournamentData.levels,
+      grandPrize: tournamentData.grandPrize
+    } : null,
+    tournamentCompleted,
+    grandPrizeAwarded,
+    winnerNewLevel, // New level for winner (null for non-tournament)
+    loserResetToLevel, // Level loser was reset to (null for non-tournament)
     ...additionalData,
   };
 
@@ -197,6 +306,7 @@ export const endGame = async ({
         console.error(`Failed to send GAME_OVER to ${playerId}:`, err);
       }
     } else {
+      // Offline player → store for later retrieval
       missedGameResults.set(playerId, {
         ...safeGameState,
         status: 'GAME_OVER',
@@ -204,4 +314,11 @@ export const endGame = async ({
       });
     }
   });
+
+  // Log tournament completion
+  if (tournamentCompleted) {
+    console.log(`🏆 Tournament completed by ${winner}! Grand prize awarded: ${tournamentData.grandPrize.type} - ${tournamentData.grandPrize.value}`);
+  }
+
+  console.log(`Game ended: ${gameType} - Winner: ${winner}, Reason: ${reason}`);
 };

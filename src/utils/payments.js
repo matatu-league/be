@@ -187,3 +187,35 @@ function generateRandomToken(length = 32) {
   }
   return result;
 }
+
+let cachedToken = null;
+let tokenExpiry = null;
+
+export const getAccessToken = async () => {
+  // If we have a valid cached token, reuse it
+  if (cachedToken && tokenExpiry && Date.now() < tokenExpiry) {
+    return cachedToken;
+  }
+
+  try {
+    const response = await axios.post(
+      process.env.FLW_IDP_URL,
+      new URLSearchParams({
+        client_id: process.env.FLW_CLIENT_ID,
+        client_secret: process.env.FLW_CLIENT_SECRET,
+        grant_type: "client_credentials",
+      }),
+      { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
+    );
+
+    const { access_token, expires_in } = response.data;
+
+    cachedToken = access_token;
+    tokenExpiry = Date.now() + expires_in * 1000 - 5000; // refresh 5s before expiry
+
+    return cachedToken;
+  } catch (error) {
+    console.error("Error fetching Flutterwave access token:", error?.response?.data || error.message);
+    throw new Error("Could not fetch access token");
+  }
+};

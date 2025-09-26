@@ -5,8 +5,15 @@ import { clients, gameStates, missedGameResults, pendingRequests, playerGameMap 
 import { WsRequestProps } from '../types';
 import { generateId } from '../wsUtil';
 
+// Game type constants
+export const GAME_TYPES = {
+  NORMAL: 'NORMAL',
+  TOURNAMENT: 'TOURNAMENT',
+  BATTLE: 'BATTLE'
+};
+
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
-  const { user, opponent, isBattle } = data;
+  const { user, opponent, gameType, tournamentId } = data;
   const { stake } = opponent;
 
   // Check if either player is already in a game
@@ -71,33 +78,40 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const toPlayer = clients.get(opponent.uid);
   const requestId = generateId();
 
-  if (!isBattle) {
+  // Handle different game types
+  if (gameType !== GAME_TYPES.BATTLE) {
     const expiryTimeout = setTimeout(() => {
       pendingRequests.delete(requestId);
     }, 10000);
+    
     pendingRequests.set(requestId, {
       user,
       opponent,
       stake,
-      isBattle,
+      tournamentId,
+      gameType,
       timestamp: Date.now(),
       timeout: expiryTimeout,
     });
-  } else {
-    pendingRequests.set(requestId, {
-      user,
-      opponent,
-      stake,
-      isBattle,
-      timestamp: Date.now(),
-    });
-    BattleSession.create({
-      requestId,
-      players: [user.uid, opponent.uid],
-      stake,
-      wins: { [user.uid]: 0, [opponent.uid]: 0 },
-    });
   }
+  
+  // else {
+  //   // Battle game type
+  //   pendingRequests.set(requestId, {
+  //     user,
+  //     opponent,
+  //     stake,
+  //     gameType,
+  //     timestamp: Date.now(),
+  //   });
+    
+  //   BattleSession.create({
+  //     requestId,
+  //     players: [user.uid, opponent.uid],
+  //     stake,
+  //     wins: { [user.uid]: 0, [opponent.uid]: 0 },
+  //   });
+  // }
 
   if (toPlayer) {
     toPlayer.ws.send(
@@ -105,9 +119,11 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         type: WebSocketMessageType.GAME_REQUEST,
         data: {
           requestId,
+          tournamentId,
           user,
           opponent,
           stake,
+          gameType,
           expiresAt: Date.now() + 10000,
         },
       }),
@@ -118,6 +134,9 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     uid: user.uid,
     requestId,
     stake: stake.amount,
+    tournamentId,
+    gameType, // Include game type in notification
   });
-  console.log(`Game request sent (ID: ${requestId})`);
+  
+  console.log(`${gameType} game request sent (ID: ${requestId})`);
 };

@@ -227,28 +227,29 @@ export const handleUserDisconnection = (uid: string, reason?: string): void => {
 export const handleUserReconnection = async (uid: string, newWs: ExtendedWebSocket): Promise<boolean> => {
   const disconnectedInfo = disconnectedUsers.get(uid);
   if (!disconnectedInfo) return false;
+  if(!disconnectedInfo.isInGame){
+    const timeSinceDisconnect = Date.now() - disconnectedInfo.disconnectTime;
+    if (timeSinceDisconnect <= DISCONNECTION_TIMEOUT) {
+      if (disconnectedInfo.timer) {
+        clearTimeout(disconnectedInfo.timer);
+        disconnectedUsers.delete(uid);
+      }
+      handleNewConnection(uid, newWs);
+      return true;
+    }
+  }
+  return false;
+};
 
-  const timeSinceDisconnect = Date.now() - disconnectedInfo.disconnectTime;
-
-  if (timeSinceDisconnect <= DISCONNECTION_TIMEOUT) {
-    if (disconnectedInfo.timer) {
+export const handleInGameReconnection = async (uid: string, gameId: string, newWs: ExtendedWebSocket): Promise<void> => {
+  const disconnectedInfo = disconnectedUsers.get(uid);
+    if (disconnectedInfo?.timer) {
       clearTimeout(disconnectedInfo.timer);
       disconnectedUsers.delete(uid);
     }
     
     handleNewConnection(uid, newWs);
 
-    if (disconnectedInfo.isInGame && disconnectedInfo.gameId) {
-      await handleInGameReconnection(uid, disconnectedInfo.gameId);
-    }
-
-    return true;
-  }
-
-  return false;
-};
-
-const handleInGameReconnection = async (uid: string, gameId: string): Promise<void> => {
   const gameState = gameStates.get(gameId);
   if (!gameState || !gameState.players[uid]) return;
 
@@ -271,3 +272,4 @@ const handleInGameReconnection = async (uid: string, gameId: string): Promise<vo
     }
   });
 };
+

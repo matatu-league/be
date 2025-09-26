@@ -210,7 +210,7 @@ const sendCongratulatoryNotifications = async (
 
 
 // 1. Game Request
-const sendGameRequestNotification = async ({ uid, requestId, stake }) => {
+const sendGameRequestNotification = async ({ uid, requestId, stake, gameType,tournamentId }) => {
   const user = await User.findOne({ uid });
 
   if (user.uid.match('ai_bot')) {
@@ -228,6 +228,8 @@ const sendGameRequestNotification = async ({ uid, requestId, stake }) => {
     token: user.fcmToken,
     data: {
       type: 'GAME_REQUEST',
+      gameType,
+      tournamentId,
       stake: stake,
       requestId,
       user: {

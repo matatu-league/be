@@ -21,6 +21,8 @@ export interface InitializeDeckParams {
   user: PlayerInfo;
   opponent: PlayerInfo;
   isBattle?: boolean;
+  gameType:'NORMAL'|'TOURNAMENT'|'BATTLE';
+  tournamentId?: string;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;
   stake: GameState;
@@ -50,6 +52,8 @@ export async function initializeDeck({
   isBattle = false,
   userCanUseLife = false,
   opponentCanUseLife = false,
+  tournamentId,
+  gameType = 'NORMAL'
 }: InitializeDeckParams) {
   // Create standard 52 + 2 Joker deck
   let deck: CardType[] = SUITS.flatMap((s) =>

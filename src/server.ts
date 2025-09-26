@@ -14,6 +14,7 @@ import cron from 'node-cron';
 import { resetWeeklyRankings } from './websocket/handlers/rankingHandlers';
 import { startHeartbeatCleanup } from './websocket/heartbeatCleanup';
 import { testGame } from './websocket/initialState';
+import { ensurePublicTournament } from './controllers/user.controller';
 
 dotenv.config();
 
@@ -81,6 +82,7 @@ mongoose
     // Run seeder only after successful connection
     await seedDefaultPrize();
     await createAIUsers();
+    await ensurePublicTournament()
     startHeartbeatCleanup();
   })
   .catch((err) => {

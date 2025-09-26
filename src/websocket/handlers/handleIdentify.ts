@@ -9,6 +9,7 @@ import {
 import { sanitizeGameState, sendToClient, startTimeout } from '../wsUtil';
 import { HandleIdentifyProps } from '../types';
 import User from '../../models/User';
+import { handleInGameReconnection, handleUserReconnection } from '../heartbeatCleanup';
 
 const handleNewUser = (ws: any, uid: string, playerData: any) => {
 
@@ -63,7 +64,9 @@ export const handleIdentify = async ({
     
     const client = clients.get(uid);
 
-    
+    if (gameId) {
+      handleInGameReconnection(uid, gameId, ws);
+    }
 
     if (!gameId) {
       const gameMapId = playerGameMap.get(uid)

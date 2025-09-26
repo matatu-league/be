@@ -1,8 +1,15 @@
-import { mobileMoneyPayment, sendPayment } from '../utils/payments';
+import {
+  getAccessToken,
+  mobileMoneyPayment,
+  sendPayment,
+} from '../utils/payments';
 import { depositApi, depositFailed } from '../utils/depositApi';
 import { WebSocketMessageType } from '../types/messageTypes';
 import User from '../models/User';
 import { sendTransactionNotification } from '../firebase/notifications';
+import axios from 'axios';
+import { log } from 'console';
+import Transaction from '../models/Transaction';
 
 export const processDeposit = async (req, res) => {
   try {
@@ -107,4 +114,94 @@ export const handlePaymentWebhook = async (req, res) => {
   }
 };
 
+/**
+ * @desc Initiate mobile money transfer via Flutterwave
+ * @route POST /api/transfers
+ */
+export const createTransfer = async (req, res) => {
+  try {
+    const { amount, email, msisdn } = req.body;
 
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ status: "error", message: "User not found" });
+    }
+
+    const token = await getAccessToken();
+
+    const payload = {
+      action: "instant",
+      payment_instruction: {
+        source_currency: "NGN",
+        amount: {
+          applies_to: "destination_currency",
+          value: amount,
+        },
+        recipient: {
+          name: {
+            first: user.username,
+            last: user.username,
+          },
+          mobile_money: {
+            network: "MPS",
+            msisdn,
+          },
+        },
+        destination_currency: "UGX",
+      },
+      type: "mobile_money",
+      narration: "UGX MOMO TRANSFER",
+      reference: `REF-${Date.now()}`,
+    };
+
+    const traceId = `trace-${Date.now()}`;
+    const idempotencyKey = `idem-${Date.now()}`;
+
+    // Make API request
+    const response = await axios.post(
+      `${process.env.FLW_BASE_URL}/direct-transfers`,
+      payload,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "X-Trace-Id": traceId,
+          "X-Idempotency-Key": idempotencyKey,
+        },
+      }
+    );
+
+    const flutterwaveData = response.data?.data;
+
+    // Create transaction record
+    const transaction = new Transaction({
+      transactionId: flutterwaveData?.id,
+      userUID: user._id.toString(),
+      msisdn,
+      amount,
+      currency: flutterwaveData?.destination_currency || "UGX",
+      provider: flutterwaveData?.recipient?.mobile_money?.network || "MPS",
+      status: flutterwaveData?.status === "NEW" ? "PENDING" : flutterwaveData?.status,
+      type: "TRANSFER",
+      description: payload.narration,
+      user: user._id,
+    });
+
+    await transaction.save();
+
+    return res.status(200).json({
+      status: "success",
+      message: "Transfer initiated",
+      data: flutterwaveData,
+      transaction,
+    });
+  } catch (error) {
+    console.error("Transfer Error:", error?.response?.data || error.message);
+
+    return res.status(error?.response?.status || 500).json({
+      status: "error",
+      message: error?.response?.data?.message || "Something went wrong",
+      error: error?.response?.data,
+    });
+  }
+};

@@ -23,6 +23,15 @@ const userSchema = new mongoose.Schema({
   isAI: { type: Boolean, default: false },
   nextBonusIn: { type: Number, default: null },
   lastStartedGame: { type: Number, default: null },
+  tournamentProgress: [
+    {
+      tournamentId: { type: mongoose.Schema.Types.ObjectId, ref: "Tournament" },
+      currentLevel: { type: Number, default: 1 },
+      opponentsPlayed: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+      status: { type: String, enum: ["active", "eliminated", "completed"], default: "active" },
+      lastUpdated: { type: Date, default: Date.now }
+    }
+  ]
 });
 
 // ✅ Infer the type
