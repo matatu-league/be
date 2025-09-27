@@ -5,6 +5,7 @@ import { ClientsMap, ExtendedWebSocket, GameState, PlayerData } from './types';
 import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
 import { sendGameLostTimeoutNotification } from '../firebase/notifications';
+import { ObjectId } from 'mongodb';
 
 interface GameRequest {
   from: string;
@@ -50,7 +51,7 @@ export const notifyExpiry = ({
 };
 
 export const generateId = (): string => {
-  return Math.random().toString(16).slice(2) + Date.now().toString(16);
+  return new ObjectId().toHexString();
 };
 
 interface BroadcastToGameProps {

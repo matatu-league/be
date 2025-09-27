@@ -6,6 +6,8 @@ import { handleNearbyPlayers } from './handleNearbyPlayers';
 import { validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 import { WebSocket } from 'ws';
+import { attemptAutoCreateForBothPlayers } from '../../utils/autoCreateTournamentGame';
+
 
 // Game type constants
 const GAME_TYPES = {
@@ -27,6 +29,10 @@ interface EndGameProps {
 
 // Special stake amounts that don't add money when winning
 const SPECIAL_STAKE_AMOUNTS = [25, 50, 100];
+
+const getRequiredWins = (matchFormat: number): number => {
+  return Math.floor(matchFormat / 2) + 1;
+};
 
 // Implementation
 export const endGame = async ({
@@ -109,64 +115,115 @@ export const endGame = async ({
       const tournament = await Tournament.findById(gameState.tournamentId);
       if (tournament) {
         tournamentData = tournament;
-
-        // Handle winner's tournament progression
+    
+        const requiredWins = getRequiredWins(tournament.matchFormat);
+    
+        // Update winner's tournamentProgress scores
         if (winnerUser) {
           const winnerTournamentProgress = winnerUser.tournamentProgress.find(
             tp => tp.tournamentId.toString() === gameState.tournamentId.toString()
           );
-
+    
           if (winnerTournamentProgress) {
-            const currentLevel = winnerTournamentProgress.currentLevel;
-            const maxLevel = tournament.levels;
-
-            if (currentLevel >= maxLevel) {
-              // Winner completed the tournament!
-              winnerTournamentProgress.status = 'completed';
-              winnerTournamentProgress.lastUpdated = new Date();
-              tournamentCompleted = true;
-              grandPrizeAwarded = true;
-              winnerNewLevel = maxLevel; // Stay at max level
-
-              // Award grand prize
-              const { type: prizeType, value: prizeValue } = tournament.grandPrize;
-              switch (prizeType) {
-                case 'coins':
-                  winnerUser.balance += prizeValue;
-                  console.log(`Tournament completed! Awarded ${prizeValue} coins to ${winner}`);
-                  break;
-                case 'points':
-                  winnerUser.points += prizeValue;
-                  console.log(`Tournament completed! Awarded ${prizeValue} points to ${winner}`);
-                  break;
-                case 'item':
-                  // Handle item rewards if you have an inventory system
-                  console.log(`Tournament completed! Awarded item (ID: ${prizeValue}) to ${winner}`);
-                  break;
+            const currentLevelData = winnerTournamentProgress.timeline.find(
+              l => l.level === winnerTournamentProgress.currentLevel
+            );
+    
+            if (currentLevelData) {
+              if (currentLevelData.opponent.userId?.toString() === loserUser?._id.toString()) {
+                currentLevelData.scores.player += 1;
+              } else {
+                currentLevelData.scores.opponent += 1;
               }
-            } else {
-              // Advance to next level
-              winnerTournamentProgress.currentLevel += 1;
-              winnerTournamentProgress.lastUpdated = new Date();
-              winnerNewLevel = winnerTournamentProgress.currentLevel;
-              console.log(`${winner} advanced to level ${winnerNewLevel}`);
+    
+              // Check if someone has won enough games
+              const playerWins = currentLevelData.scores.player;
+              const opponentWins = currentLevelData.scores.opponent;
+    
+              if (playerWins >= requiredWins || opponentWins >= requiredWins) {
+                // Match is complete
+                currentLevelData.status = "completed";
+
+                if (playerWins > opponentWins) {
+                  // ✅ Winner advances
+                  if (winnerTournamentProgress.currentLevel >= tournament.levels) {
+                    winnerTournamentProgress.status = "completed";
+                    tournamentCompleted = true;
+                    grandPrizeAwarded = true;
+                    // Award grand prize
+                    if (tournament.grandPrize.type === 'coins') {
+                      winnerUser.balance += tournament.grandPrize.value;
+                    } else if (tournament.grandPrize.type === 'points') {
+                      winnerUser.points += tournament.grandPrize.value;
+                    }
+                  } else {
+                    winnerTournamentProgress.currentLevel += 1;
+                    winnerNewLevel = winnerTournamentProgress.currentLevel;
+                  }
+                } else {
+                  // ❌ Winner actually lost the match - reset them
+                  winnerTournamentProgress.currentLevel = 1;
+                  winnerTournamentProgress.opponentsPlayed = [];
+                  loserResetToLevel = 1;
+                }
+              } else {
+                // Match still in progress → don't reset/advance levels yet
+                console.log(`Tournament match ongoing. Score: ${playerWins}-${opponentWins}`);
+              }
             }
+            winnerTournamentProgress.lastUpdated = new Date();
           }
         }
 
-        // Handle loser's tournament progression
+        // Update loser's tournament progress if they exist
         if (loserUser) {
           const loserTournamentProgress = loserUser.tournamentProgress.find(
             tp => tp.tournamentId.toString() === gameState.tournamentId.toString()
           );
 
-          if (loserTournamentProgress && !isNoShowScenario) {
-            // Reset loser to level 1
-            loserTournamentProgress.currentLevel = 1;
-            loserTournamentProgress.opponentsPlayed = []; // Reset opponents played
+          if (loserTournamentProgress) {
+            const currentLevelData = loserTournamentProgress.timeline.find(
+              l => l.level === loserTournamentProgress.currentLevel
+            );
+
+            if (currentLevelData) {
+              // Update loser's score (from their perspective)
+              if (currentLevelData.opponent.userId?.toString() === winnerUser?._id.toString()) {
+                currentLevelData.scores.opponent += 1;
+              } else {
+                currentLevelData.scores.player += 1;
+              }
+
+              // Check if match is complete for loser's perspective
+              const playerWins = currentLevelData.scores.player;
+              const opponentWins = currentLevelData.scores.opponent;
+
+              if (playerWins >= requiredWins || opponentWins >= requiredWins) {
+                currentLevelData.status = "completed";
+                if (opponentWins > playerWins) {
+                  // Loser lost the match - reset to level 1
+                  loserTournamentProgress.currentLevel = 1;
+                  loserTournamentProgress.opponentsPlayed = [];
+                  loserResetToLevel = 1;
+                } else {
+                  // Loser actually won the match - advance
+                  if (loserTournamentProgress.currentLevel >= tournament.levels) {
+                    loserTournamentProgress.status = "completed";
+                    // Award grand prize to the actual winner
+                    if (tournament.grandPrize.type === 'coins') {
+                      loserUser.balance += tournament.grandPrize.value;
+                    } else if (tournament.grandPrize.type === 'points') {
+                      loserUser.points += tournament.grandPrize.value;
+                    }
+                    grandPrizeAwarded = true;
+                    tournamentCompleted = true;
+                  } else {
+                    loserTournamentProgress.currentLevel += 1;
+                  }
+                }
+              }
+            }
             loserTournamentProgress.lastUpdated = new Date();
-            loserResetToLevel = 1;
-            console.log(`${loser?.uid} reset to level 1 in tournament`);
           }
         }
       }
@@ -315,9 +372,20 @@ export const endGame = async ({
     }
   });
 
-  // Log tournament completion
+  // Log tournament completion and attempt auto-game creation
   if (tournamentCompleted) {
     console.log(`🏆 Tournament completed by ${winner}! Grand prize awarded: ${tournamentData.grandPrize.type} - ${tournamentData.grandPrize.value}`);
+  } else if (gameType === GAME_TYPES.TOURNAMENT && tournamentData && loser?.uid) {
+    // Tournament game ended but tournament not complete
+    // Attempt to auto-create new games for both players if conditions are met
+    setTimeout(async () => {
+      await attemptAutoCreateForBothPlayers(
+        winner,
+        loser.uid,
+        gameState.tournamentId,
+        tournamentData
+      );
+    }, 2000); // Small delay to ensure game state is fully cleaned up
   }
 
   console.log(`Game ended: ${gameType} - Winner: ${winner}, Reason: ${reason}`);

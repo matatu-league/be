@@ -27,6 +27,21 @@ const userSchema = new mongoose.Schema({
     {
       tournamentId: { type: mongoose.Schema.Types.ObjectId, ref: "Tournament" },
       currentLevel: { type: Number, default: 1 },
+      timeline: [
+        {
+          level: { type: Number, required: true },
+          opponent: { 
+            userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+            username: { type: String },
+            avatar: { type: Number }
+          },
+          scores: {
+            player: { type: Number, default: 0 },
+            opponent: { type: Number, default: 0 }
+          },
+          status: { type: String, enum: ["pending", "in_progress", "completed", "abandoned"], default: "pending" },
+        }
+      ],
       opponentsPlayed: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
       status: { type: String, enum: ["active", "eliminated", "completed"], default: "active" },
       lastUpdated: { type: Date, default: Date.now }

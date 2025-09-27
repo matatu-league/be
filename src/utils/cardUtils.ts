@@ -6,6 +6,7 @@ import {
   GameState,
   PlayerState,
   PlayerInfo,
+  GameStake,
 } from '../websocket/types';
 
 export interface GameInitializationResult {
@@ -21,11 +22,11 @@ export interface InitializeDeckParams {
   user: PlayerInfo;
   opponent: PlayerInfo;
   isBattle?: boolean;
-  gameType:'NORMAL'|'TOURNAMENT'|'BATTLE';
+  gameType:string | 'NORMAL'|'TOURNAMENT'|'BATTLE';
   tournamentId?: string;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;
-  stake: GameState;
+  stake: GameStake;
 }
 
 // Constants

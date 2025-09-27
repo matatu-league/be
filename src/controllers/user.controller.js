@@ -91,6 +91,7 @@ export const cleanupInvalidTournamentProgress = async (user) => {
   }
 };
 
+// Updated ensureUserTournamentProgress function
 export const ensureUserTournamentProgress = async (user) => {
   try {
     // First clean up any invalid tournament progress
@@ -113,22 +114,22 @@ export const ensureUserTournamentProgress = async (user) => {
         lastUpdated: new Date()
       };
       
-      // Update user with new tournament progress
+      // Update user with new tournament progress - include all fields
       const updatedUser = await User.findByIdAndUpdate(
         cleanedUser._id,
         { 
           $push: { tournamentProgress: tournamentProgress }
         },
         { new: true }
-      ).populate('tournamentProgress.tournamentId', 'name type levels grandPrize status');
+      ).populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat entryFee');
       
       console.log(`✅ Added public tournament progress for user: ${cleanedUser.username}`);
       return updatedUser;
     }
     
-    // User already has tournament progress, just populate the data
+    // User already has tournament progress, just populate the data with all fields
     return await User.findById(cleanedUser._id)
-      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status');
+      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat entryFee');
       
   } catch (error) {
     console.error('❌ Error ensuring user tournament progress:', error);
@@ -136,15 +137,15 @@ export const ensureUserTournamentProgress = async (user) => {
   }
 };
 
-// New function to get all user tournaments in the desired format
+// Updated function to get all user tournaments with all fields
 export const getUserTournaments = async (user) => {
   try {
     // First clean up any invalid tournament progress
     const cleanedUser = await cleanupInvalidTournamentProgress(user);
     
-    // Ensure user has tournament progress populated
+    // Ensure user has tournament progress populated - include all tournament fields
     const userWithTournaments = await User.findById(cleanedUser._id)
-      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status');
+      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat entryFee');
 
     if (!userWithTournaments || !userWithTournaments.tournamentProgress) {
       return [];
@@ -158,10 +159,13 @@ export const getUserTournaments = async (user) => {
         
         return {
           grandPrize: tournament.grandPrize,
-          _id: tournament._id.toString(),
+          _id: tournament._id,
           name: tournament.name,
           type: tournament.type,
+          allowedUsers: tournament.allowedUsers || [],
           levels: tournament.levels,
+          matchFormat: tournament.matchFormat || 3, // Default to 3 if not set
+          entryFee: tournament.entryFee || 100, // Default to 100 if not set
           status: tournament.status,
           currentLevel: progress.currentLevel,
           opponentsPlayed: progress.opponentsPlayed,
@@ -177,6 +181,48 @@ export const getUserTournaments = async (user) => {
     throw error;
   }
 };
+
+// New function to get all user tournaments in the desired format
+// export const getUserTournaments = async (user) => {
+//   try {
+//     // First clean up any invalid tournament progress
+//     const cleanedUser = await cleanupInvalidTournamentProgress(user);
+    
+//     // Ensure user has tournament progress populated
+//     const userWithTournaments = await User.findById(cleanedUser._id)
+//       .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status');
+
+//     if (!userWithTournaments || !userWithTournaments.tournamentProgress) {
+//       return [];
+//     }
+
+//     // Transform tournament progress into the desired format, filtering out null tournaments
+//     const tournaments = userWithTournaments.tournamentProgress
+//       .filter(progress => progress.tournamentId) // Filter out entries with null/undefined tournamentId
+//       .map(progress => {
+//         const tournament = progress.tournamentId;
+        
+//         return {
+//           grandPrize: tournament.grandPrize,
+//           _id: tournament._id.toString(),
+//           name: tournament.name,
+//           type: tournament.type,
+//           levels: tournament.levels,
+//           status: tournament.status,
+//           currentLevel: progress.currentLevel,
+//           opponentsPlayed: progress.opponentsPlayed,
+//           userStatus: progress.status,
+//           lastUpdated: progress.lastUpdated,
+//           tournamentId: tournament._id.toString()
+//         };
+//       });
+
+//     return tournaments;
+//   } catch (error) {
+//     console.error('❌ Error getting user tournaments:', error);
+//     throw error;
+//   }
+// };
 
 const handleNearbyPlayers = async (uid) => {
   try {

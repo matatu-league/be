@@ -1,6 +1,7 @@
 import { sendGameRequestNotification } from '../../firebase/notifications';
 import BattleSession from '../../models/BattleSession';
 import { WebSocketMessageType } from '../../types/messageTypes';
+import { getTournamentStakeRequirement } from '../../utils';
 import { clients, gameStates, missedGameResults, pendingRequests, playerGameMap } from '../state';
 import { WsRequestProps } from '../types';
 import { generateId } from '../wsUtil';
@@ -38,7 +39,14 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  const requiredAmount = stake.amount;
+  let requiredAmount = stake.amount;
+
+  if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
+    requiredAmount = await getTournamentStakeRequirement(tournamentId, stake.amount);
+  }
+  
+
+  
   // Determine if life can be used and mark it
   const isLifeValid = stake.amount === 25;
   const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
