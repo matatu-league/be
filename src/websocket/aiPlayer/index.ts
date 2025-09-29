@@ -1,11 +1,19 @@
 // @ts-nocheck
 import { WebSocketMessageType } from '../../types/messageTypes';
-import { gameStates, playerGameMap } from '../state';
+import { gameStates, playerGameMap, missedGameResults } from '../state';
 import { PlayerInfo, GameStake, WsRequestProps } from '../types';
 import { initializeDeck } from '../../utils/cardUtils';
+import { getTournamentStakeRequirement } from '../../utils';
 import User from '../../models/User';
 import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
+
+// Game type constants
+export const GAME_TYPES = {
+  NORMAL: 'NORMAL',
+  TOURNAMENT: 'TOURNAMENT',
+  BATTLE: 'BATTLE'
+};
 
 export const manageAIMove = async ({ ws, data }) => {
   const gameState = gameStates.get(data.gameId);
@@ -23,6 +31,8 @@ export const handleAIGameRequest = async ({
   data,
 }: WsRequestProps): Promise<void> => {
   const humanPlayerId = data.user.uid;
+  const { gameType, tournamentId } = data;
+
   if (!humanPlayerId) {
     ws.send(
       JSON.stringify({
@@ -34,6 +44,18 @@ export const handleAIGameRequest = async ({
   }
 
   // Check if player is already in a game
+  const gameId = playerGameMap.get(humanPlayerId);
+  const game = gameStates.get(gameId);
+  
+  if (game?.gameOverState) {
+    gameStates.delete(gameId);
+  }
+  
+  const missed = missedGameResults.get(humanPlayerId);
+  if (missed) {
+    missedGameResults.delete(humanPlayerId);
+  }
+
   if (playerGameMap.has(humanPlayerId)) {
     ws.send(
       JSON.stringify({
@@ -46,6 +68,15 @@ export const handleAIGameRequest = async ({
 
   const stake: GameStake = data.stake;
   let userCanUseLife = false;
+  let requiredAmount = stake.amount;
+
+  // Handle tournament stake requirements
+  if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
+    requiredAmount = await getTournamentStakeRequirement(tournamentId, stake.amount);
+  }
+
+  console.log('==requiredAmount==', requiredAmount);
+  
 
   try {
     const dbUser = await User.findOne({ uid: humanPlayerId }).lean();
@@ -62,23 +93,28 @@ export const handleAIGameRequest = async ({
 
     // Validate balance/lives for paid games
     if (!data.isBattle && stake.amount > 0) {
-      const { amount, charge = 0 } = stake;
-      const totalCost = amount + charge;
-      const isLifeValid = amount === 25;
+      const { charge = 0 } = stake;
+      const totalCost = requiredAmount + charge;
+      const isLifeValid = stake.amount === 25; // Use original stake amount for life validation
       userCanUseLife = isLifeValid && dbUser.lives > 0;
       const userHasBalance = dbUser.balance >= totalCost;
 
       if (!userHasBalance && !userCanUseLife) {
+        const gameTypeLabel = gameType === GAME_TYPES.TOURNAMENT ? 'tournament' : 'game';
         ws.send(
           JSON.stringify({
             type: 'ERROR',
-            message: 'You have insufficient balance and no lives to use',
+            message: `You have insufficient balance and no lives to join this ${gameTypeLabel}`,
           }),
         );
         return;
       }
-    }
 
+      // Mark if user will use a life
+      if (!userHasBalance && userCanUseLife) {
+        data.user.hasUsedLife = true;
+      }
+    }
 
     // Get specific AI opponent using data.opponent.uid
     if (!data.opponent.uid) {
@@ -119,17 +155,24 @@ export const handleAIGameRequest = async ({
       balance: dbUser.balance,
       lives: dbUser.lives,
       isAI: false,
-      hasUsedLife: false,
+      hasUsedLife: data.user.hasUsedLife || false,
       stake: data.user.stake || stake,
     };
 
-    // Initialize game
-    const { gameState } = await initializeDeck({
+    // Initialize game with tournament/game type context
+    const gameInitData = {
       user: dbUser,
       opponent: { ...dbAIUser, ...data.opponent },
-      stake,
+      stake: {
+        ...stake,
+        amount: requiredAmount, // Use calculated tournament amount
+      },
       userCanUseLife,
-    });
+      gameType,
+      tournamentId,
+    };
+
+    const { gameState } = await initializeDeck(gameInitData);
 
     // Store game state
     playerGameMap.set(humanPlayerInfo.uid, gameState.gameId);
@@ -143,25 +186,33 @@ export const handleAIGameRequest = async ({
       ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-          data: { gameState:cleanGameState },
+          data: { 
+            gameState: cleanGameState,
+            gameType,
+            tournamentId,
+          },
         }),
       );
     }, 1000);
     
-
-    console.log(`AI game created: ${gameState.gameId} vs ${aiPlayer.username}`);
+    const gameTypeLabel = gameType === GAME_TYPES.TOURNAMENT 
+      ? `Tournament (${tournamentId})` 
+      : gameType || 'AI';
+    
+    console.log(`${gameTypeLabel} game created: ${gameState.gameId} vs ${aiPlayer.username}`);
   } catch (error) {
     console.error(`Error creating AI game:`, error);
+    const gameTypeLabel = gameType === GAME_TYPES.TOURNAMENT ? 'tournament' : 'AI game';
     ws.send(
       JSON.stringify({
         type: 'ERROR',
-        message: 'Failed to create AI game',
+        message: `Failed to create ${gameTypeLabel}`,
       }),
     );
   }
 };
 
-// Helper functions that need to be implemented
+// Helper functions
 const convertAIUserToPlayerInfo = (
   dbAIUser: any,
   data: any,

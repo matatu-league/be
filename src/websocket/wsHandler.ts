@@ -84,6 +84,14 @@ const messageHandlers: Record<string, MessageHandler> = {
   [WebSocketMessageType.START]: handleGameStart,
   [WebSocketMessageType.MOVE]: handleMove,
   [WebSocketMessageType.PLAYER_READY]: handlePlayerReady,
+  [WebSocketMessageType.GAME_REQUEST]: async ({ ws, data }) => {
+    // Handle AI game requests
+    if (data.opponent.uid.match('ai_bot')) {
+      await handleAIGameRequest({ ws, data });
+      return;
+    }
+    await handleGameRequest({ ws, data });
+  },
   [WebSocketMessageType.GAME_REQUEST_ACCEPTED]: handleGameRequestAccepted,
   [WebSocketMessageType.GAME_REQUEST_DECLINED]: handleGameRequestDeclined,
   [WebSocketMessageType.ONLINE_USERS]: async ({ ws }) => handleOnlineUsersRequest(ws),

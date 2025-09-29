@@ -10,6 +10,20 @@ import {
 import { WsProps } from '../types';
 import { broadcastToGame } from '../wsUtil';
 import { endGame } from './endGame';
+import pino from 'pino';
+
+const logger = pino({
+  transport: {
+    target: 'pino-pretty',
+    options: {
+      colorize: true,
+      levelFirst: true,
+      translateTime: 'SYS:standard',
+      singleLine: false, // ensures multi-line output
+      hideObject: false  // don’t hide nested objects
+    }
+  }
+});
 
 interface HandleNoShowProps {
   gameId: string;
@@ -95,6 +109,10 @@ export const handlePlayerReady = async ({
   const turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
   const gameState = gameStates.get(gameId);
 
+
+  console.log('=======XXXXX==========');
+  
+
   if (!gameState || !gameState.players[uid]) {
     ws.send(
       JSON.stringify({ type: 'ERROR', message: 'Invalid game or player' }),
@@ -109,6 +127,10 @@ export const handlePlayerReady = async ({
   const allPlayersReady = Object.values(gameState.players).every(
     (player) => player.ready,
   );
+
+  // console.log('=======XXXXX==========',JSON.stringify() JSON.stringify(gameState.players,2));
+
+  // logger.info({ gameState }, '=======XXXXX========== Full game state');
 
 
   // If both players are ready and game hasn't started

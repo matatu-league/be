@@ -93,8 +93,8 @@ export const autoCreateTournamentGame = async ({
       return false;
     }
 
-    // Find current level data in timeline
-    const currentLevelData = playerTournamentProgress.timeline.find(
+    // Find current level data in levels
+    const currentLevelData = playerTournamentProgress.levels.find(
       l => l.level === currentLevel
     );
 
@@ -104,8 +104,9 @@ export const autoCreateTournamentGame = async ({
     }
 
     const requiredWins = getRequiredWins(tournament.matchFormat);
-    const playerWins = currentLevelData.scores.player;
-    const opponentWins = currentLevelData.scores.opponent;
+    // Fixed: Use object property access instead of Map.get()
+    const playerWins = currentLevelData.scores[player.uid] || 0;
+    const opponentWins = currentLevelData.scores[currentLevelData.opponent.userId.toString()] || 0;
 
     // Check if level is already complete
     if (playerWins >= requiredWins || opponentWins >= requiredWins) {
@@ -177,13 +178,13 @@ export const autoCreateTournamentGame = async ({
       currentLevelData.status = "in_progress";
       await player.save();
       
-      // Update opponent's timeline as well
+      // Update opponent's levels as well
       const opponentTournamentProgress = opponent.tournamentProgress.find(
         tp => tp.tournamentId.toString() === tournamentId.toString()
       );
       
       if (opponentTournamentProgress) {
-        const opponentCurrentLevelData = opponentTournamentProgress.timeline.find(
+        const opponentCurrentLevelData = opponentTournamentProgress.levels.find(
           l => l.level === currentLevel
         );
         if (opponentCurrentLevelData && opponentCurrentLevelData.status === "pending") {
@@ -242,14 +243,16 @@ export const shouldAutoCreateTournamentGame = (
   currentLevel: number,
   requiredWins: number
 ): boolean => {
-  const currentLevelData = tournamentProgress.timeline.find(
+  const currentLevelData = tournamentProgress.levels.find(
     l => l.level === currentLevel
   );
 
   if (!currentLevelData) return false;
 
-  const playerWins = currentLevelData.scores.player;
-  const opponentWins = currentLevelData.scores.opponent;
+  // Fixed: Use object property access instead of Map.get()
+  const playerWins = currentLevelData.scores[tournamentProgress.userId?.toString() ?? ""] || 0;
+  const opponentId = currentLevelData.opponent?.userId?.toString();
+  const opponentWins = opponentId ? (currentLevelData.scores[opponentId] || 0) : 0;
 
   // Should auto-create if:
   // 1. At least one game has been played (total wins > 0)

@@ -5,6 +5,7 @@ import { WebSocketMessageType } from '../../../types/messageTypes';
 import { clients, gameStates, missedGameResults, pendingRequests, playerGameMap } from '../../state';
 import { WsRequestProps } from '../../types';
 import { generateId } from '../../wsUtil';
+import { handleAIGameRequest } from '../../aiPlayer';
 
 // Game type constants
 export const GAME_TYPES = {
@@ -337,18 +338,18 @@ async function findTournamentOpponents(
       }
   
       // Apply level conditions to the main query
-      if (queryConditions.$or) {
-        // If we already have $or for credit requirements, we need to combine with level conditions
-        const creditConditions = queryConditions.$or;
-        delete queryConditions.$or;
+    //   if (queryConditions.$or) {
+    //     // If we already have $or for credit requirements, we need to combine with level conditions
+    //     const creditConditions = queryConditions.$or;
+    //     delete queryConditions.$or;
         
-        queryConditions.$and = [
-          { $or: creditConditions },
-          { $or: levelConditions }
-        ];
-      } else {
-        queryConditions.$or = levelConditions;
-      }
+    //     queryConditions.$and = [
+    //       { $or: creditConditions },
+    //       { $or: levelConditions }
+    //     ];
+    //   } else {
+    //     queryConditions.$or = levelConditions;
+    //   }
   
       const eligibleOpponents = await User.find(queryConditions)
         .select('uid username avatar balance tournamentProgress')
@@ -380,52 +381,39 @@ async function findTournamentOpponents(
  * Send tournament game requests to ALL eligible opponents and wait for first response
  */
 async function sendTournamentRequestsToAll(
-  user: UserWithTournamentData,
-  eligibleOpponents: TournamentOpponent[],
-  tournament: TournamentData
-): Promise<{ broadcastId: string; sentRequestIds: string[] }> {
-  const broadcastId = generateId();
-  const sentRequestIds: string[] = [];
-  const requiredCredits = calculateTotalRequiredCredits(tournament.entryFee, tournament.matchFormat);
-  const stake = {
-    amount: tournament.entryFee,
-    currency: tournament.currency
-  };
-
-  // Send requests to all eligible opponents
-  for (const opponent of eligibleOpponents) {
-    try {
-      const requestId = generateId();
-      
-      // Set individual timeout for each request
-      const expiryTimeout = setTimeout(() => {
-        pendingRequests.delete(requestId);
-      }, 10000); // 10 seconds
-
-      // Store individual pending request with broadcastId link
-      pendingRequests.set(requestId, {
-        user,
-        opponent,
-        stake,
-        tournamentId: tournament._id,
-        gameType: GAME_TYPES.TOURNAMENT,
-        timestamp: Date.now(),
-        timeout: expiryTimeout,
-        broadcastId, // Link to broadcast request
-      });
-
-      // Send request to opponent if online
-      const opponentClient = clients.get(opponent.uid);
-      if (opponentClient) {
-        opponentClient.ws.send(
-          JSON.stringify({
-            type: WebSocketMessageType.GAME_REQUEST,
+    user: UserWithTournamentData,
+    eligibleOpponents: TournamentOpponent[],
+    tournament: TournamentData
+  ): Promise<{ broadcastId: string; sentRequestIds: string[] }> {
+    const broadcastId = generateId();
+    const sentRequestIds: string[] = [];
+    const requiredCredits = calculateTotalRequiredCredits(
+      tournament.entryFee,
+      tournament.matchFormat
+    );
+    const stake = {
+      amount: tournament.entryFee,
+      currency: tournament.currency
+    };
+  
+    // Send requests to all eligible opponents
+    for (const opponent of eligibleOpponents) {
+      try {
+        const requestId = generateId();
+        const expiresAt = Date.now() + 10000;
+  
+        // 🟢 Special case: AI player
+        if (opponent.uid.startsWith("ai_bot")) {
+          const requesterClient = clients.get(user.uid);
+          if (!requesterClient) {
+            console.error(`No WebSocket found for requester ${user.uid}`);
+            continue;
+          }
+  
+          await handleAIGameRequest({
+            ws: requesterClient.ws,
             data: {
               requestId,
-              tournamentId: tournament._id,
-              tournamentName: tournament.name,
-              matchFormat: tournament.matchFormat,
-              requiredCredits,
               user: {
                 uid: user.uid,
                 username: user.username,
@@ -437,73 +425,123 @@ async function sendTournamentRequestsToAll(
                 avatar: opponent.avatar
               },
               stake,
-              gameType: GAME_TYPES.TOURNAMENT,
-              expiresAt: Date.now() + 10000,
-            },
-          })
-        );
-
-        sentRequestIds.push(requestId);
-      }
-
-      // Send push notification
-      await sendGameRequestNotification({
-        uid: user.uid,
-        requestId,
-        stake: tournament.entryFee,
-        tournamentId: tournament._id,
-        gameType: GAME_TYPES.TOURNAMENT,
-      });
-
-      console.log(`Tournament request sent to ${opponent.username} (ID: ${requestId})`);
-
-    } catch (error) {
-      console.error(`Error sending request to opponent ${opponent.uid}:`, error);
-    }
-  }
-
-  // Set broadcast timeout (longer than individual timeouts)
-  const broadcastTimeout = setTimeout(() => {
-    const broadcast = broadcastRequests.get(broadcastId);
-    if (broadcast && !broadcast.isCompleted) {
-      // Cancel all pending requests for this broadcast
-      broadcast.sentRequestIds.forEach(reqId => {
-        const req = pendingRequests.get(reqId);
-        if (req && req.timeout) {
-          clearTimeout(req.timeout);
+              expiresAt,
+              tournamentId: tournament._id,
+              gameType: GAME_TYPES.TOURNAMENT
+            }
+          });
+  
+          console.log(
+            `AI tournament request handled directly for ${opponent.username} (ID: ${requestId})`
+          );
+  
+          sentRequestIds.push(requestId);
+          continue; // Skip normal human request flow
         }
-        pendingRequests.delete(reqId);
-      });
-      
-      broadcast.isCompleted = true;
-      broadcastRequests.delete(broadcastId);
-      
-      // Notify requester that no one accepted
-      const requesterClient = clients.get(user.uid);
-      if (requesterClient) {
-        requesterClient.ws.send(JSON.stringify({
-          type: WebSocketMessageType.TOURNAMENT_NO_OPPONENTS_FOUND,
-          data: {
-            message: 'No opponents accepted your tournament request',
-            tournamentId: tournament._id,
-            tournamentName: tournament.name,
-          },
-        }));
+  
+        // 🟡 Normal flow: Human opponent
+        const expiryTimeout = setTimeout(() => {
+          pendingRequests.delete(requestId);
+        }, 10000); // 10 seconds
+  
+        pendingRequests.set(requestId, {
+          user,
+          opponent,
+          stake,
+          tournamentId: tournament._id,
+          gameType: GAME_TYPES.TOURNAMENT,
+          timestamp: Date.now(),
+          timeout: expiryTimeout,
+          broadcastId
+        });
+  
+        const opponentClient = clients.get(opponent.uid);
+        if (opponentClient) {
+          opponentClient.ws.send(
+            JSON.stringify({
+              type: WebSocketMessageType.GAME_REQUEST,
+              data: {
+                requestId,
+                tournamentId: tournament._id,
+                tournamentName: tournament.name,
+                matchFormat: tournament.matchFormat,
+                requiredCredits,
+                user: {
+                  uid: user.uid,
+                  username: user.username,
+                  avatar: user.avatar
+                },
+                opponent: {
+                  uid: opponent.uid,
+                  username: opponent.username,
+                  avatar: opponent.avatar
+                },
+                stake,
+                gameType: GAME_TYPES.TOURNAMENT,
+                expiresAt
+              }
+            })
+          );
+  
+          sentRequestIds.push(requestId);
+        }
+  
+        await sendGameRequestNotification({
+          uid: user.uid,
+          requestId,
+          stake: tournament.entryFee,
+          tournamentId: tournament._id,
+          gameType: GAME_TYPES.TOURNAMENT
+        });
+  
+        console.log(
+          `Tournament request sent to ${opponent.username} (ID: ${requestId})`
+        );
+      } catch (error) {
+        console.error(`Error sending request to opponent ${opponent.uid}:`, error);
       }
     }
-  }, 12000); // 12 seconds - slightly longer than individual timeouts
-
-  // Store broadcast request
-  broadcastRequests.set(broadcastId, {
-    requesterId: user.uid,
-    tournamentId: tournament._id,
-    sentRequestIds,
-    isCompleted: false,
-    timeout: broadcastTimeout,
-  });
-
-  return { broadcastId, sentRequestIds };
-}
+  
+    // ⏳ Broadcast timeout logic
+    const broadcastTimeout = setTimeout(() => {
+      const broadcast = broadcastRequests.get(broadcastId);
+      if (broadcast && !broadcast.isCompleted) {
+        broadcast.sentRequestIds.forEach(reqId => {
+          const req = pendingRequests.get(reqId);
+          if (req?.timeout) clearTimeout(req.timeout);
+          pendingRequests.delete(reqId);
+        });
+  
+        broadcast.isCompleted = true;
+        broadcastRequests.delete(broadcastId);
+  
+        const requesterClient = clients.get(user.uid);
+        if (requesterClient) {
+          requesterClient.ws.send(
+            JSON.stringify({
+              type: WebSocketMessageType.TOURNAMENT_NO_OPPONENTS_FOUND,
+              data: {
+                message: "No opponents accepted your tournament request",
+                tournamentId: tournament._id,
+                tournamentName: tournament.name
+              }
+            })
+          );
+        }
+      }
+    }, 12000); // 12 seconds
+  
+    broadcastRequests.set(broadcastId, {
+      requesterId: user.uid,
+      tournamentId: tournament._id,
+      sentRequestIds,
+      isCompleted: false,
+      timeout: broadcastTimeout
+    });
+  
+    return { broadcastId, sentRequestIds };
+  }
+  
 
 /**
  * Handle tournament game request - MAIN FUNCTION

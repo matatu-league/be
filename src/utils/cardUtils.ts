@@ -22,7 +22,7 @@ export interface InitializeDeckParams {
   user: PlayerInfo;
   opponent: PlayerInfo;
   isBattle?: boolean;
-  gameType:string | 'NORMAL'|'TOURNAMENT'|'BATTLE';
+  gameType: string | 'NORMAL' | 'TOURNAMENT' | 'BATTLE';
   tournamentId?: string;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;
@@ -54,7 +54,7 @@ export async function initializeDeck({
   userCanUseLife = false,
   opponentCanUseLife = false,
   tournamentId,
-  gameType = 'NORMAL'
+  gameType = 'NORMAL',
 }: InitializeDeckParams) {
   // Create standard 52 + 2 Joker deck
   let deck: CardType[] = SUITS.flatMap((s) =>
@@ -134,7 +134,7 @@ export async function initializeDeck({
         avatar: opponent.avatar,
         balance: opponent.balance,
         hasUsedLife: opponentCanUseLife,
-        ready: !!opponent.isAI,
+        ready: opponent.uid.match('ai_bot') ? true : false,
         stake: stake,
         lives: opponent.lives || 0,
         status: 'WAITING',
@@ -143,6 +143,8 @@ export async function initializeDeck({
     status: 'ACTIVE',
     userId: user.uid,
     currentTurn: startingPlayer,
+    gameType,
+    tournamentId,
     cuttingCard,
     deck,
     ready: new Set(),
@@ -155,6 +157,11 @@ export async function initializeDeck({
     isBattle,
     actions: [],
   };
+  console.log(
+    '=====gameState=======',
+    opponent.uid,
+    gameState.players[opponent.uid],
+  );
 
   return { gameState };
 }
@@ -165,7 +172,6 @@ export const getPenaltyDrawCount = (cardValue?: number): number => {
   if (cardValue === 50) return 5;
   return 0;
 };
-
 
 // New Function: Reshuffle played cards and add to bottom of deck
 export function reshufflePlayedCards(
@@ -191,7 +197,6 @@ export function reshufflePlayedCards(
     shuffledPlayedCards,
   };
 }
-
 
 // Utility Functions
 function shuffleArray(array: CardType[]): CardType[] {
