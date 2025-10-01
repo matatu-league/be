@@ -4,6 +4,7 @@ import paymentRoutes from './payment.routes';
 import transactionRoutes from './transaction.routes';
 import prizesRoutes from './prizes.routes';
 import tournamentRoutes from './tournament.routes';
+import battleRoutes from './battle.routes';
 import { verifyToken } from '../middleware/auth';
 // import { sendPushNotification } from '../utils/pushNotifications';
 import { sendGameRequestNotification } from '../firebase/notifications';
@@ -16,6 +17,7 @@ router.use('/payments', paymentRoutes);
 router.use('/transactions', transactionRoutes);
 router.use('/prizes', prizesRoutes);
 router.use('/tournaments', tournamentRoutes);
+router.use('/battles', battleRoutes);
 router.use('/app_v', Versions);
 router.get('/test', (req, res) => {
 //   const user = {

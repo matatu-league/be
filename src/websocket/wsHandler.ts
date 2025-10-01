@@ -85,6 +85,8 @@ const messageHandlers: Record<string, MessageHandler> = {
   [WebSocketMessageType.MOVE]: handleMove,
   [WebSocketMessageType.PLAYER_READY]: handlePlayerReady,
   [WebSocketMessageType.GAME_REQUEST]: async ({ ws, data }) => {
+    console.log('=====data.opponent=====', data.opponent);
+    
     // Handle AI game requests
     if (data.opponent.uid.match('ai_bot')) {
       await handleAIGameRequest({ ws, data });

@@ -263,6 +263,7 @@ const updateTournamentProgress = async (gameState, winnerUser, loserUser, tourna
     loserLevelData.scores[loserUser.uid] = 0;
   }
 
+  // Increment winner's score in both level data objects
   winnerLevelData.scores[winnerUser.uid] = Number(winnerLevelData.scores[winnerUser.uid]) + 1;
   loserLevelData.scores[winnerUser.uid] = Number(loserLevelData.scores[winnerUser.uid]) + 1;
 
@@ -281,12 +282,25 @@ const updateTournamentProgress = async (gameState, winnerUser, loserUser, tourna
   let grandPrizeAwarded = false;
   let winnerNewLevel = null;
   let loserResetToLevel = null;
+  let winnerWonMatch = false;
+  let loserWonMatch = false;
 
-  if (winnerScore >= requiredWins || loserScore >= requiredWins) {
+  // Check if either player has reached required wins to win the match
+  // For best of 3 (matchFormat=3): requiredWins=2, so first to 2 wins the match
+  // For best of 5 (matchFormat=5): requiredWins=3, so first to 3 wins the match
+  if (winnerScore >= requiredWins) {
+    winnerWonMatch = true;
+  } else if (loserScore >= requiredWins) {
+    loserWonMatch = true;
+  }
+
+  // Only process level progression if someone won the match
+  if (winnerWonMatch || loserWonMatch) {
     winnerLevelData.status = "completed";
     loserLevelData.status = "completed";
 
-    if (winnerScore >= requiredWins) {
+    if (winnerWonMatch) {
+      // Winner advances or completes tournament
       if (winnerTournamentProgress.currentLevel >= tournament.levels) {
         winnerTournamentProgress.status = "completed";
         tournamentCompleted = true;
@@ -301,12 +315,14 @@ const updateTournamentProgress = async (gameState, winnerUser, loserUser, tourna
         winnerNewLevel = winnerTournamentProgress.currentLevel;
       }
 
+      // Loser gets reset to level 1
       loserTournamentProgress.currentLevel = 1;
       loserTournamentProgress.levels = [];
       loserTournamentProgress.opponentsPlayed = [];
       loserResetToLevel = 1;
 
-    } else if (loserScore >= requiredWins) {
+    } else if (loserWonMatch) {
+      // Loser of this game actually won the match (opponent won more games)
       if (loserTournamentProgress.currentLevel >= tournament.levels) {
         loserTournamentProgress.status = "completed";
         if (tournament.grandPrize.type === 'coins') {
@@ -320,6 +336,7 @@ const updateTournamentProgress = async (gameState, winnerUser, loserUser, tourna
         loserTournamentProgress.currentLevel += 1;
       }
 
+      // Winner of this game lost the match, reset to level 1
       winnerTournamentProgress.currentLevel = 1;
       winnerTournamentProgress.levels = [];
       winnerTournamentProgress.opponentsPlayed = [];
@@ -339,7 +356,13 @@ const updateTournamentProgress = async (gameState, winnerUser, loserUser, tourna
   winnerTournamentProgress.lastUpdated = new Date();
   loserTournamentProgress.lastUpdated = new Date();
 
-  return { tournamentCompleted, grandPrizeAwarded, winnerNewLevel, loserResetToLevel };
+  return { 
+    tournamentCompleted, 
+    grandPrizeAwarded, 
+    winnerNewLevel, 
+    loserResetToLevel,
+    matchWinner: winnerWonMatch ? winnerUser.uid : (loserWonMatch ? loserUser.uid : null)
+  };
 };
 
 const handleTournamentContinuation = async (gameState, winnerUser, loserUser, tournamentData, gameType) => {
@@ -469,6 +492,11 @@ export const endGame = async ({
   let grandPrizeAwarded = false;
   let winnerNewLevel = null;
   let loserResetToLevel = null;
+  let isMatchComplete = false;
+  let currentScores = null;
+  let currentRound = 0;
+  let requiredWins = 0;
+  let matchWinner = null;
 
   try {
     const { winnerUser, loserUser } = await updateUserBalances(gameState, winner, loser, reason, isNoShowScenario, isSpecialStake);
@@ -477,11 +505,54 @@ export const endGame = async ({
       const tournament = await Tournament.findById(gameState.tournamentId);
       if (tournament && winnerUser && loserUser) {
         tournamentData = tournament;
+        requiredWins = getRequiredWins(tournament.matchFormat);
+        
+        // Get tournament progress to check current scores BEFORE update
+        const winnerTournamentProgressIndex = winnerUser.tournamentProgress.findIndex(
+          tp => tp.tournamentId.toString() === gameState.tournamentId.toString()
+        );
+        
+        let currentWinnerScore = 0;
+        let currentLoserScore = 0;
+        
+        if (winnerTournamentProgressIndex !== -1) {
+          const winnerTournamentProgress = winnerUser.tournamentProgress[winnerTournamentProgressIndex];
+          const winnerLevelData = winnerTournamentProgress.levels.find(
+            l => l.level === winnerTournamentProgress.currentLevel
+          );
+          
+          if (winnerLevelData && winnerLevelData.scores) {
+            // Get scores before update
+            currentWinnerScore = Number(winnerLevelData.scores[winnerUser.uid]) || 0;
+            currentLoserScore = Number(winnerLevelData.scores[loserUser.uid]) || 0;
+            
+            currentRound = currentWinnerScore + currentLoserScore + 1; // Current round being played
+          }
+        }
+        
+        // Calculate what the scores WILL BE after this game
+        const newWinnerScore = currentWinnerScore + 1;
+        const newLoserScore = currentLoserScore;
+        
+        // Check if THIS game will complete the match (either player reaches required wins)
+        const willMatchBeComplete = newWinnerScore >= requiredWins || newLoserScore >= requiredWins;
+        
+        // Now update the tournament progress
         const tournamentResult = await updateTournamentProgress(gameState, winnerUser, loserUser, tournament);
         tournamentCompleted = tournamentResult.tournamentCompleted;
         grandPrizeAwarded = tournamentResult.grandPrizeAwarded;
         winnerNewLevel = tournamentResult.winnerNewLevel;
         loserResetToLevel = tournamentResult.loserResetToLevel;
+        matchWinner = tournamentResult.matchWinner;
+        
+        // Set the match complete flag
+        isMatchComplete = willMatchBeComplete;
+        
+        // Set current scores to the NEW scores (after update)
+        currentScores = {
+          [winnerUser.uid]: newWinnerScore,
+          [loserUser.uid]: newLoserScore
+        };
       }
     }
 
@@ -545,7 +616,8 @@ export const endGame = async ({
       await loserUser.save();
     }
 
-    if (!tournamentCompleted && gameType === GAME_TYPES.TOURNAMENT && tournamentData && loser?.uid && winnerUser && loserUser) {
+    // Only trigger continuation if match is NOT complete and tournament is not complete
+    if (!isMatchComplete && !tournamentCompleted && gameType === GAME_TYPES.TOURNAMENT && tournamentData && loser?.uid && winnerUser && loserUser) {
       await handleTournamentContinuation(gameState, winnerUser, loserUser, tournamentData, gameType);
     }
 
@@ -553,6 +625,43 @@ export const endGame = async ({
     console.error('Failed to update balances:', err);
   }
 
+  // Build roundCompleteState for tournament games that aren't the last game
+  const isTournamentRoundComplete = gameType === GAME_TYPES.TOURNAMENT && !isMatchComplete;
+  
+  let roundCompleteState = null;
+  
+  if (isTournamentRoundComplete) {
+    const nextRoundNumber = currentRound + 1;
+    const prevRoundWinner = winner;
+    
+    roundCompleteState = {
+      winner,
+      loser: loser?.uid,
+      reason,
+      stake: gameState.stake,
+      isNoShowScenario,
+      isSpecialStake,
+      winnerUsedLife,
+      loserUsedLife,
+      gameType,
+      tournamentData: tournamentData ? {
+        id: tournamentData._id,
+        name: tournamentData.name,
+        levels: tournamentData.levels,
+        grandPrize: tournamentData.grandPrize,
+        matchFormat: tournamentData.matchFormat,
+        requiredWins
+      } : null,
+      currentScores,
+      currentRound,
+      nextRound: nextRoundNumber,
+      prevRoundWinner,
+      isMatchComplete: false,
+      ...additionalData,
+    };
+  }
+  
+  // Always build gameOverState
   const gameOverState = {
     winner,
     loser: loser?.uid,
@@ -574,6 +683,12 @@ export const endGame = async ({
     grandPrizeAwarded,
     winnerNewLevel,
     loserResetToLevel,
+    ...(gameType === GAME_TYPES.TOURNAMENT && currentScores ? {
+      currentScores,
+      currentRound,
+      isMatchComplete,
+      matchWinner
+    } : {}),
     ...additionalData,
   };
 
@@ -584,28 +699,36 @@ export const endGame = async ({
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);
   
-    const gameOverPayload = {
-      type: WebSocketMessageType.GAME_OVER,
+    const messageType = isTournamentRoundComplete 
+      ? WebSocketMessageType.ROUND_COMPLETE 
+      : WebSocketMessageType.GAME_OVER;
+    
+    const statusType = isTournamentRoundComplete ? 'ROUND_COMPLETE' : 'GAME_OVER';
+    
+    const payload = {
+      type: messageType,
       data: {
         gameState: {
           ...safeGameState,
-          status: 'GAME_OVER',
+          status: statusType,
           gameOverState,
+          ...(roundCompleteState ? { roundCompleteState } : {}),
         },
       },
     };
   
     if (client && client.ws && client.ws.readyState === WebSocket.OPEN) {
       try {
-        client.ws.send(JSON.stringify(gameOverPayload));
+        client.ws.send(JSON.stringify(payload));
       } catch (err) {
-        console.error(`Failed to send GAME_OVER to ${playerId}:`, err);
+        console.error(`Failed to send ${statusType} to ${playerId}:`, err);
       }
     } else {
       missedGameResults.set(playerId, {
         ...safeGameState,
-        status: 'GAME_OVER',
+        status: statusType,
         gameOverState,
+        ...(roundCompleteState ? { roundCompleteState } : {}),
       });
     }
   });
