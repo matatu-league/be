@@ -423,10 +423,7 @@ async function sendTournamentRequestsToAll(
     tournament.entryFee,
     tournament.matchFormat,
   );
-  const stake = {
-    amount: tournament.entryFee,
-    currency: tournament.currency,
-  };
+
 
   // Send requests to all eligible opponents
   for (const opponent of eligibleOpponents) {
@@ -456,7 +453,7 @@ async function sendTournamentRequestsToAll(
               username: opponent.username,
               avatar: opponent.avatar,
             },
-            stake,
+            entryFee: tournament.entryFee,
             expiresAt,
             tournamentId: tournament._id,
             gameType: GAME_TYPES.TOURNAMENT,
@@ -479,7 +476,7 @@ async function sendTournamentRequestsToAll(
       pendingRequests.set(requestId, {
         user,
         opponent,
-        stake,
+        entryFee:tournament.entryFee,
         tournamentId: tournament._id,
         gameType: GAME_TYPES.TOURNAMENT,
         timestamp: Date.now(),
@@ -508,7 +505,7 @@ async function sendTournamentRequestsToAll(
                 username: opponent.username,
                 avatar: opponent.avatar,
               },
-              stake,
+              entryFee:tournament.entryFee,
               gameType: GAME_TYPES.TOURNAMENT,
               expiresAt,
             },
@@ -521,7 +518,7 @@ async function sendTournamentRequestsToAll(
       await sendGameRequestNotification({
         uid: user.uid,
         requestId,
-        stake: tournament.entryFee,
+        entryFee: tournament.entryFee,
         tournamentId: tournament._id,
         gameType: GAME_TYPES.TOURNAMENT,
       });
@@ -586,7 +583,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     user,
     tournamentId,
     level = 1,
-    tournamentData,
   } = data as TournamentRequestData;
 
   try {
@@ -904,7 +900,7 @@ export const handleTournamentAcceptance = async ({
             requestId,
             opponent: request.opponent,
             tournamentId: request.tournamentId,
-            stake: request.stake,
+            entryFee: request.entryFee,
             gameType: GAME_TYPES.TOURNAMENT,
           },
         }),
@@ -918,7 +914,7 @@ export const handleTournamentAcceptance = async ({
           requestId,
           opponent: request.user,
           tournamentId: request.tournamentId,
-          stake: request.stake,
+          entryFee: tournament.entryFee,
           gameType: GAME_TYPES.TOURNAMENT,
         },
       }),

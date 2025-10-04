@@ -34,6 +34,7 @@ export const handleAIGameRequest = async ({
   const { gameType, tournamentId } = data;
 
   if (!humanPlayerId) {
+    console.log('=====BBB=====1');
     ws.send(
       JSON.stringify({
         type: 'ERROR',
@@ -57,6 +58,7 @@ export const handleAIGameRequest = async ({
   }
 
   if (playerGameMap.has(humanPlayerId)) {
+    console.log('=====BBB=====2');
     ws.send(
       JSON.stringify({
         type: 'ERROR',
@@ -66,17 +68,65 @@ export const handleAIGameRequest = async ({
     return;
   }
 
-  const stake: GameStake = data.stake;
+  console.log('=====BBB=====3');
+
+  // Validate tournament data
+  if (gameType === GAME_TYPES.TOURNAMENT) {
+    if (!tournamentId) {
+      console.log('=====BBB=====4');
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'Tournament ID is required for tournament games',
+        }),
+      );
+      return;
+    }
+
+    if (!data.entryFee || typeof data.entryFee !== 'number') {
+      console.log('=====BBB=====5', data);
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'Valid entry fee is required for tournament games',
+        }),
+      );
+      return;
+    }
+
+    if (data.entryFee < 0) {
+      console.log('=====BBB=====6');
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'Entry fee must be a positive number',
+        }),
+      );
+      return;
+    }
+  }
+
+  // Use entryFee for tournaments, stake for normal games
+  const stake: GameStake = gameType === GAME_TYPES.TOURNAMENT 
+    ? { amount: data.entryFee, charge: data.charge || 0 }
+    : data.stake;
+
+  if (!stake || typeof stake.amount === 'undefined') {
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: gameType === GAME_TYPES.TOURNAMENT 
+          ? 'Entry fee is required' 
+          : 'Stake is required',
+      }),
+    );
+    return;
+  }
+
   let userCanUseLife = false;
   let requiredAmount = stake.amount;
 
-  // Handle tournament stake requirements
-  if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
-    requiredAmount = await getTournamentStakeRequirement(tournamentId, stake.amount);
-  }
-
   console.log('==requiredAmount==', requiredAmount);
-  
 
   try {
     const dbUser = await User.findOne({ uid: humanPlayerId }).lean();
@@ -92,7 +142,7 @@ export const handleAIGameRequest = async ({
     }
 
     // Validate balance/lives for paid games
-    if (!data.isBattle && stake.amount > 0) {
+    if (stake.amount > 0) {
       const { charge = 0 } = stake;
       const totalCost = requiredAmount + charge;
       const isLifeValid = stake.amount === 25; // Use original stake amount for life validation
@@ -170,6 +220,7 @@ export const handleAIGameRequest = async ({
       userCanUseLife,
       gameType,
       tournamentId,
+      entryFee: gameType === GAME_TYPES.TOURNAMENT ? data.entryFee : undefined,
     };
 
     const { gameState } = await initializeDeck(gameInitData);
@@ -190,6 +241,7 @@ export const handleAIGameRequest = async ({
             gameState: cleanGameState,
             gameType,
             tournamentId,
+            entryFee: gameType === GAME_TYPES.TOURNAMENT ? data.entryFee : undefined,
           },
         }),
       );

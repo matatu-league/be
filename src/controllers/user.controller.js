@@ -159,9 +159,6 @@ export const getUserTournaments = async (user) => {
       .filter(progress => progress.tournamentId) // Filter out entries with null/undefined tournamentId
       .map(progress => {
         const tournament = progress.tournamentId;
-
-        console.log('========tournament======', progress.levels);
-        
         // Get level names from the tournament's database field
         const levelNames = tournament.levelNames || [];
         

@@ -1,10 +1,10 @@
 import { sendGameRequestNotification } from '../../firebase/notifications';
-import BattleSession from '../../models/BattleSession';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { getTournamentStakeRequirement } from '../../utils';
 import { clients, gameStates, missedGameResults, pendingRequests, playerGameMap } from '../state';
 import { WsRequestProps } from '../types';
 import { generateId } from '../wsUtil';
+import { handleGameRequestAccepted } from './handleGameRequestAccepted';
 
 // Game type constants
 export const GAME_TYPES = {
@@ -16,20 +16,20 @@ export const GAME_TYPES = {
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const { user, opponent, gameType, tournamentId } = data;
   const { stake } = opponent;
-
+  
   // Check if either player is already in a game
   const gameId = playerGameMap.get(user.uid);
-  const game = gameStates.get(gameId)
-  if(game?.gameOverState){
-    gameStates.delete(gameId)
+  const game = gameStates.get(gameId);
+  if (game?.gameOverState) {
+    gameStates.delete(gameId);
   }
+  
   const missed = missedGameResults.get(user.uid);
-
-    if (missed) {
-      missedGameResults.delete(user.uid);
-    }
-
-  if (playerGameMap.has(user.uid) || playerGameMap.has(opponent.uid) ) {
+  if (missed) {
+    missedGameResults.delete(user.uid);
+  }
+  
+  if (playerGameMap.has(user.uid) || playerGameMap.has(opponent.uid)) {
     ws.send(
       JSON.stringify({
         type: 'ERROR',
@@ -38,20 +38,56 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     );
     return;
   }
-
+  
+  // Check if there's an existing request from opponent to user
+  let existingRequest = null;
+  for (const [reqId, request] of pendingRequests.entries()) {
+    if (
+      request.user.uid === opponent.uid &&
+      request.opponent.uid === user.uid &&
+      request.stake.amount === stake.amount &&
+      request.gameType === gameType &&
+      request.tournamentId === tournamentId
+    ) {
+      existingRequest = { id: reqId, ...request };
+      break;
+    }
+  }
+  
+  // If there's a mutual request, auto-accept it
+  if (existingRequest) {
+    console.log(`Mutual request detected! Auto-accepting request ${existingRequest.id}`);
+    
+    // Clear the timeout for the existing request
+    if (existingRequest.timeout) {
+      clearTimeout(existingRequest.timeout);
+    }
+    
+    // Remove the existing request from pending
+    pendingRequests.delete(existingRequest.id);
+    
+    // Execute the game request accepted handler
+    await handleGameRequestAccepted({
+      ws,
+      data: {
+        requestId: existingRequest.id,
+      },
+    });
+    
+    console.log(`Auto-accepted mutual request (ID: ${existingRequest.id})`);
+    return;
+  }
+  
   let requiredAmount = stake.amount;
-
   if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
     requiredAmount = await getTournamentStakeRequirement(tournamentId, stake.amount);
   }
-  
-
   
   // Determine if life can be used and mark it
   const isLifeValid = stake.amount === 25;
   const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
   const opponentCanUseLife = isLifeValid && opponent.lives > 0;
-
+  
   if (opponentHasInsufficientBalance) {
     if (opponentCanUseLife) {
       opponent.hasUsedLife = true;
@@ -65,10 +101,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       return;
     }
   }
-
+  
   const userHasInsufficientBalance = user.balance < requiredAmount;
   const userCanUseLife = isLifeValid && user.lives > 0;
-
+  
   if (userHasInsufficientBalance) {
     if (userCanUseLife) {
       user.hasUsedLife = true;
@@ -82,10 +118,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       return;
     }
   }
-
+  
   const toPlayer = clients.get(opponent.uid);
   const requestId = generateId();
-
+  
   // Handle different game types
   if (gameType !== GAME_TYPES.BATTLE) {
     const expiryTimeout = setTimeout(() => {
@@ -103,24 +139,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     });
   }
   
-  // else {
-  //   // Battle game type
-  //   pendingRequests.set(requestId, {
-  //     user,
-  //     opponent,
-  //     stake,
-  //     gameType,
-  //     timestamp: Date.now(),
-  //   });
-    
-  //   BattleSession.create({
-  //     requestId,
-  //     players: [user.uid, opponent.uid],
-  //     stake,
-  //     wins: { [user.uid]: 0, [opponent.uid]: 0 },
-  //   });
-  // }
-
   if (toPlayer) {
     toPlayer.ws.send(
       JSON.stringify({
@@ -137,13 +155,13 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }),
     );
   }
-
+  
   sendGameRequestNotification({
     uid: user.uid,
     requestId,
     stake: stake.amount,
     tournamentId,
-    gameType, // Include game type in notification
+    gameType,
   });
   
   console.log(`${gameType} game request sent (ID: ${requestId})`);
