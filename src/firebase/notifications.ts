@@ -1,13 +1,103 @@
-const admin = require('firebase-admin');
-const { default: User } = require('../models/User');
-const { clients } = require('../websocket/state');
-const { WebSocketMessageType } = require('../types/messageTypes');
+import admin from 'firebase-admin';
+import User from '../models/User';
+import { clients } from '../websocket/state';
+import { WebSocketMessageType } from '../types/messageTypes';
+import { GameStake } from '../websocket/types';
 
-const sendPushNotification = async ({ token, type, title, body, data = {} })=> {
-  if (!token) return;
+// Types and Interfaces
+interface Prize {
+  coins?: number;
+  points?: number;
+  range?: string;
+}
+
+interface Player {
+  _id: string;
+  uid: string;
+  username?: string;
+  fcmToken?: string;
+  position: number;
+  prize?: Prize;
+}
+
+interface CongratsMessage {
+  title: string;
+  body: string;
+}
+
+interface PushNotificationParams {
+  token: string;
+  type: string;
+  title: string;
+  body: string;
+  data?: Record<string, any>;
+}
+
+interface NotificationResult {
+  success: boolean;
+  response?: string;
+  error?: string;
+}
+
+interface SendCongratulatoryResult {
+  sent: number;
+  failed: number;
+  results: Array<{
+    player?: string;
+    success: boolean;
+    reason?: string;
+    error?: string;
+  }>;
+}
+
+interface GameRequestParams {
+  uid: string;
+  requestId: string;
+  entryFee?: number;
+  stake?: number;
+  gameType: string;
+  tournamentId?: string;
+}
+
+interface BalanceUpdateParams {
+  token: string;
+  newBalance: number;
+}
+
+interface GameLostTimeoutParams {
+  uid: string;
+  stake: GameStake;
+}
+
+interface TransactionPayload {
+  type: string;
+  title?: string;
+  message?: string;
+  [key: string]: any;
+}
+
+interface UserDocument {
+  _id: string;
+  uid: string;
+  username: string;
+  fcmToken?: string;
+  avatar?: string;
+  lives?: number;
+}
+
+// Send push notification via Firebase
+const sendPushNotification = async ({
+  token,
+  type,
+  title,
+  body,
+  data = {},
+}: PushNotificationParams): Promise<NotificationResult> => {
+  if (!token) return { success: false };
+
   try {
     // Convert all data values to strings as Firebase requires
-    const stringifiedData = {};
+    const stringifiedData: Record<string, string> = {};
 
     // Add the type
     stringifiedData.type = type;
@@ -20,7 +110,7 @@ const sendPushNotification = async ({ token, type, title, body, data = {} })=> {
       }
     });
 
-    const message = {
+    const message: admin.messaging.Message = {
       notification: {
         title: title || 'Notification',
         body: body || '',
@@ -31,7 +121,7 @@ const sendPushNotification = async ({ token, type, title, body, data = {} })=> {
 
     const response = await admin.messaging().send(message);
     return { success: true, response };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error sending push notification:', error.message);
 
     if (
@@ -39,20 +129,25 @@ const sendPushNotification = async ({ token, type, title, body, data = {} })=> {
       error.code === 'messaging/registration-token-not-registered'
     ) {
       // Clean up invalid token
-      await User.updateOne({ fcmToken: token }, { $unset: { fcmToken: "" } });
+      await User.updateOne({ fcmToken: token }, { $unset: { fcmToken: '' } });
     }
 
     return { success: false, error: error.message };
   }
-}
+};
 
-
-// 🎉 Generate congratulatory message based on position and prizes
-const generateCongratsMessage = (
-  player,
-) => {
+// Generate congratulatory or motivational message based on position and prizes
+const generateCongratsMessage = (player: Player): CongratsMessage | null => {
   const { position, prize, username } = player;
   const name = username || 'Champion';
+
+  // If no prize, send motivational message instead
+  if (!prize || (prize.coins === 0 && prize.points === 0) || (!prize.coins && !prize.points)) {
+    return {
+      title: '💪 Keep Pushing!',
+      body: `${name}, you finished #${position}. Keep practicing - you'll get there!`,
+    };
+  }
 
   // Top 3 positions get special messages
   if (position === 1) {
@@ -104,29 +199,43 @@ const generateCongratsMessage = (
     };
   }
 
-  // Default message for other positions
-  const reward = prize?.coins
-    ? `${prize.coins.toLocaleString()} coins`
-    : `${prize?.points || 0} points`;
+  // Positions 21-50 get rewards and congratulations
+  if (position <= 50 && (prize.coins || prize.points)) {
+    const reward = prize.coins
+      ? `${prize.coins.toLocaleString()} coins`
+      : `${prize.points || 0} points`;
+    return {
+      title: '🎊 CONGRATULATIONS! 🎊',
+      body: `Well played ${name}! You finished #${position} and earned ${reward}! Thank you for participating!`,
+    };
+  }
+
+  // Default motivational message for positions beyond prize range
   return {
-    title: '🎊 CONGRATULATIONS! 🎊',
-    body: `Well played ${name}! You finished #${position} and earned ${reward}! Thank you for participating!`,
+    title: '💪 Keep Pushing!',
+    body: `${name}, you finished #${position}. Keep practicing - you'll get there!`,
   };
 };
 
+// Send congratulatory notifications to multiple players
 const sendCongratulatoryNotifications = async (
-  players,
-)=>{
+  players: Player[]
+): Promise<SendCongratulatoryResult> => {
   if (!players.length) {
     console.log('No players to notify');
     return { sent: 0, failed: 0, results: [] };
   }
 
   console.log(
-    `🚀 Sending congratulatory notifications to ${players.length} players...`,
+    `🚀 Sending congratulatory notifications to ${players.length} players...`
   );
 
-  const results = [];
+  const results: Array<{
+    player?: string;
+    success: boolean;
+    reason?: string;
+    error?: string;
+  }> = [];
   let sentCount = 0;
   let failedCount = 0;
 
@@ -147,7 +256,18 @@ const sendCongratulatoryNotifications = async (
       }
 
       try {
-        const { title, body } = generateCongratsMessage(player);
+        const message = generateCongratsMessage(player);
+        
+        if (!message) {
+          console.log(`Skipping notification for ${player.username || player._id} - No message generated`);
+          return {
+            player: player.username,
+            success: false,
+            reason: 'No message generated',
+          };
+        }
+
+        const { title, body } = message;
 
         const client = clients.get(player.uid);
 
@@ -155,12 +275,19 @@ const sendCongratulatoryNotifications = async (
           client.ws.send(
             JSON.stringify({
               type: 'LIVES_UPDATE',
-            }),
+            })
           );
         }
+
+        const notificationType = (!player.prize || 
+          (player.prize.coins === 0 && player.prize.points === 0) || 
+          (!player.prize.coins && !player.prize.points))
+          ? 'MOTIVATIONAL_MESSAGE'
+          : 'PRIZE_CONGRATULATIONS';
+
         await sendPushNotification({
           token: player.fcmToken,
-          type: 'PRIZE_CONGRATULATIONS',
+          type: notificationType,
           title,
           body,
           data: {
@@ -172,12 +299,21 @@ const sendCongratulatoryNotifications = async (
             timestamp: new Date().toISOString(),
           },
         });
-      } catch (error) {
- 
+
+        return {
+          player: player.username,
+          success: true,
+        };
+      } catch (error: any) {
         console.error(
           `Error sending to ${player.username || player._id}:`,
-          error,
+          error
         );
+        return {
+          player: player.username,
+          success: false,
+          error: error.message,
+        };
       }
     });
 
@@ -187,8 +323,8 @@ const sendCongratulatoryNotifications = async (
       ...batchResults.map((r) =>
         r.status === 'fulfilled'
           ? r.value
-          : { success: false, error: 'Promise rejected' },
-      ),
+          : { success: false, error: 'Promise rejected' }
+      )
     );
 
     // Small delay between batches to avoid rate limiting
@@ -198,7 +334,7 @@ const sendCongratulatoryNotifications = async (
   }
 
   console.log(
-    `📊 Notification Summary: ${sentCount} sent, ${failedCount} failed`,
+    `📊 Notification Summary: ${sentCount} sent, ${failedCount} failed`
   );
 
   return {
@@ -206,14 +342,20 @@ const sendCongratulatoryNotifications = async (
     failed: failedCount,
     results,
   };
-}
-
+};
 
 // 1. Game Request
-const sendGameRequestNotification = async ({ uid, requestId, stake, gameType,tournamentId }) => {
-  const user = await User.findOne({ uid });
+const sendGameRequestNotification = async ({
+  uid,
+  requestId,
+  entryFee,
+  stake,
+  gameType,
+  tournamentId,
+}: GameRequestParams): Promise<NotificationResult | undefined> => {
+  const user = (await User.findOne({ uid })) as UserDocument | null;
 
-  if (user.uid.match('ai_bot')) {
+  if (user?.uid.match('ai_bot')) {
     return;
   }
 
@@ -230,7 +372,8 @@ const sendGameRequestNotification = async ({ uid, requestId, stake, gameType,tou
       type: 'GAME_REQUEST',
       gameType,
       tournamentId,
-      stake: stake,
+      stake: stake.toString(),
+      entryFee: entryFee.toString(),
       requestId,
       user: {
         username: user.username,
@@ -242,8 +385,12 @@ const sendGameRequestNotification = async ({ uid, requestId, stake, gameType,tou
 };
 
 // 2. Account Balance Update
-const sendBalanceUpdateNotification = ({ token, newBalance }) =>
+const sendBalanceUpdateNotification = ({
+  token,
+  newBalance,
+}: BalanceUpdateParams): Promise<NotificationResult> =>
   sendPushNotification({
+    type: 'BALANCE_UPDATE',
     title: 'Account Update',
     body: `Your new balance is ${newBalance} points.`,
     token: token,
@@ -254,13 +401,18 @@ const sendBalanceUpdateNotification = ({ token, newBalance }) =>
   });
 
 // 3. Bonus Amount Update
-const sendBonusNotification = async (uid) => {
+const sendBonusNotification = async (
+  uid: string
+): Promise<NotificationResult | undefined> => {
   if (uid.match('ai_bot')) {
     return;
   }
-  const user = await User.findOne({ uid });
+
+  const user = (await User.findOne({ uid })) as UserDocument | null;
+
   if (!user || !user.fcmToken) {
-    throw new Error('User not found or FCM token missing');
+    console.log('User not found or FCM token missing');
+    return;
   }
 
   const client = clients.get(user.uid);
@@ -269,7 +421,7 @@ const sendBonusNotification = async (uid) => {
     client.ws.send(
       JSON.stringify({
         type: 'LIVES_UPDATE',
-      }),
+      })
     );
   }
 
@@ -280,18 +432,21 @@ const sendBonusNotification = async (uid) => {
     token: user.fcmToken,
     data: {
       type: 'LIVES_UPDATE',
-      stake: user.lives,
+      stake: user.lives?.toString() || '0',
     },
   });
 };
 
 // 4. Game Lost Due to Timeout
-const sendGameLostTimeoutNotification = async ({ uid, stake }) => {
+const sendGameLostTimeoutNotification = async ({
+  uid,
+  stake,
+}: GameLostTimeoutParams): Promise<NotificationResult> => {
   if (uid.match('ai_bot')) {
-    return;
+    return { success: false };
   }
 
-  const user = await User.findOne({ uid });
+  const user = (await User.findOne({ uid })) as UserDocument | null;
 
   if (!user || !user.fcmToken) {
     throw new Error('User not found or FCM token missing');
@@ -309,20 +464,27 @@ const sendGameLostTimeoutNotification = async ({ uid, stake }) => {
   });
 };
 
-const sendTransactionNotification = async (userId, payload) => {
-  const user = await User.findOne({ uid: userId });
+// 5. Transaction Notification
+const sendTransactionNotification = async (
+  userId: string,
+  payload: TransactionPayload
+): Promise<void> => {
+  const user = (await User.findOne({ uid: userId })) as UserDocument | null;
+
   if (user) {
     const client = clients.get(user.uid);
+
     if (payload.type === WebSocketMessageType.TRANSACTION_COMPLETED) {
-      client.ws.send(
+      client?.ws?.send(
         JSON.stringify({
           type: WebSocketMessageType.TRANSACTION_COMPLETED,
-        }),
+        })
       );
     }
 
     await sendPushNotification({
-      token: user.fcmToken,
+      token: user.fcmToken || '',
+      type: payload.type,
       title: payload.title || 'Transaction Update',
       body: payload.message || 'Your transaction status has changed',
       data: payload,
@@ -330,11 +492,11 @@ const sendTransactionNotification = async (userId, payload) => {
   }
 };
 
-module.exports = {
+export {
   sendGameRequestNotification,
   sendBalanceUpdateNotification,
   sendBonusNotification,
   sendGameLostTimeoutNotification,
   sendTransactionNotification,
-  sendCongratulatoryNotifications
+  sendCongratulatoryNotifications,
 };

@@ -16,11 +16,11 @@ interface AutoCreateTournamentGameProps {
 export interface PlayerInfo {
   uid: string;
   username: string;
-  avatar: number;
-  balance: number;
-  stake: GameStake;
-  lives: number;
-  isAI: boolean;
+  avatar?: number;
+  balance?: number;
+  stake?: GameStake;
+  lives?: number;
+  isAI?: boolean;
   hasUsedLife?: boolean;
 }
 
@@ -30,7 +30,7 @@ export interface InitializeDeckParams {
   stake: GameStake;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;
-  gameType: string | 'NORMAL' | 'TOURNAMENT' | 'BATTLE';
+  gameType: string | 'NORMAL' | 'TOURNAMENT';
   tournamentId?: string;
 }
 

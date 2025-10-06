@@ -22,8 +22,6 @@ const GAME_TYPES = {
   BATTLE: 'BATTLE',
 };
 
-const SPECIAL_STAKE_AMOUNTS = [25, 50, 100];
-
 export interface PlayerInfo {
   uid: string;
   username: string;
@@ -41,7 +39,7 @@ export interface GameRequest {
   stake: GameStake;
   timestamp: number;
   tournamentId?: string;
-  gameType: 'NORMAL' | 'TOURNAMENT' | 'BATTLE';
+  gameType: 'NORMAL' | 'TOURNAMENT';
   timeout?: NodeJS.Timeout | null;
 }
 
@@ -73,7 +71,6 @@ const updateUserBalances = async (
   loser,
   reason,
   isNoShowScenario,
-  isSpecialStake,
 ) => {
   const userPromises = [
     User.findOne({ uid: winner }).select(
@@ -133,8 +130,6 @@ export const endGame = async ({
   const { charge = 0, amount = 0, points = 0 } = gameState.stake || {};
   const { gameType } = gameState;
 
-  const isSpecialStake = SPECIAL_STAKE_AMOUNTS.includes(amount);
-
   handleNearbyPlayers(winner);
   if (loser?.uid) {
     handleNearbyPlayers(loser.uid);
@@ -166,7 +161,6 @@ export const endGame = async ({
       loser,
       reason,
       isNoShowScenario,
-      isSpecialStake,
     );
 
     if (gameType === GAME_TYPES.TOURNAMENT && gameState.tournamentId) {
@@ -246,21 +240,24 @@ export const endGame = async ({
           [winnerUser.uid]: newWinnerScore,
           [loserUser.uid]: newLoserScore,
         };
+
+        // Award grand prize if tournament is completed
+        if (tournamentCompleted && grandPrizeAwarded && tournament.grandPrize) {
+          winnerUser.balance += tournament.grandPrize.value;
+          console.log(`Grand prize of ${tournament.grandPrize} awarded to ${winnerUser.uid}`);
+        }
       }
     }
 
     if (winnerUser) {
       if (!isNoShowScenario) {
         if (gameType === GAME_TYPES.TOURNAMENT) {
+          // Tournament: Only award points, no balance changes (except grand prize handled above)
           winnerUser.points += points;
         } else {
-          if (isSpecialStake) {
-            winnerUser.points += points;
-            winnerUser.balance += amount;
-          } else {
-            winnerUser.balance += amount - charge;
-            winnerUser.points += points;
-          }
+          // Normal/Battle: Award stake amount minus charge, plus points
+          winnerUser.balance += amount - charge;
+          winnerUser.points += points;
         }
 
         winnerUser.gamesPlayed += 1;
@@ -280,10 +277,12 @@ export const endGame = async ({
         }
       } else {
         if (gameType === GAME_TYPES.TOURNAMENT) {
+          // Tournament: Only deduct life if used
           if (loserUsedLife) {
             loserUser.lives = Math.max(0, loserUser.lives - 1);
           }
         } else {
+          // Normal/Battle: Deduct life if used, otherwise deduct balance + charge
           if (loserUsedLife) {
             loserUser.lives = Math.max(0, loserUser.lives - 1);
           } else {
@@ -385,7 +384,6 @@ export const endGame = async ({
       reason,
       stake: gameState.stake,
       isNoShowScenario,
-      isSpecialStake,
       winnerUsedLife,
       loserUsedLife,
       gameType,
@@ -416,7 +414,6 @@ export const endGame = async ({
     stake: gameState.stake,
     loserStake,
     isNoShowScenario,
-    isSpecialStake,
     winnerUsedLife,
     loserUsedLife,
     gameType,
@@ -464,8 +461,6 @@ export const endGame = async ({
         },
       },
     };
-
-    console.log('================', JSON.stringify(payload, null, 2));
 
     if (client && client.ws && client.ws.readyState === WebSocket.OPEN) {
       try {

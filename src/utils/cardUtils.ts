@@ -22,7 +22,7 @@ export interface InitializeDeckParams {
   user: PlayerInfo;
   opponent: PlayerInfo;
   isBattle?: boolean;
-  gameType: string | 'NORMAL' | 'TOURNAMENT' | 'BATTLE';
+  gameType: string | 'NORMAL' | 'TOURNAMENT';
   tournamentId?: string;
   userCanUseLife?: boolean;
   opponentCanUseLife?: boolean;

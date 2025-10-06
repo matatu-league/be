@@ -75,15 +75,24 @@ interface TournamentData {
   userId?: string;
   allowedUsers?: string[];
   levels: number;
+  levelNames: string[];
   matchFormat: number;
   entryFee: number;
-  currency: string;
+  grandPrize: {
+    type: string;
+    value: number;
+  };
   status: string;
-  startDate: Date;
-  endDate: Date;
-  maxParticipants?: number;
-  currentParticipants?: number;
-  rewards?: any[];
+  invitationCode?: string;
+  playersProgress: Array<{
+    playerId: string;
+    currentLevel: number;
+    opponentsPlayed: string[];
+    status: string;
+    lastUpdated: Date;
+  }>;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 /**
@@ -100,12 +109,7 @@ async function getTournamentById(
     }
 
     // Check if tournament is active
-    const now = new Date();
-    if (
-      tournament.status !== 'active' ||
-      (tournament.startDate && now < new Date(tournament.startDate)) ||
-      (tournament.endDate && now > new Date(tournament.endDate))
-    ) {
+    if (tournament.status !== 'active') {
       console.error(`Tournament is not active: ${tournamentId}`);
       return null;
     }
@@ -117,15 +121,21 @@ async function getTournamentById(
       userId: tournament.userId?.toString(),
       allowedUsers: tournament.allowedUsers?.map((id) => id.toString()),
       levels: tournament.levels || 7,
+      levelNames: tournament.levelNames || [],
       matchFormat: tournament.matchFormat || 3,
       entryFee: tournament.entryFee || 0,
-      currency: tournament.currency || 'coins',
+      grandPrize: tournament.grandPrize,
       status: tournament.status,
-      startDate: tournament.startDate,
-      endDate: tournament.endDate,
-      maxParticipants: tournament.maxParticipants,
-      currentParticipants: tournament.currentParticipants,
-      rewards: tournament.rewards,
+      invitationCode: tournament.invitationCode,
+      playersProgress: tournament.playersProgress?.map((pp) => ({
+        playerId: pp.playerId.toString(),
+        currentLevel: pp.currentLevel || 1,
+        opponentsPlayed: pp.opponentsPlayed?.map((id) => id.toString()) || [],
+        status: pp.status,
+        lastUpdated: pp.lastUpdated,
+      })) || [],
+      createdAt: tournament.createdAt,
+      updatedAt: tournament.updatedAt,
     };
   } catch (error) {
     console.error('Error fetching tournament:', error);
@@ -199,7 +209,7 @@ function validateUserEligibility(
   if (user.balance < requiredCredits) {
     return {
       eligible: false,
-      reason: `Insufficient balance. You need ${requiredCredits} ${tournament.currency} (${tournament.matchFormat} games × ${tournament.entryFee} ${tournament.currency}), but you have ${user.balance} ${tournament.currency}`,
+      reason: `Insufficient balance. You need ${requiredCredits} coins (${tournament.matchFormat} games × ${tournament.entryFee} coins), but you have ${user.balance} coins`,
       userBalance: user.balance,
       requiredCredits,
     };
@@ -214,20 +224,6 @@ function validateUserEligibility(
       requiredCredits,
     };
   }
-
-  // Check active tournament status
-  //   const activeTournamentProgress = user.tournamentProgress?.find(
-  //     tp => tp.tournamentId === tournament._id && tp.status === 'active'
-  //   );
-
-  //   if (activeTournamentProgress) {
-  //     return {
-  //       eligible: false,
-  //       reason: 'You are already actively playing this tournament',
-  //       userBalance: user.balance,
-  //       requiredCredits
-  //     };
-  //   }
 
   // For private tournaments, check if user is allowed
   if (tournament.type === 'private' && tournament.allowedUsers) {
@@ -306,7 +302,6 @@ async function findTournamentOpponents(
     // Build query conditions
     const queryConditions: any = {
       uid: { $in: usersNotInGame },
-      // isAI: { $ne: true }
     };
 
     // Credit requirements: For levels 1 and 2, allow AI bots regardless of credits
@@ -369,20 +364,6 @@ async function findTournamentOpponents(
       });
     }
 
-    // Apply level conditions to the main query
-    //   if (queryConditions.$or) {
-    //     // If we already have $or for credit requirements, we need to combine with level conditions
-    //     const creditConditions = queryConditions.$or;
-    //     delete queryConditions.$or;
-
-    //     queryConditions.$and = [
-    //       { $or: creditConditions },
-    //       { $or: levelConditions }
-    //     ];
-    //   } else {
-    //     queryConditions.$or = levelConditions;
-    //   }
-
     const eligibleOpponents = await User.find(queryConditions)
       .select('uid username avatar balance tournamentProgress')
       .limit(10) // Reasonable limit
@@ -423,7 +404,6 @@ async function sendTournamentRequestsToAll(
     tournament.entryFee,
     tournament.matchFormat,
   );
-
 
   // Send requests to all eligible opponents
   for (const opponent of eligibleOpponents) {
@@ -476,7 +456,7 @@ async function sendTournamentRequestsToAll(
       pendingRequests.set(requestId, {
         user,
         opponent,
-        entryFee:tournament.entryFee,
+        entryFee: tournament.entryFee,
         tournamentId: tournament._id,
         gameType: GAME_TYPES.TOURNAMENT,
         timestamp: Date.now(),
@@ -505,7 +485,7 @@ async function sendTournamentRequestsToAll(
                 username: opponent.username,
                 avatar: opponent.avatar,
               },
-              entryFee:tournament.entryFee,
+              entryFee: tournament.entryFee,
               gameType: GAME_TYPES.TOURNAMENT,
               expiresAt,
             },
@@ -579,11 +559,7 @@ async function sendTournamentRequestsToAll(
  * Modified to broadcast to all eligible opponents
  */
 export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
-  const {
-    user,
-    tournamentId,
-    level = 1,
-  } = data as TournamentRequestData;
+  const { user, tournamentId, level = 1 } = data;
 
   try {
     // Clean up any existing game states
@@ -803,7 +779,7 @@ export const handleTournamentAcceptance = async ({
             if (otherOpponentClient) {
               otherOpponentClient.ws.send(
                 JSON.stringify({
-                  type: 'GAME_REQUEST_CANCELLED', // You may need to add this to WebSocketMessageType enum
+                  type: 'GAME_REQUEST_CANCELLED',
                   data: {
                     requestId: reqId,
                     message: 'Tournament request is no longer available',

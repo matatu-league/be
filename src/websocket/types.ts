@@ -1,7 +1,6 @@
 // Type Definitions
 import { WebSocket } from 'ws';
 
-
 export enum AIDifficulty {
   HARD = 'HARD',
 }
@@ -11,7 +10,6 @@ export interface AIConfig {
   thinkingDelay: number;
   errorProbability: number;
 }
-
 
 export interface AIDecision {
   // cards?: ActionCardType[];
@@ -115,21 +113,24 @@ export interface GameStake {
 export interface PlayerInfo {
   uid: string;
   username: string;
-  avatar: number;
-  balance: number;
-  stake: GameStake;
-  lives: number;
-  isAI: boolean;
+  avatar?: number;
+  balance?: number;
+  stake?: GameStake;
+  lives?: number;
+  isAI?: boolean;
   hasUsedLife?: boolean;
 }
 
 export interface GameRequest {
   user: PlayerInfo;
   opponent: PlayerInfo;
-  stake: GameStake;
+  stake?: GameStake;
+  entryFee?: number;
   timestamp: number;
   tournamentId?: string;
-  gameType: 'NORMAL'|'TOURNAMENT'|'BATTLE';
+  broadcastId?: string;
+  accept?: boolean;
+  gameType: 'NORMAL' | 'TOURNAMENT' | string;
   timeout?: NodeJS.Timeout | null;
 }
 
@@ -165,7 +166,7 @@ export interface PlayerState {
   stake: GameStake;
   lives: number;
   isAI: boolean;
-  disconectedAt?:number;
+  disconectedAt?: number;
   reconnectionGraceEndsIn?: number;
   status:
     | 'PLAYING'
@@ -183,7 +184,6 @@ export type GameOverState = {
   stake: GameStake;
   reason: string;
 } | null;
-
 
 export interface GameState {
   gameId: string;
@@ -203,7 +203,7 @@ export interface GameState {
   moveTimeout?: NodeJS.Timeout | null;
   stake: GameStake;
   activePenaltyCount: number;
-  gameType: 'NORMAL'|'TOURNAMENT'|'BATTLE';
+  gameType: 'NORMAL' | 'TOURNAMENT';
   actions: ActionCardType[];
   gameOverState?: GameOverState;
   lastActionAt?: number;
@@ -230,7 +230,7 @@ export interface PlayerData {
   stake: GameStake;
   lastActivity?: number;
   uid: string;
-  isAI?: boolean,
+  isAI?: boolean;
 }
 
 export interface MoveAction {
@@ -258,13 +258,16 @@ export interface MoveData {
 // }
 
 export interface RequestData {
-  requestId: string;
+  requestId?: string;
   user: PlayerInfo;
   opponent: PlayerInfo;
-  stake: GameStake;
-  expiresAt: number;
+  stake?: GameStake;
+  entryFee?: number;
+  expiresAt?: number;
   tournamentId?: string;
-  gameType: 'NORMAL'|'TOURNAMENT'|'BATTLE';
+  accepted?: boolean;
+  level?: number;
+  gameType: 'NORMAL' | 'TOURNAMENT' | string;
 }
 
 export interface WsRequestProps {
@@ -352,7 +355,6 @@ export interface MoveValidationParams {
   nextPlayerPenaltyCount?: number;
 }
 
-
 export interface GameRules {
   skipCards: number[];
   penaltyCards: number[];
@@ -369,7 +371,7 @@ export interface GameRules {
     playerId: string,
     cards: MoveAction[],
     newSuit?: Suit,
-    activePenaltyCount?: number
+    activePenaltyCount?: number,
   ) => { isValid: boolean; error?: string };
   getNextAction: (params: {
     prevCard: CardType;
@@ -378,7 +380,14 @@ export interface GameRules {
     selectedSuit?: Suit;
     currentPenaltyCount: number;
     nextPlayerPenaltyCount: number;
-  }) => { valid: boolean; action?: string; type?: string; nextPlayerPenaltyCount?: number; currentPenaltyCount?: number; message?: string };
+  }) => {
+    valid: boolean;
+    action?: string;
+    type?: string;
+    nextPlayerPenaltyCount?: number;
+    currentPenaltyCount?: number;
+    message?: string;
+  };
 }
 
 export interface AIDecision {
@@ -452,7 +461,6 @@ export interface DrawExpectation {
   strategicValue: number;
 }
 
-
 export interface Card {
   v: number;
   s: string;
@@ -464,7 +472,6 @@ export interface ActionCard {
   s: string;
   count?: number;
 }
-
 
 export interface AIMove {
   cards: ActionCard[];

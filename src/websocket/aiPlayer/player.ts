@@ -1539,9 +1539,9 @@ const calculateThinkingTime = (gameState: GameState): number => {
 export const handleAIMove = async (gameState: GameState): Promise<MoveData> => {
   const aiPlayerId = gameState.currentTurn;
 
-  if (!gameState.players[aiPlayerId]) {
-    throw new Error(`Invalid AI player ID: ${aiPlayerId}`);
-  }
+  // if (!gameState.players[aiPlayerId]) {
+  //   throw new Error(`Invalid AI player ID: ${aiPlayerId}`);
+  // }
 
   const thinkingTime = calculateThinkingTime(gameState);
   await new Promise((resolve) => setTimeout(resolve, thinkingTime));

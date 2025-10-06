@@ -185,7 +185,7 @@ export const startTimeout = (gameId: string) => {
     // Notify player about lost timeout
     sendGameLostTimeoutNotification({
       uid,
-      stake: stake.amount,
+      stake: stake,
     });
 
     // End the game

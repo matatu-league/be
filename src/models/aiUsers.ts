@@ -73,9 +73,7 @@ const AI_USERNAMES = [
 // Database-seeded AI user UIDs (these are the only AI users we work with)
 const DB_SEEDED_AI_UIDS = [
   'ai_bot_nova_001',
-  'ai_bot_cipher_002',
-  'ai_bot_zenith_003',
-  'ai_bot_quantum_004',
+  'ai_bot_cipher_002'
 ];
 
 // Track AI users in games (these should not get reassigned)

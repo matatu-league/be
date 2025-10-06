@@ -15,6 +15,110 @@ export const GAME_TYPES = {
   BATTLE: 'BATTLE'
 };
 
+// Game expiration constants
+const GAME_EXPIRATION_TIME = 30 * 60 * 1000; // 30 minutes
+const INACTIVE_GAME_TIME = 5 * 60 * 1000; // 5 minutes of inactivity
+const GC_INTERVAL = 2 * 60 * 1000; // Run garbage collection every 2 minutes
+
+// Cleanup helper function
+const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
+  const game = gameStates.get(gameId);
+  if (!game) return;
+
+  console.log(`Cleaning up game ${gameId}: ${reason}`);
+
+  // Clear any pending timeouts
+  if (game.waitTimeout) {
+    clearTimeout(game.waitTimeout);
+  }
+  if (game.moveTimeout) {
+    clearTimeout(game.moveTimeout);
+  }
+
+  // Remove players from playerGameMap
+  Object.keys(game.players).forEach(playerId => {
+    playerGameMap.delete(playerId);
+  });
+
+  // Remove game state
+  gameStates.delete(gameId);
+};
+
+// Check if game is expired or inactive
+const isGameExpired = (game: any): { expired: boolean; reason?: string } => {
+  if (!game) return { expired: true, reason: 'game not found' };
+
+  const now = Date.now();
+  const gameAge = now - new Date(game.createdAt).getTime();
+
+  // Check if game is marked as over
+  if (game.gameOverState) {
+    return { expired: true, reason: 'game over' };
+  }
+
+  // Check if game status indicates it's ended
+  if (['GAME_OVER', 'ENDED', 'TIMEOUT', 'DISCONNECTED'].includes(game.status)) {
+    return { expired: true, reason: `status: ${game.status}` };
+  }
+
+  // Check if game is too old
+  if (gameAge > GAME_EXPIRATION_TIME) {
+    return { expired: true, reason: 'exceeded max age' };
+  }
+
+  // Check for inactivity
+  if (game.lastActionAt) {
+    const inactiveTime = now - game.lastActionAt;
+    if (inactiveTime > INACTIVE_GAME_TIME && game.status === 'PLAYING') {
+      return { expired: true, reason: 'inactive' };
+    }
+  }
+
+  return { expired: false };
+};
+
+// Garbage collection function
+export const runGameGarbageCollection = () => {
+  const now = Date.now();
+  let cleanedCount = 0;
+
+  console.log(`Running game garbage collection at ${new Date(now).toISOString()}`);
+
+  for (const [gameId, game] of gameStates.entries()) {
+    const { expired, reason } = isGameExpired(game);
+    
+    if (expired) {
+      cleanupGame(gameId, reason);
+      cleanedCount++;
+    }
+  }
+
+  if (cleanedCount > 0) {
+    console.log(`Garbage collection: cleaned up ${cleanedCount} games`);
+  }
+
+  console.log(`Active games: ${gameStates.size}, Active players: ${playerGameMap.size}`);
+};
+
+// Start periodic garbage collection
+let gcInterval: NodeJS.Timeout | null = null;
+
+export const startGarbageCollection = () => {
+  if (gcInterval) {
+    clearInterval(gcInterval);
+  }
+  gcInterval = setInterval(runGameGarbageCollection, GC_INTERVAL);
+  console.log('Game garbage collection started');
+};
+
+export const stopGarbageCollection = () => {
+  if (gcInterval) {
+    clearInterval(gcInterval);
+    gcInterval = null;
+    console.log('Game garbage collection stopped');
+  }
+};
+
 export const manageAIMove = async ({ ws, data }) => {
   const gameState = gameStates.get(data.gameId);
   if (
@@ -34,7 +138,6 @@ export const handleAIGameRequest = async ({
   const { gameType, tournamentId } = data;
 
   if (!humanPlayerId) {
-    console.log('=====BBB=====1');
     ws.send(
       JSON.stringify({
         type: 'ERROR',
@@ -45,35 +148,48 @@ export const handleAIGameRequest = async ({
   }
 
   // Check if player is already in a game
-  const gameId = playerGameMap.get(humanPlayerId);
-  const game = gameStates.get(gameId);
+  const existingGameId = playerGameMap.get(humanPlayerId);
   
-  if (game?.gameOverState) {
-    gameStates.delete(gameId);
+  if (existingGameId) {
+    const existingGame = gameStates.get(existingGameId);
+    
+    // Clean up expired/completed games
+    if (existingGame) {
+      const { expired, reason } = isGameExpired(existingGame);
+      
+      if (expired) {
+        console.log(`Cleaning up expired game ${existingGameId} for player ${humanPlayerId}: ${reason}`);
+        cleanupGame(existingGameId, reason);
+      } else {
+        // Game is still active, don't allow new game
+        ws.send(
+          JSON.stringify({
+            type: 'ERROR',
+            message: 'Already in an active game',
+            data: {
+              gameId: existingGameId,
+              gameStatus: existingGame.status
+            }
+          }),
+        );
+        return;
+      }
+    } else {
+      // Game state not found but player is mapped - clean up orphaned mapping
+      console.log(`Cleaning up orphaned player mapping for ${humanPlayerId}`);
+      playerGameMap.delete(humanPlayerId);
+    }
   }
-  
+
+  // Clean up any missed game results
   const missed = missedGameResults.get(humanPlayerId);
   if (missed) {
     missedGameResults.delete(humanPlayerId);
   }
 
-  if (playerGameMap.has(humanPlayerId)) {
-    console.log('=====BBB=====2');
-    ws.send(
-      JSON.stringify({
-        type: 'ERROR',
-        message: 'Already in a game',
-      }),
-    );
-    return;
-  }
-
-  console.log('=====BBB=====3');
-
   // Validate tournament data
   if (gameType === GAME_TYPES.TOURNAMENT) {
     if (!tournamentId) {
-      console.log('=====BBB=====4');
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -84,7 +200,6 @@ export const handleAIGameRequest = async ({
     }
 
     if (!data.entryFee || typeof data.entryFee !== 'number') {
-      console.log('=====BBB=====5', data);
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -95,7 +210,6 @@ export const handleAIGameRequest = async ({
     }
 
     if (data.entryFee < 0) {
-      console.log('=====BBB=====6');
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -145,7 +259,7 @@ export const handleAIGameRequest = async ({
     if (stake.amount > 0) {
       const { charge = 0 } = stake;
       const totalCost = requiredAmount + charge;
-      const isLifeValid = stake.amount === 25; // Use original stake amount for life validation
+      const isLifeValid = stake.amount === 25;
       userCanUseLife = isLifeValid && dbUser.lives > 0;
       const userHasBalance = dbUser.balance >= totalCost;
 
@@ -160,13 +274,12 @@ export const handleAIGameRequest = async ({
         return;
       }
 
-      // Mark if user will use a life
       if (!userHasBalance && userCanUseLife) {
         data.user.hasUsedLife = true;
       }
     }
 
-    // Get specific AI opponent using data.opponent.uid
+    // Get specific AI opponent
     if (!data.opponent.uid) {
       ws.send(
         JSON.stringify({
@@ -209,13 +322,13 @@ export const handleAIGameRequest = async ({
       stake: data.user.stake || stake,
     };
 
-    // Initialize game with tournament/game type context
+    // Initialize game
     const gameInitData = {
       user: dbUser,
       opponent: { ...dbAIUser, ...data.opponent },
       stake: {
         ...stake,
-        amount: requiredAmount, // Use calculated tournament amount
+        amount: requiredAmount,
       },
       userCanUseLife,
       gameType,
@@ -224,6 +337,9 @@ export const handleAIGameRequest = async ({
     };
 
     const { gameState } = await initializeDeck(gameInitData);
+
+    // Set initial lastActionAt timestamp
+    gameState.lastActionAt = Date.now();
 
     // Store game state
     playerGameMap.set(humanPlayerInfo.uid, gameState.gameId);

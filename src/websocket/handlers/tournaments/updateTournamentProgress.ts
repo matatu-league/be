@@ -409,7 +409,7 @@ export const handleTournamentContinuation = async (gameState, winnerUser, loserU
     opponent: loserPlayerInfo,
     entryFee: gameState.stake.amount,
     tournamentId: tournamentData._id.toString(),
-    gameType: gameType as 'NORMAL'|'TOURNAMENT'|'BATTLE',
+    gameType: gameType as 'NORMAL'|'TOURNAMENT',
     timestamp: Date.now(),
     timeout: expiryTimeout,
   };
@@ -447,7 +447,7 @@ export const handleTournamentContinuation = async (gameState, winnerUser, loserU
           opponent: aiPlayerInfo,
           entryFee: gameState.stake.amount,
           tournamentId: tournamentData._id.toString(),
-          gameType: gameType as 'NORMAL'|'TOURNAMENT'|'BATTLE'
+          gameType: gameType as 'NORMAL'|'TOURNAMENT'
         }
       });
     }

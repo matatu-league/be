@@ -163,7 +163,7 @@ export const handlePlayerReady = async ({
 
         sendGameLostTimeoutNotification({
           uid,
-          stake: stake.amount,
+          stake: stake,
         });
 
         endGame({
