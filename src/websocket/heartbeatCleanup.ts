@@ -169,7 +169,8 @@ export const handleUserDisconnection = (uid: string, reason?: string): void => {
             uid,
             stake: disconnectedPlayerStake,
           });
-          
+
+console.log('======LOST FROM HEARTBEAT')
           await endGame({
             gameId,
             winner: opponentId,

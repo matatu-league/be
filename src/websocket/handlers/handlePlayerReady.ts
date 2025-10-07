@@ -165,6 +165,8 @@ export const handlePlayerReady = async ({
           uid,
           stake: stake,
         });
+        
+        console.log('======LOST FROM Player not ready')
 
         endGame({
           gameId,
@@ -179,8 +181,7 @@ export const handlePlayerReady = async ({
 
 
     if(gameState.currentTurn.match('ai_bot')){
-      // const initialDelay = getRandomThinkingDelay(1500, 3000);
-      setTimeout(() => manageAIMove({ ws, data }), 1500);
+      manageAIMove({ ws, data });
     }
     // Notify both players the game is starting
     broadcastToGame({

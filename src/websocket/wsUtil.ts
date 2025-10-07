@@ -189,6 +189,7 @@ export const startTimeout = (gameId: string) => {
     });
 
     // End the game
+    console.log('======LOST FROM moveTimeout')
     endGame({
       gameId,
       winner: opponentId,

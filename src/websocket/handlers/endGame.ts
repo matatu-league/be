@@ -43,12 +43,6 @@ export interface GameRequest {
   timeout?: NodeJS.Timeout | null;
 }
 
-interface HandleGameRequestAcceptedProps {
-  ws: any;
-  data: {
-    requestId: string;
-  };
-}
 
 interface EndGameProps {
   gameId: string;
