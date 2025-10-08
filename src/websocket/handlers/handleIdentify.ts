@@ -9,10 +9,13 @@ import {
 import { sanitizeGameState, sendToClient, startTimeout } from '../wsUtil';
 import { HandleIdentifyProps } from '../types';
 import User from '../../models/User';
-import { handleInGameReconnection, handleUserReconnection } from '../heartbeatCleanup';
+import {
+  handleInGameReconnection,
+  handleUserReconnection,
+} from '../heartbeatCleanup';
+import { encryptJSON } from '../../utils';
 
 const handleNewUser = (ws: any, uid: string, playerData: any) => {
-
   ws.uid = uid;
   clients.set(uid, playerData);
 
@@ -33,7 +36,6 @@ export const handleIdentify = async ({
 
   console.log(`🔑 Handling identify for user ${uid}`);
   // testGame()
-
 
   try {
     // Check if this is a reconnection attempt using the heartbeat system
@@ -61,7 +63,7 @@ export const handleIdentify = async ({
     ws.uid = uid;
 
     clients.set(uid, playerData);
-    
+
     const client = clients.get(uid);
 
     if (gameId) {
@@ -69,15 +71,15 @@ export const handleIdentify = async ({
     }
 
     if (!gameId) {
-      const gameMapId = playerGameMap.get(uid)
-      const gameState = gameStates.get(gameMapId)
+      const gameMapId = playerGameMap.get(uid);
+      const gameState = gameStates.get(gameMapId);
       if (gameState && !gameState?.gameOverState) {
-        startTimeout(gameState.gameId)
+        startTimeout(gameState.gameId);
         client.ws.send(
           JSON.stringify({
             type: WebSocketMessageType.IDENTIFY,
             data: {
-              gameState: sanitizeGameState(gameState),
+              gameState: encryptJSON(sanitizeGameState(gameState)),
             },
           }),
         );
@@ -96,7 +98,7 @@ export const handleIdentify = async ({
           },
         }),
       );
-      missedGameResults.delete(uid)
+      missedGameResults.delete(uid);
       return;
     }
 
@@ -112,9 +114,9 @@ export const handleIdentify = async ({
       return;
     }
     // New user or no valid game
-    if(!gameId){
-    await handleNewUser(ws, uid, playerData);
-  }
+    if (!gameId) {
+      await handleNewUser(ws, uid, playerData);
+    }
   } catch (error) {
     console.error(`❌ Error handling identify for ${uid}:`, error);
 

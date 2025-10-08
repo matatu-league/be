@@ -6,6 +6,7 @@ import { initializeDeck } from './cardUtils';
 import { WebSocketMessageType } from '../types/messageTypes';
 import { GAME_TYPES } from '../websocket/handlers/handleGameRequest';
 import { GameStake } from '../websocket/types';
+import { encryptJSON } from '.';
 
 interface AutoCreateTournamentGameProps {
   playerId: string;
@@ -50,7 +51,7 @@ const convertUserToPlayerInfo = (user: any, stake: GameStake): PlayerInfo => {
     stake: stake,
     lives: user.lives || 0,
     isAI: user.isAI || false,
-    hasUsedLife: false
+    hasUsedLife: false,
   };
 };
 
@@ -63,60 +64,76 @@ const convertUserToPlayerInfo = (user: any, stake: GameStake): PlayerInfo => {
 export const autoCreateTournamentGame = async ({
   playerId,
   tournamentId,
-  currentLevel
+  currentLevel,
 }: AutoCreateTournamentGameProps): Promise<boolean> => {
   try {
     // Check if player is already in a game
     if (playerGameMap.has(playerId)) {
-      console.log(`Player ${playerId} is already in a game, cannot auto-create tournament game`);
+      console.log(
+        `Player ${playerId} is already in a game, cannot auto-create tournament game`,
+      );
       return false;
     }
 
     // Get player and tournament data
     const [player, tournament] = await Promise.all([
       User.findOne({ uid: playerId }),
-      Tournament.findById(tournamentId)
+      Tournament.findById(tournamentId),
     ]);
 
     if (!player || !tournament) {
-      console.log(`Player or tournament not found for auto-create: ${playerId}, ${tournamentId}`);
+      console.log(
+        `Player or tournament not found for auto-create: ${playerId}, ${tournamentId}`,
+      );
       return false;
     }
 
     // Find player's tournament progress
     const playerTournamentProgress = player.tournamentProgress.find(
-      tp => tp.tournamentId.toString() === tournamentId.toString()
+      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
     );
 
-    if (!playerTournamentProgress || playerTournamentProgress.currentLevel !== currentLevel) {
-      console.log(`Player tournament progress not found or level mismatch: ${playerId}`);
+    if (
+      !playerTournamentProgress ||
+      playerTournamentProgress.currentLevel !== currentLevel
+    ) {
+      console.log(
+        `Player tournament progress not found or level mismatch: ${playerId}`,
+      );
       return false;
     }
 
     // Find current level data in levels
     const currentLevelData = playerTournamentProgress.levels.find(
-      l => l.level === currentLevel
+      (l) => l.level === currentLevel,
     );
 
     if (!currentLevelData || !currentLevelData.opponent.userId) {
-      console.log(`Current level data or opponent not found: ${playerId}, level ${currentLevel}`);
+      console.log(
+        `Current level data or opponent not found: ${playerId}, level ${currentLevel}`,
+      );
       return false;
     }
 
     const requiredWins = getRequiredWins(tournament.matchFormat);
     // Fixed: Use object property access instead of Map.get()
     const playerWins = currentLevelData.scores[player.uid] || 0;
-    const opponentWins = currentLevelData.scores[currentLevelData.opponent.userId.toString()] || 0;
+    const opponentWins =
+      currentLevelData.scores[currentLevelData.opponent.userId.toString()] || 0;
 
     // Check if level is already complete
     if (playerWins >= requiredWins || opponentWins >= requiredWins) {
-      console.log(`Level ${currentLevel} already complete for player ${playerId}`);
+      console.log(
+        `Level ${currentLevel} already complete for player ${playerId}`,
+      );
       return false;
     }
 
     // Check if at least one game has been played
     if (playerWins === 0 && opponentWins === 0) {
-      console.log(`No games played yet in level ${currentLevel} for player ${playerId}`);
+      console.log(
+        `No games played yet in level ${currentLevel} for player ${playerId}`,
+      );
       return false;
     }
 
@@ -129,7 +146,9 @@ export const autoCreateTournamentGame = async ({
 
     // Check if opponent is already in a game
     if (playerGameMap.has(opponent.uid)) {
-      console.log(`Opponent ${opponent.uid} is already in a game, cannot auto-create tournament game`);
+      console.log(
+        `Opponent ${opponent.uid} is already in a game, cannot auto-create tournament game`,
+      );
       return false;
     }
 
@@ -137,10 +156,15 @@ export const autoCreateTournamentGame = async ({
     const playerClient = clients.get(playerId);
     const opponentClient = clients.get(opponent.uid);
 
-    if (!playerClient || !opponentClient || 
-        playerClient.ws.readyState !== WebSocket.OPEN || 
-        opponentClient.ws.readyState !== WebSocket.OPEN) {
-      console.log(`One or both players are not online for auto-create: ${playerId}, ${opponent.uid}`);
+    if (
+      !playerClient ||
+      !opponentClient ||
+      playerClient.ws.readyState !== WebSocket.OPEN ||
+      opponentClient.ws.readyState !== WebSocket.OPEN
+    ) {
+      console.log(
+        `One or both players are not online for auto-create: ${playerId}, ${opponent.uid}`,
+      );
       return false;
     }
 
@@ -148,7 +172,7 @@ export const autoCreateTournamentGame = async ({
     const tournamentStake: GameStake = {
       amount: 0, // No money exchange in tournaments
       charge: 0,
-      points: 10 // Standard tournament points
+      points: 10, // Standard tournament points
     };
 
     // Convert MongoDB users to PlayerInfo objects
@@ -163,7 +187,7 @@ export const autoCreateTournamentGame = async ({
       opponentCanUseLife: false, // No life usage in tournaments typically
       userCanUseLife: false,
       gameType: GAME_TYPES.TOURNAMENT,
-      tournamentId: tournamentId
+      tournamentId: tournamentId,
     };
 
     const { gameState } = await initializeDeck(initParams);
@@ -174,21 +198,24 @@ export const autoCreateTournamentGame = async ({
     gameStates.set(gameState.gameId, gameState);
 
     // Update current level status to "in_progress" if it was "pending"
-    if (currentLevelData.status === "pending") {
-      currentLevelData.status = "in_progress";
+    if (currentLevelData.status === 'pending') {
+      currentLevelData.status = 'in_progress';
       await player.save();
-      
+
       // Update opponent's levels as well
       const opponentTournamentProgress = opponent.tournamentProgress.find(
-        tp => tp.tournamentId.toString() === tournamentId.toString()
+        (tp) => tp.tournamentId.toString() === tournamentId.toString(),
       );
-      
+
       if (opponentTournamentProgress) {
         const opponentCurrentLevelData = opponentTournamentProgress.levels.find(
-          l => l.level === currentLevel
+          (l) => l.level === currentLevel,
         );
-        if (opponentCurrentLevelData && opponentCurrentLevelData.status === "pending") {
-          opponentCurrentLevelData.status = "in_progress";
+        if (
+          opponentCurrentLevelData &&
+          opponentCurrentLevelData.status === 'pending'
+        ) {
+          opponentCurrentLevelData.status = 'in_progress';
           await opponent.save();
         }
       }
@@ -198,18 +225,18 @@ export const autoCreateTournamentGame = async ({
     const gameStartMessage = {
       type: WebSocketMessageType.START,
       data: {
-        gameState,
+        gameState: encryptJSON(gameState),
         message: `New tournament game automatically created! Level ${currentLevel} - Current score: ${playerWins}-${opponentWins}`,
         tournamentInfo: {
           name: tournament.name,
           level: currentLevel,
           currentScore: {
             player: playerWins,
-            opponent: opponentWins
+            opponent: opponentWins,
           },
-          requiredWins: requiredWins
-        }
-      }
+          requiredWins: requiredWins,
+        },
+      },
     };
 
     try {
@@ -217,18 +244,19 @@ export const autoCreateTournamentGame = async ({
       opponentClient.ws.send(JSON.stringify(gameStartMessage));
     } catch (error) {
       console.error('Failed to send auto-created game message:', error);
-      
+
       // Clean up if message sending fails
       playerGameMap.delete(player.uid);
       playerGameMap.delete(opponent.uid);
       gameStates.delete(gameState.gameId);
-      
+
       return false;
     }
 
-    console.log(`🎮 Tournament game auto-created: ${gameState.gameId} for level ${currentLevel} (Score: ${playerWins}-${opponentWins})`);
+    console.log(
+      `🎮 Tournament game auto-created: ${gameState.gameId} for level ${currentLevel} (Score: ${playerWins}-${opponentWins})`,
+    );
     return true;
-
   } catch (error) {
     console.error('Error in autoCreateTournamentGame:', error);
     return false;
@@ -241,28 +269,31 @@ export const autoCreateTournamentGame = async ({
 export const shouldAutoCreateTournamentGame = (
   tournamentProgress: any,
   currentLevel: number,
-  requiredWins: number
+  requiredWins: number,
 ): boolean => {
   const currentLevelData = tournamentProgress.levels.find(
-    l => l.level === currentLevel
+    (l) => l.level === currentLevel,
   );
 
   if (!currentLevelData) return false;
 
   // Fixed: Use object property access instead of Map.get()
-  const playerWins = currentLevelData.scores[tournamentProgress.userId?.toString() ?? ""] || 0;
+  const playerWins =
+    currentLevelData.scores[tournamentProgress.userId?.toString() ?? ''] || 0;
   const opponentId = currentLevelData.opponent?.userId?.toString();
-  const opponentWins = opponentId ? (currentLevelData.scores[opponentId] || 0) : 0;
+  const opponentWins = opponentId
+    ? currentLevelData.scores[opponentId] || 0
+    : 0;
 
   // Should auto-create if:
   // 1. At least one game has been played (total wins > 0)
   // 2. Level is not yet complete (neither player has reached required wins)
   // 3. Status is not already completed
   return (
-    (playerWins + opponentWins) > 0 &&
+    playerWins + opponentWins > 0 &&
     playerWins < requiredWins &&
     opponentWins < requiredWins &&
-    currentLevelData.status !== "completed"
+    currentLevelData.status !== 'completed'
   );
 };
 
@@ -274,53 +305,66 @@ export const attemptAutoCreateForBothPlayers = async (
   winnerId: string,
   loserId: string,
   tournamentId: string,
-  tournament: any
+  tournament: any,
 ): Promise<void> => {
   const requiredWins = getRequiredWins(tournament.matchFormat);
-  
+
   try {
     // Get both players' data
     const [winner, loser] = await Promise.all([
       User.findOne({ uid: winnerId }),
-      User.findOne({ uid: loserId })
+      User.findOne({ uid: loserId }),
     ]);
 
     if (!winner || !loser) return;
 
     // Check winner's tournament progress
     const winnerProgress = winner.tournamentProgress.find(
-      tp => tp.tournamentId.toString() === tournamentId.toString()
+      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
     );
-    
-    // Check loser's tournament progress  
+
+    // Check loser's tournament progress
     const loserProgress = loser.tournamentProgress.find(
-      tp => tp.tournamentId.toString() === tournamentId.toString()
+      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
     );
 
     // Attempt auto-creation for winner (if they haven't advanced/completed)
-    if (winnerProgress && shouldAutoCreateTournamentGame(winnerProgress, winnerProgress.currentLevel, requiredWins)) {
+    if (
+      winnerProgress &&
+      shouldAutoCreateTournamentGame(
+        winnerProgress,
+        winnerProgress.currentLevel,
+        requiredWins,
+      )
+    ) {
       console.log(`Attempting auto-create for winner: ${winnerId}`);
       setTimeout(async () => {
         await autoCreateTournamentGame({
           playerId: winnerId,
           tournamentId: tournamentId,
-          currentLevel: winnerProgress.currentLevel
+          currentLevel: winnerProgress.currentLevel,
         });
       }, 1000); // Delay for winner
     }
 
     // Attempt auto-creation for loser (if they haven't been reset/eliminated)
-    if (loserProgress && shouldAutoCreateTournamentGame(loserProgress, loserProgress.currentLevel, requiredWins)) {
+    if (
+      loserProgress &&
+      shouldAutoCreateTournamentGame(
+        loserProgress,
+        loserProgress.currentLevel,
+        requiredWins,
+      )
+    ) {
       console.log(`Attempting auto-create for loser: ${loserId}`);
       setTimeout(async () => {
         await autoCreateTournamentGame({
           playerId: loserId,
           tournamentId: tournamentId,
-          currentLevel: loserProgress.currentLevel
+          currentLevel: loserProgress.currentLevel,
         });
       }, 1500); // Slightly longer delay for loser
     }
-
   } catch (error) {
     console.error('Error in attemptAutoCreateForBothPlayers:', error);
   }

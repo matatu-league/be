@@ -11,6 +11,7 @@ import { validateMove } from './validation';
 import { checkGameEndConditions } from './gameEndValidations';
 import { manageAIMove } from '../../aiPlayer';
 import { log } from 'console';
+import { encryptJSON } from '../../../utils';
 
 /**
  * Helper function to play a card
@@ -75,13 +76,14 @@ export const handleMove = async ({
   ws,
   data,
 }: WsMoveDataProps): Promise<void> => {
-  const { gameId, from, to, cards, newSuit, activePenaltyCount } = data;
+  const { gameId, cards, newSuit, activePenaltyCount } = data;
 
   const gameState = gameStates.get(gameId);
+  const from = gameState.currentTurn;
+  const to = Object.values(gameState.players).find((p) => p.uid !== from).uid;
 
   // Basic game state validations
   if (!gameState) {
-
     ws.send(JSON.stringify({ type: 'ERROR', message: 'Game not found' }));
     return;
   }
@@ -122,7 +124,7 @@ export const handleMove = async ({
   // Additional validation for penalty scenarios using separated validation
   if (activePenaltyCount && activePenaltyCount > 0) {
     gameState.activePenaltyCount = activePenaltyCount;
-  }else{
+  } else {
     gameState.activePenaltyCount = 0;
   }
 
@@ -146,7 +148,6 @@ export const handleMove = async ({
       return;
     }
   }
-
 
   // STEP 3: Process play actions
   let cuttingCardPlayed = false;
@@ -207,7 +208,7 @@ export const handleMove = async ({
   gameStates.set(gameId, gameState);
 
   gameState.actions = cards;
-  gameState.lastActionAt = Date.now()
+  gameState.lastActionAt = Date.now();
 
   const lastCard = cards[cards.length - 1];
   if (lastCard?.type === 'PLAY') {
@@ -218,21 +219,23 @@ export const handleMove = async ({
   const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
 
   Object.keys(gameState.players).forEach((playerId) => {
-      const client = clients.get(playerId);
-      if (client?.ws?.readyState === 1) {
-        client.ws.send(
-          JSON.stringify({
-            type: WebSocketMessageType.MOVE,
-            data: { gameState: { ...cleanGameState, activePenaltyCount } },
-          }),
-        );
-      } else {
-        log('=============FAILED TO SEND=======', client);
-      }
+    const client = clients.get(playerId);
+    if (client?.ws?.readyState === 1) {
+      client.ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.MOVE,
+          data: {
+            gameState: encryptJSON({ ...cleanGameState, activePenaltyCount }),
+          },
+        }),
+      );
+    } else {
+      log('=============FAILED TO SEND=======', client);
+    }
   });
 
   if (gameState.currentTurn.match('ai_bot') && !gameEnded) {
-  await manageAIMove({ ws, data });
+    await manageAIMove({ ws, data });
   }
 
   if (gameState.status === 'RESHUFFLING') {

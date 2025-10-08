@@ -3,7 +3,7 @@ import { WebSocketMessageType } from '../../types/messageTypes';
 import { gameStates, playerGameMap, missedGameResults } from '../state';
 import { PlayerInfo, GameStake, WsRequestProps } from '../types';
 import { initializeDeck } from '../../utils/cardUtils';
-import { getTournamentStakeRequirement } from '../../utils';
+import { encryptJSON, getTournamentStakeRequirement } from '../../utils';
 import User from '../../models/User';
 import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
@@ -354,7 +354,7 @@ export const handleAIGameRequest = async ({
         JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
           data: { 
-            gameState: cleanGameState,
+            gameState: encryptJSON(cleanGameState),
             gameType,
             tournamentId,
             entryFee: gameType === GAME_TYPES.TOURNAMENT ? data.entryFee : undefined,

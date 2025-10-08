@@ -1,12 +1,10 @@
 import { WebSocketMessageType } from '../../types/messageTypes';
+import { encryptJSON } from '../../utils';
 import { gameStates } from '../state';
 import { WsProps } from '../types';
 import { broadcastToGame } from '../wsUtil';
 
-export const handleGameStart = async ({
-  ws,
-  data,
-}: WsProps): Promise<void> => {
+export const handleGameStart = async ({ ws, data }: WsProps): Promise<void> => {
   const { gameId } = data;
   const gameState = gameStates.get(gameId);
 
@@ -22,7 +20,7 @@ export const handleGameStart = async ({
     gameId,
     message: {
       type: WebSocketMessageType.START,
-      gameState,
+      gameState: encryptJSON(gameState),
     },
   });
 };

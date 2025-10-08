@@ -43,7 +43,6 @@ export interface GameRequest {
   timeout?: NodeJS.Timeout | null;
 }
 
-
 interface EndGameProps {
   gameId: string;
   winner: string;
@@ -170,7 +169,6 @@ export const endGame = async ({
           tournamentData,
         );
 
-        // Get tournament progress to check current scores BEFORE update
         const winnerTournamentProgressIndex =
           winnerUser.tournamentProgress.findIndex(
             (tp) =>
@@ -188,25 +186,21 @@ export const endGame = async ({
           );
 
           if (winnerLevelData && winnerLevelData.scores) {
-            // Get scores before update
             currentWinnerScore =
               Number(winnerLevelData.scores[winnerUser.uid]) || 0;
             currentLoserScore =
               Number(winnerLevelData.scores[loserUser.uid]) || 0;
 
-            currentRound = currentWinnerScore + currentLoserScore + 1; // Current round being played
+            currentRound = currentWinnerScore + currentLoserScore + 1;
           }
         }
 
-        // Calculate what the scores WILL BE after this game
         const newWinnerScore = currentWinnerScore + 1;
         const newLoserScore = currentLoserScore;
 
-        // Check if THIS game will complete the match (either player reaches required wins)
         const willMatchBeComplete =
           newWinnerScore >= requiredWins || newLoserScore >= requiredWins;
 
-        // Now update the tournament progress
         const tournamentResult = await updateTournamentProgress(
           gameState,
           winnerUser,
@@ -226,16 +220,13 @@ export const endGame = async ({
         loserResetToLevel = tournamentResult.loserResetToLevel;
         matchWinner = tournamentResult.matchWinner;
 
-        // Set the match complete flag
         isMatchComplete = willMatchBeComplete;
 
-        // Set current scores to the NEW scores (after update)
         currentScores = {
           [winnerUser.uid]: newWinnerScore,
           [loserUser.uid]: newLoserScore,
         };
 
-        // Award grand prize if tournament is completed
         if (tournamentCompleted && grandPrizeAwarded && tournament.grandPrize) {
           winnerUser.balance += tournament.grandPrize.value;
           console.log(`Grand prize of ${tournament.grandPrize} awarded to ${winnerUser.uid}`);
@@ -243,15 +234,22 @@ export const endGame = async ({
       }
     }
 
+    // WINNER LOGIC - FIXED
     if (winnerUser) {
       if (!isNoShowScenario) {
         if (gameType === GAME_TYPES.TOURNAMENT) {
-          // Tournament: Only award points, no balance changes (except grand prize handled above)
+          // Tournament: Only award points, no balance changes (except grand prize)
           winnerUser.points += points;
         } else {
-          // Normal/Battle: Award stake amount minus charge, plus points
-          winnerUser.balance += amount - charge;
-          winnerUser.points += points;
+          // Normal/Battle games
+          if (winnerUsedLife) {
+            // Winner used life: ONLY get points, NO balance/coins added
+            winnerUser.points += points;
+          } else {
+            // Winner didn't use life: Get balance + points
+            winnerUser.balance += amount - charge;
+            winnerUser.points += points;
+          }
         }
 
         winnerUser.gamesPlayed += 1;
@@ -264,8 +262,10 @@ export const endGame = async ({
       await winnerUser.save();
     }
 
+    // LOSER LOGIC - REMAINS THE SAME
     if (loserUser) {
       if (isNoShowScenario) {
+        // No-show: Only deduct life if they used one
         if (loserUsedLife) {
           loserUser.lives = Math.max(0, loserUser.lives - 1);
         }
@@ -286,6 +286,7 @@ export const endGame = async ({
       }
 
       if (!isNoShowScenario) {
+        // Loser always gets points (whether they used life or not)
         loserUser.points += points;
         loserUser.gamesPlayed += 1;
         loserUser.winRate = Math.round(
@@ -318,8 +319,6 @@ export const endGame = async ({
       requiredWins,
     });
 
-    // Modified condition: Continue if match is NOT complete AND tournament is not complete
-    // This handles both single-level tournaments with multiple rounds and multi-level tournaments
     const shouldContinueTournament =
       !isMatchComplete &&
       !tournamentCompleted &&
@@ -362,7 +361,6 @@ export const endGame = async ({
     console.error('Failed to update balances:', err);
   }
 
-  // Build roundCompleteState for tournament games that aren't the last game
   const isTournamentRoundComplete =
     gameType === GAME_TYPES.TOURNAMENT && !isMatchComplete;
 
@@ -400,7 +398,6 @@ export const endGame = async ({
     };
   }
 
-  // Always build gameOverState
   const gameOverState = {
     winner,
     loser: loser?.uid,

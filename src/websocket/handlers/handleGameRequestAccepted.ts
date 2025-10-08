@@ -2,6 +2,7 @@
 // @ts-nocheck
 import User from '../../models/User';
 import { WebSocketMessageType } from '../../types/messageTypes';
+import { encryptJSON } from '../../utils';
 import { initializeDeck } from '../../utils/cardUtils';
 import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
 
@@ -9,7 +10,7 @@ import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
 export const GAME_TYPES = {
   NORMAL: 'NORMAL',
   TOURNAMENT: 'TOURNAMENT',
-  BATTLE: 'BATTLE'
+  BATTLE: 'BATTLE',
 };
 
 interface HandleGameRequestAcceptedProps {
@@ -116,7 +117,7 @@ export const handleGameRequestAccepted = async ({
   if (gameType === GAME_TYPES.TOURNAMENT) {
     // Check if both players are in the same tournament and eligible to play
     const tournamentId = request.tournamentId; // Assuming this is passed in the request
-    
+
     if (!tournamentId) {
       ws.send(
         JSON.stringify({
@@ -129,10 +130,10 @@ export const handleGameRequestAccepted = async ({
 
     // Validate tournament eligibility for both players
     const userTournamentProgress = dbUser.tournamentProgress?.find(
-      tp => tp.tournamentId.toString() === tournamentId.toString()
+      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
     );
     const opponentTournamentProgress = dbOpponent.tournamentProgress?.find(
-      tp => tp.tournamentId.toString() === tournamentId.toString()
+      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
     );
 
     if (!userTournamentProgress || !opponentTournamentProgress) {
@@ -145,7 +146,10 @@ export const handleGameRequestAccepted = async ({
       return;
     }
 
-    if (userTournamentProgress.status !== 'active' || opponentTournamentProgress.status !== 'active') {
+    if (
+      userTournamentProgress.status !== 'active' ||
+      opponentTournamentProgress.status !== 'active'
+    ) {
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -156,8 +160,10 @@ export const handleGameRequestAccepted = async ({
     }
 
     // Check if players have already played against each other in this tournament
-    if (userTournamentProgress.opponentsPlayed.includes(dbOpponent._id) ||
-        opponentTournamentProgress.opponentsPlayed.includes(dbUser._id)) {
+    if (
+      userTournamentProgress.opponentsPlayed.includes(dbOpponent._id) ||
+      opponentTournamentProgress.opponentsPlayed.includes(dbUser._id)
+    ) {
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -210,7 +216,7 @@ export const handleGameRequestAccepted = async ({
     opponentCanUseLife,
     userCanUseLife,
     gameType, // Pass game type to initializeDeck
-    tournamentId: request.tournamentId // Pass tournament ID if applicable
+    tournamentId: request.tournamentId, // Pass tournament ID if applicable
   });
 
   // ✅ Store game
@@ -221,7 +227,7 @@ export const handleGameRequestAccepted = async ({
   const response = {
     type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
     data: {
-      gameState,
+      gameState: encryptJSON(gameState),
     },
   };
 
@@ -233,29 +239,37 @@ export const handleGameRequestAccepted = async ({
     case GAME_TYPES.BATTLE:
       // await updateBattleStatusByRequestId(requestId, 'ONGOING');
       break;
-    
+
     case GAME_TYPES.TOURNAMENT:
       // Update tournament progress for both players
       if (request.tournamentId) {
         await Promise.all([
           User.updateOne(
-            { uid: dbUser.uid, 'tournamentProgress.tournamentId': request.tournamentId },
-            { 
-              $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbOpponent._id },
-              $set: { 'tournamentProgress.$.lastUpdated': new Date() }
-            }
+            {
+              uid: dbUser.uid,
+              'tournamentProgress.tournamentId': request.tournamentId,
+            },
+            {
+              $addToSet: {
+                'tournamentProgress.$.opponentsPlayed': dbOpponent._id,
+              },
+              $set: { 'tournamentProgress.$.lastUpdated': new Date() },
+            },
           ),
           User.updateOne(
-            { uid: dbOpponent.uid, 'tournamentProgress.tournamentId': request.tournamentId },
-            { 
+            {
+              uid: dbOpponent.uid,
+              'tournamentProgress.tournamentId': request.tournamentId,
+            },
+            {
               $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbUser._id },
-              $set: { 'tournamentProgress.$.lastUpdated': new Date() }
-            }
-          )
+              $set: { 'tournamentProgress.$.lastUpdated': new Date() },
+            },
+          ),
         ]);
       }
       break;
-    
+
     case GAME_TYPES.NORMAL:
     default:
       // No additional actions needed for normal games

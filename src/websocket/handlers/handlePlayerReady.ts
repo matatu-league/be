@@ -1,5 +1,6 @@
 import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
 import { WebSocketMessageType } from '../../types/messageTypes';
+import { encryptJSON } from '../../utils';
 import { manageAIMove } from '../aiPlayer';
 import {
   clients,
@@ -165,7 +166,7 @@ export const handlePlayerReady = async ({
           uid,
           stake: stake,
         });
-        
+
         console.log('======LOST FROM Player not ready')
 
         endGame({
@@ -192,7 +193,7 @@ export const handlePlayerReady = async ({
           gameId,
           currentTurn: gameState.currentTurn,
           turnExpiresAt,
-          gameState: newGameState,
+          gameState: encryptJSON(newGameState),
         },
       },
     });

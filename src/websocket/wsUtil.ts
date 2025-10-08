@@ -18,11 +18,14 @@ interface GameRequest {
 type PendingRequestsMap = Map<string, GameRequest>;
 
 // Centralized timeout tracking for all game-related timeouts
-const activeGameTimeouts = new Map<string, {
-  moveTimeout?: NodeJS.Timeout;
-  waitTimeout?: NodeJS.Timeout;
-  disconnectionTimeout?: NodeJS.Timeout;
-}>();
+const activeGameTimeouts = new Map<
+  string,
+  {
+    moveTimeout?: NodeJS.Timeout;
+    waitTimeout?: NodeJS.Timeout;
+    disconnectionTimeout?: NodeJS.Timeout;
+  }
+>();
 
 // Utility Functions
 interface NotifyExpiryProps {
@@ -93,9 +96,7 @@ interface HandleDisconnectProps {
   clients: ClientsMap;
 }
 
-export const handleDisconnect = async (
-  ws: ExtendedWebSocket,
-) => {
+export const handleDisconnect = async (ws: ExtendedWebSocket) => {
   if (ws?.uid) {
     clients.delete(ws.uid);
     console.log(`Player ${ws.uid} disconnected`);
@@ -104,13 +105,13 @@ export const handleDisconnect = async (
 };
 
 export const clearGameStateTimeouts = (
-  gameId: string, 
-  types: Array<'moveTimeout' | 'waitTimeout'> = ['moveTimeout', 'waitTimeout']
+  gameId: string,
+  types: Array<'moveTimeout' | 'waitTimeout'> = ['moveTimeout', 'waitTimeout'],
 ): void => {
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
 
-  types.forEach(type => {
+  types.forEach((type) => {
     if (gameState[type]) {
       clearTimeout(gameState[type]);
       gameState[type] = null;
@@ -124,20 +125,21 @@ export const clearGameStateTimeouts = (
  * Set a disconnection timeout for a game
  */
 export const setDisconnectionTimeout = (
-  gameId: string, 
-  uid: string, 
+  gameId: string,
+  uid: string,
   duration: number,
-  onTimeout: () => Promise<void>
+  onTimeout: () => Promise<void>,
 ): NodeJS.Timeout => {
   // Clear existing game state timeouts
   clearGameStateTimeouts(gameId);
 
   const disconnectionTimeout = setTimeout(onTimeout, duration);
+  const gameState = gameStates.get(gameId);
 
-  startTimeout(gameId)
+  startTimeout(gameId);
 
   // Also store in game state for backwards compatibility
-  const gameState = gameStates.get(gameId);
+
   if (gameState) {
     gameState.moveTimeout = disconnectionTimeout;
     gameState.waitTimeout = null;
@@ -146,13 +148,18 @@ export const setDisconnectionTimeout = (
     gameStates.set(gameId, gameState);
   }
 
-  console.log(`🕐 Disconnection timeout set for ${uid} in game ${gameId} - ${duration / 1000}s`);
+  console.log(
+    `🕐 Disconnection timeout set for ${uid} in game ${gameId} - ${
+      duration / 1000
+    }s`,
+  );
   return disconnectionTimeout;
 };
 
-
 export const startTimeout = (gameId: string) => {
   const gameState = gameStates.get(gameId);
+  console.log('====GAMESATES', gameStates);
+
   if (!gameState) return;
 
   const { currentTurn, players } = gameState;
@@ -180,6 +187,8 @@ export const startTimeout = (gameId: string) => {
       return;
     }
 
+    console.log('=====currentTurn==', players, currentTurn);
+
     const { uid, stake } = players[currentTurn];
 
     // Notify player about lost timeout
@@ -189,7 +198,7 @@ export const startTimeout = (gameId: string) => {
     });
 
     // End the game
-    console.log('======LOST FROM moveTimeout')
+    console.log('======LOST FROM moveTimeout');
     endGame({
       gameId,
       winner: opponentId,
@@ -201,7 +210,6 @@ export const startTimeout = (gameId: string) => {
     gameState.status = 'GAME_OVER';
     gameState.moveTimeout = null;
     gameStates.set(gameId, gameState);
-
   }, PLAY_TIMEOUT_DURATION);
 
   // Store timeout in gameState
@@ -214,8 +222,8 @@ export const startTimeout = (gameId: string) => {
 export const hasActiveTimeouts = (gameId: string): boolean => {
   const timeouts = activeGameTimeouts.get(gameId);
   if (!timeouts) return false;
-  
-  return Object.values(timeouts).some(timeout => timeout !== undefined);
+
+  return Object.values(timeouts).some((timeout) => timeout !== undefined);
 };
 
 /**
@@ -224,7 +232,7 @@ export const hasActiveTimeouts = (gameId: string): boolean => {
 export const getActiveTimeoutTypes = (gameId: string): string[] => {
   const timeouts = activeGameTimeouts.get(gameId);
   if (!timeouts) return [];
-  
+
   return Object.entries(timeouts)
     .filter(([_, timeout]) => timeout !== undefined)
     .map(([type]) => type);
@@ -297,6 +305,7 @@ export const findHighestAffordableStake = (levels: any[], balance: number) => {
 };
 
 export const sanitizeGameState = (gameState: GameState) => {
-  const { moveTimeout, waitTimeout, pausedMoveTimeRemaining, ...rest } = gameState;
+  const { moveTimeout, waitTimeout, pausedMoveTimeRemaining, ...rest } =
+    gameState;
   return rest;
 };
