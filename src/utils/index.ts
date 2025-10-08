@@ -13,6 +13,12 @@ export function encryptJSON(obj) {
   return Buffer.concat([iv, encrypted]).toString('base64'); // no tag
 }
 
+export const getTournamentStakeRequirement = async (tournamentId: string, baseAmount: number) => {
+  const tournament = await Tournament.findById(tournamentId).lean();
+  if (!tournament) return baseAmount; // fallback: at least 1 match
+  return baseAmount; 
+};
+
 export function decryptJSON(base64) {
   const data = Buffer.from(base64, 'base64');
   const iv = data.subarray(0, IV_LEN);
