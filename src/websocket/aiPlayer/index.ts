@@ -125,6 +125,10 @@ export const manageAIMove = async ({ ws, data }) => {
     gameState?.currentTurn.match('ai_bot') &&
     gameState?.status !== 'GAME_OVER'
   ) {
+    // Add random delay between 0 and 3000 ms
+    const delay = Math.floor(Math.random() * 3000);
+    await new Promise(resolve => setTimeout(resolve, delay));
+
     const moveData = await handleAIMove(gameState);
     await handleMove({ ws, data: moveData });
   }
