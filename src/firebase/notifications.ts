@@ -372,8 +372,8 @@ const sendGameRequestNotification = async ({
       type: 'GAME_REQUEST',
       gameType,
       tournamentId,
-      stake: stake.toString(),
-      entryFee: entryFee.toString(),
+      stake: stake?.toString(),
+      entryFee: entryFee?.toString(),
       requestId,
       user: {
         username: user.username,
