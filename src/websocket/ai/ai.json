@@ -196,7 +196,7 @@
       "pausedMoveTimeRemaining": 15,
       "turnExpiresAt": "2025-08-16T10:01:00.000Z",
       "waitTimeout": null,
-      "moveTimeout": null,
+      "waitTimeout": null,
       "stake": {
         "amount": 100,
         "currency": "₡"

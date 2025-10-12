@@ -109,7 +109,7 @@ export const handleMove = async ({
   if (!validationResult.isValid) {
     ws.send(
       JSON.stringify({
-        type: 'ERROR',
+        type: 'RESYNC',
         message: validationResult.error || 'Invalid move',
       }),
     );
@@ -216,7 +216,7 @@ export const handleMove = async ({
     gameState.chosenSuit = newSuit ?? null;
   }
 
-  const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
+  const { waitTimeout, ...cleanGameState } = gameState;
 
   Object.keys(gameState.players).forEach((playerId) => {
     const client = clients.get(playerId);

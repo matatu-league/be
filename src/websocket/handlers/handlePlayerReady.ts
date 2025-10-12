@@ -1,4 +1,3 @@
-import { sendGameLostTimeoutNotification } from '../../firebase/notifications';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { encryptJSON } from '../../utils';
 import { manageAIMove } from '../aiPlayer';
@@ -9,22 +8,8 @@ import {
   playerGameMap,
 } from '../state';
 import { WsProps } from '../types';
-import { broadcastToGame } from '../wsUtil';
-import { endGame } from './endGame';
-import pino from 'pino';
+import { broadcastToGame, startTimeout } from '../wsUtil';
 
-const logger = pino({
-  transport: {
-    target: 'pino-pretty',
-    options: {
-      colorize: true,
-      levelFirst: true,
-      translateTime: 'SYS:standard',
-      singleLine: false, // ensures multi-line output
-      hideObject: false  // don’t hide nested objects
-    }
-  }
-});
 
 interface HandleNoShowProps {
   gameId: string;
@@ -50,9 +35,9 @@ export const handleNoShow = async ({
   playerGameMap.delete(noShowPlayerId);
 
   // Clear any existing timeouts
-  if (gameState.moveTimeout) {
-    clearTimeout(gameState.moveTimeout);
-    gameState.moveTimeout = null;
+  if (gameState.waitTimeout) {
+    clearTimeout(gameState.waitTimeout);
+    gameState.waitTimeout = null;
   }
 
   if (gameState.waitTimeout) {
@@ -110,10 +95,7 @@ export const handlePlayerReady = async ({
   const turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
   const gameState = gameStates.get(gameId);
 
-
-  console.log('=======XXXXX==========');
   
-
   if (!gameState || !gameState.players[uid]) {
     ws.send(
       JSON.stringify({ type: 'ERROR', message: 'Invalid game or player' }),
@@ -133,7 +115,6 @@ export const handlePlayerReady = async ({
 
   // logger.info({ gameState }, '=======XXXXX========== Full game state');
 
-
   // If both players are ready and game hasn't started
   if (allPlayersReady && gameState?.status === 'ACTIVE') {
     gameState.status = 'STARTED';
@@ -145,43 +126,11 @@ export const handlePlayerReady = async ({
     });
 
     // Clear waiting timeout
-    if (gameState.waitTimeout) {
-      clearTimeout(gameState.waitTimeout);
-      gameState.waitTimeout = null;
-    }
+    startTimeout(gameId);
 
-    // Set move timeout (for player not making a move)
-    if (!gameState.moveTimeout) {
-      gameState.moveTimeout = setTimeout(() => {
-        const { currentTurn, players } = gameState;
-        const otherPlayer = Object.keys(players).find(
-          (id) => id !== currentTurn,
-        )!;
+    const { waitTimeout, ...newGameState } = gameState;
 
-        console.log(`Player ${currentTurn} timed out`);
-
-        const { uid, stake } = players[currentTurn];
-
-        sendGameLostTimeoutNotification({
-          uid,
-          stake: stake,
-        });
-
-        console.log('======LOST FROM Player not ready')
-
-        endGame({
-          gameId,
-          winner: otherPlayer,
-          loser: { uid, stake },
-          reason: 'TIMEOUT',
-        });
-      }, PLAY_TIMEOUT_DURATION);
-    }
-
-    const { moveTimeout, waitTimeout, ...newGameState } = gameState;
-
-
-    if(gameState.currentTurn.match('ai_bot')){
+    if (gameState.currentTurn.match('ai_bot')) {
       manageAIMove({ ws, data });
     }
     // Notify both players the game is starting

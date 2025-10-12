@@ -11,6 +11,7 @@ import { HandleIdentifyProps } from '../types';
 import User from '../../models/User';
 import {
   handleInGameReconnection,
+  handleReconnection,
   handleUserReconnection,
 } from '../heartbeatCleanup';
 import { encryptJSON } from '../../utils';
@@ -67,7 +68,9 @@ export const handleIdentify = async ({
     const client = clients.get(uid);
 
     if (gameId) {
-      handleInGameReconnection(uid, gameId, ws);
+      console.log('=====IDENTIFY RECONNECTED===', gameId);
+      return handleReconnection(uid, gameId);
+      // handleInGameReconnection(uid, gameId, ws);
     }
 
     if (!gameId) {

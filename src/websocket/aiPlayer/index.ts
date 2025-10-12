@@ -12,7 +12,7 @@ import { handleMove } from '../handlers/moves';
 export const GAME_TYPES = {
   NORMAL: 'NORMAL',
   TOURNAMENT: 'TOURNAMENT',
-  BATTLE: 'BATTLE'
+  BATTLE: 'BATTLE',
 };
 
 // Game expiration constants
@@ -31,12 +31,12 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
   if (game.waitTimeout) {
     clearTimeout(game.waitTimeout);
   }
-  if (game.moveTimeout) {
-    clearTimeout(game.moveTimeout);
+  if (game.waitTimeout) {
+    clearTimeout(game.waitTimeout);
   }
 
   // Remove players from playerGameMap
-  Object.keys(game.players).forEach(playerId => {
+  Object.keys(game.players).forEach((playerId) => {
     playerGameMap.delete(playerId);
   });
 
@@ -82,11 +82,13 @@ export const runGameGarbageCollection = () => {
   const now = Date.now();
   let cleanedCount = 0;
 
-  console.log(`Running game garbage collection at ${new Date(now).toISOString()}`);
+  console.log(
+    `Running game garbage collection at ${new Date(now).toISOString()}`,
+  );
 
   for (const [gameId, game] of gameStates.entries()) {
     const { expired, reason } = isGameExpired(game);
-    
+
     if (expired) {
       cleanupGame(gameId, reason);
       cleanedCount++;
@@ -97,7 +99,9 @@ export const runGameGarbageCollection = () => {
     console.log(`Garbage collection: cleaned up ${cleanedCount} games`);
   }
 
-  console.log(`Active games: ${gameStates.size}, Active players: ${playerGameMap.size}`);
+  console.log(
+    `Active games: ${gameStates.size}, Active players: ${playerGameMap.size}`,
+  );
 };
 
 // Start periodic garbage collection
@@ -127,7 +131,7 @@ export const manageAIMove = async ({ ws, data }) => {
   ) {
     // Add random delay between 300 and 3000 ms
     const delay = 300 + Math.floor(Math.random() * (4000 - 300));
-    await new Promise(resolve => setTimeout(resolve, delay));
+    await new Promise((resolve) => setTimeout(resolve, delay));
 
     const moveData = await handleAIMove(gameState);
     await handleMove({ ws, data: moveData });
@@ -153,16 +157,18 @@ export const handleAIGameRequest = async ({
 
   // Check if player is already in a game
   const existingGameId = playerGameMap.get(humanPlayerId);
-  
+
   if (existingGameId) {
     const existingGame = gameStates.get(existingGameId);
-    
+
     // Clean up expired/completed games
     if (existingGame) {
       const { expired, reason } = isGameExpired(existingGame);
-      
+
       if (expired) {
-        console.log(`Cleaning up expired game ${existingGameId} for player ${humanPlayerId}: ${reason}`);
+        console.log(
+          `Cleaning up expired game ${existingGameId} for player ${humanPlayerId}: ${reason}`,
+        );
         cleanupGame(existingGameId, reason);
       } else {
         // Game is still active, don't allow new game
@@ -172,8 +178,8 @@ export const handleAIGameRequest = async ({
             message: 'Already in an active game',
             data: {
               gameId: existingGameId,
-              gameStatus: existingGame.status
-            }
+              gameStatus: existingGame.status,
+            },
           }),
         );
         return;
@@ -225,17 +231,19 @@ export const handleAIGameRequest = async ({
   }
 
   // Use entryFee for tournaments, stake for normal games
-  const stake: GameStake = gameType === GAME_TYPES.TOURNAMENT 
-    ? { amount: data.entryFee, charge: data.charge || 0 }
-    : data.stake;
+  const stake: GameStake =
+    gameType === GAME_TYPES.TOURNAMENT
+      ? { amount: data.entryFee, charge: data.charge || 0 }
+      : data.stake;
 
   if (!stake || typeof stake.amount === 'undefined') {
     ws.send(
       JSON.stringify({
         type: 'ERROR',
-        message: gameType === GAME_TYPES.TOURNAMENT 
-          ? 'Entry fee is required' 
-          : 'Stake is required',
+        message:
+          gameType === GAME_TYPES.TOURNAMENT
+            ? 'Entry fee is required'
+            : 'Stake is required',
       }),
     );
     return;
@@ -243,8 +251,6 @@ export const handleAIGameRequest = async ({
 
   let userCanUseLife = false;
   let requiredAmount = stake.amount;
-
-  console.log('==requiredAmount==', requiredAmount);
 
   try {
     const dbUser = await User.findOne({ uid: humanPlayerId }).lean();
@@ -268,7 +274,8 @@ export const handleAIGameRequest = async ({
       const userHasBalance = dbUser.balance >= totalCost;
 
       if (!userHasBalance && !userCanUseLife) {
-        const gameTypeLabel = gameType === GAME_TYPES.TOURNAMENT ? 'tournament' : 'game';
+        const gameTypeLabel =
+          gameType === GAME_TYPES.TOURNAMENT ? 'tournament' : 'game';
         ws.send(
           JSON.stringify({
             type: 'ERROR',
@@ -350,7 +357,7 @@ export const handleAIGameRequest = async ({
     playerGameMap.set(aiPlayer.uid, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
 
-    const { waitTimeout, moveTimeout, ...cleanGameState } = gameState;
+    const { waitTimeout, ...cleanGameState } = gameState;
 
     // Send response to human player
     setTimeout(() => {
@@ -361,20 +368,25 @@ export const handleAIGameRequest = async ({
             gameState: encryptJSON(cleanGameState),
             gameType,
             tournamentId,
-            entryFee: gameType === GAME_TYPES.TOURNAMENT ? data.entryFee : undefined,
+            entryFee:
+              gameType === GAME_TYPES.TOURNAMENT ? data.entryFee : undefined,
           },
         }),
       );
     }, 1000);
-    
-    const gameTypeLabel = gameType === GAME_TYPES.TOURNAMENT 
-      ? `Tournament (${tournamentId})` 
-      : gameType || 'AI';
-    
-    console.log(`${gameTypeLabel} game created: ${gameState.gameId} vs ${aiPlayer.username}`);
+
+    const gameTypeLabel =
+      gameType === GAME_TYPES.TOURNAMENT
+        ? `Tournament (${tournamentId})`
+        : gameType || 'AI';
+
+    console.log(
+      `${gameTypeLabel} game created: ${gameState.gameId} vs ${aiPlayer.username}`,
+    );
   } catch (error) {
     console.error(`Error creating AI game:`, error);
-    const gameTypeLabel = gameType === GAME_TYPES.TOURNAMENT ? 'tournament' : 'AI game';
+    const gameTypeLabel =
+      gameType === GAME_TYPES.TOURNAMENT ? 'tournament' : 'AI game';
     ws.send(
       JSON.stringify({
         type: 'ERROR',

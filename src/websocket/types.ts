@@ -200,7 +200,7 @@ export interface GameState {
   pausedMoveTimeRemaining?: number;
   turnExpiresAt?: number;
   waitTimeout?: NodeJS.Timeout | null;
-  moveTimeout?: NodeJS.Timeout | null;
+  currentTimeoutId?: string | null;
   stake: GameStake;
   activePenaltyCount: number;
   gameType: 'NORMAL' | 'TOURNAMENT';

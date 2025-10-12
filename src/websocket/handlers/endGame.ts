@@ -110,9 +110,9 @@ export const endGame = async ({
     playerGameMap.delete(loser.uid);
   }
 
-  if (gameState.moveTimeout) {
-    clearTimeout(gameState.moveTimeout);
-    gameState.moveTimeout = null;
+  if (gameState.waitTimeout) {
+    clearTimeout(gameState.waitTimeout);
+    gameState.waitTimeout = null;
   }
 
   if (gameState.waitTimeout) {
@@ -229,7 +229,9 @@ export const endGame = async ({
 
         if (tournamentCompleted && grandPrizeAwarded && tournament.grandPrize) {
           winnerUser.balance += tournament.grandPrize.value;
-          console.log(`Grand prize of ${tournament.grandPrize} awarded to ${winnerUser.uid}`);
+          console.log(
+            `Grand prize of ${tournament.grandPrize} awarded to ${winnerUser.uid}`,
+          );
         }
       }
     }
@@ -307,18 +309,6 @@ export const endGame = async ({
       await loserUser.save();
     }
 
-    console.log('=============CONTINUATION CHECK===============', {
-      isMatchComplete,
-      tournamentCompleted,
-      gameType,
-      hasTournamentData: !!tournamentData,
-      hasLoser: !!loser?.uid,
-      hasWinnerUser: !!winnerUser,
-      hasLoserUser: !!loserUser,
-      currentScores,
-      requiredWins,
-    });
-
     const shouldContinueTournament =
       !isMatchComplete &&
       !tournamentCompleted &&
@@ -347,15 +337,6 @@ export const endGame = async ({
         gameType,
       );
     } else {
-      console.log('=============NO CONTINUATION NEEDED===============', {
-        reason: isMatchComplete
-          ? 'Match Complete'
-          : tournamentCompleted
-          ? 'Tournament Complete'
-          : 'Other',
-        isMatchComplete,
-        tournamentCompleted,
-      });
     }
   } catch (err) {
     console.error('Failed to update balances:', err);
@@ -432,8 +413,11 @@ export const endGame = async ({
   };
 
   const allPlayers = Object.keys(gameState.players);
-  const { moveTimeout, waitTimeout, ...safeGameState } = gameState;
-  gameStates.delete(gameId);
+  const { waitTimeout, ...safeGameState } = gameState;
+
+  setTimeout(() => {
+    gameStates.delete(gameId);
+  }, 35000);
 
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);

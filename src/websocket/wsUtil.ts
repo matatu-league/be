@@ -21,9 +21,7 @@ type PendingRequestsMap = Map<string, GameRequest>;
 const activeGameTimeouts = new Map<
   string,
   {
-    moveTimeout?: NodeJS.Timeout;
     waitTimeout?: NodeJS.Timeout;
-    disconnectionTimeout?: NodeJS.Timeout;
   }
 >();
 
@@ -106,7 +104,7 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
 
 export const clearGameStateTimeouts = (
   gameId: string,
-  types: Array<'moveTimeout' | 'waitTimeout'> = ['moveTimeout', 'waitTimeout'],
+  types: Array<'waitTimeout'> = ['waitTimeout'],
 ): void => {
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
@@ -121,53 +119,15 @@ export const clearGameStateTimeouts = (
   gameStates.set(gameId, gameState);
 };
 
-/**
- * Set a disconnection timeout for a game
- */
-export const setDisconnectionTimeout = (
-  gameId: string,
-  uid: string,
-  duration: number,
-  onTimeout: () => Promise<void>,
-): NodeJS.Timeout => {
-  // Clear existing game state timeouts
-  clearGameStateTimeouts(gameId);
-
-  const disconnectionTimeout = setTimeout(onTimeout, duration);
-  const gameState = gameStates.get(gameId);
-
-  startTimeout(gameId);
-
-  // Also store in game state for backwards compatibility
-
-  if (gameState) {
-    gameState.moveTimeout = disconnectionTimeout;
-    gameState.waitTimeout = null;
-    gameState.turnExpiresAt = Date.now() + duration;
-    gameState.status = 'SUSPENDED';
-    gameStates.set(gameId, gameState);
-  }
-
-  console.log(
-    `🕐 Disconnection timeout set for ${uid} in game ${gameId} - ${
-      duration / 1000
-    }s`,
-  );
-  return disconnectionTimeout;
-};
-
 export const startTimeout = (gameId: string) => {
   const gameState = gameStates.get(gameId);
-  console.log('====GAMESATES', gameStates);
 
   if (!gameState) return;
 
-  const { currentTurn, players } = gameState;
-
-  // Clear any existing moveTimeout
-  if (gameState.moveTimeout) {
-    clearTimeout(gameState.moveTimeout);
-    gameState.moveTimeout = null;
+  // Clear any existing waitTimeout
+  if (gameState.waitTimeout) {
+    clearTimeout(gameState.waitTimeout);
+    gameState.waitTimeout = null;
   }
 
   // Only start timeout if game is active
@@ -176,20 +136,43 @@ export const startTimeout = (gameId: string) => {
   // Set turn expiry timestamp
   gameState.turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
 
-  // Start new moveTimeout
-  const moveTimeout = setTimeout(() => {
-    // Prevent duplicate endGame execution
-    if (gameState.status === 'GAME_OVER') return;
+  // Generate a unique timeout ID to track this specific timeout
+  const timeoutId = generateId();
+  gameState.currentTimeoutId = timeoutId;
 
-    const opponentId = Object.keys(players).find((id) => id !== currentTurn);
+  // Start new waitTimeout
+  const waitTimeout = setTimeout(() => {
+    // Re-fetch the latest game state to avoid stale closure issues
+    const latestGameState = gameStates.get(gameId);
+
+    // Check if this timeout is still the active one
+    if (!latestGameState || latestGameState.currentTimeoutId !== timeoutId) {
+      console.log(`Timeout ${timeoutId} cancelled - newer timeout exists`);
+      return;
+    }
+
+    // Prevent duplicate endGame execution
+    if (latestGameState.status === 'GAME_OVER') {
+      console.log(`Timeout ${timeoutId} cancelled - game already over`);
+      return;
+    }
+
+    const opponentId = Object.keys(latestGameState.players).find(
+      (id) => id !== latestGameState.currentTurn,
+    );
+
     if (!opponentId) {
       console.error('No opponent found on timeout');
       return;
     }
 
-    console.log('=====currentTurn==', players, currentTurn);
+    console.log(
+      '=====currentTurn==',
+      latestGameState.players,
+      latestGameState.currentTurn,
+    );
 
-    const { uid, stake } = players[currentTurn];
+    const { uid, stake } = latestGameState.players[latestGameState.currentTurn];
 
     // Notify player about lost timeout
     sendGameLostTimeoutNotification({
@@ -198,7 +181,7 @@ export const startTimeout = (gameId: string) => {
     });
 
     // End the game
-    console.log('======LOST FROM moveTimeout');
+    console.log('======LOST FROM waitTimeout', timeoutId);
     endGame({
       gameId,
       winner: opponentId,
@@ -206,14 +189,15 @@ export const startTimeout = (gameId: string) => {
       reason: 'TIMEOUT',
     });
 
-    // Mark the game as over
-    gameState.status = 'GAME_OVER';
-    gameState.moveTimeout = null;
-    gameStates.set(gameId, gameState);
+    // Mark the game as over and clear timeout tracking
+    latestGameState.status = 'GAME_OVER';
+    latestGameState.waitTimeout = null;
+    latestGameState.currentTimeoutId = null;
+    gameStates.set(gameId, latestGameState);
   }, PLAY_TIMEOUT_DURATION);
 
   // Store timeout in gameState
-  gameState.moveTimeout = moveTimeout;
+  gameState.waitTimeout = waitTimeout;
   gameStates.set(gameId, gameState);
 };
 /**
@@ -305,7 +289,6 @@ export const findHighestAffordableStake = (levels: any[], balance: number) => {
 };
 
 export const sanitizeGameState = (gameState: GameState) => {
-  const { moveTimeout, waitTimeout, pausedMoveTimeRemaining, ...rest } =
-    gameState;
+  const { waitTimeout, ...rest } = gameState;
   return rest;
 };

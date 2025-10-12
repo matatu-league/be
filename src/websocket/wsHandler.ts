@@ -59,20 +59,20 @@ const handleEmojiMessage = (data: any) => {
 };
 
 // Connection cleanup handler
-const handleConnectionCleanup = (ws: ExtendedWebSocket, reason: string) => {
-  clearPongTimeout(ws);
+// const handleConnectionCleanup = (ws: ExtendedWebSocket, reason: string) => {
+//   clearPongTimeout(ws);
   
-  if (ws.uid) {
-    handleUserDisconnection(ws.uid, reason);
-  } else {
-    // No UID (unauthenticated/never identified), just hard cleanup
-    try {
-      ws.terminate();
-    } catch (err) {
-      console.error('Error terminating untracked socket:', err);
-    }
-  }
-};
+//   if (ws.uid) {
+//     handleUserDisconnection(ws.uid, reason);
+//   } else {
+//     // No UID (unauthenticated/never identified), just hard cleanup
+//     try {
+//       ws.terminate();
+//     } catch (err) {
+//       console.error('Error terminating untracked socket:', err);
+//     }
+//   }
+// };
 
 // Message handler registry - eliminates the large switch statement
 type MessageHandler = (props: { ws: ExtendedWebSocket; data: any }) => Promise<void> | void;
@@ -153,9 +153,9 @@ export const handleWebSocketConnection = (ws: ExtendedWebSocket) => {
   ws.isAlive = true;
 
   // Handle connection close with proper cleanup
-  ws.on('close', () => {
-    handleConnectionCleanup(ws, 'Socket closed');
-  });
+  // ws.on('close', () => {
+  //   handleConnectionCleanup(ws, 'Socket closed');
+  // });
 
   // Handle connection errors
   ws.on('error', (error) => {
@@ -181,7 +181,7 @@ export {
   sendErrorResponse,
   sendHeartbeatAck,
   handleEmojiMessage,
-  handleConnectionCleanup,
+  // handleConnectionCleanup,
   processMessage,
   handleMessageError,
   messageHandlers

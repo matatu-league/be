@@ -8,6 +8,7 @@ import {
   PlayerInfo,
   GameStake,
 } from '../websocket/types';
+import { ObjectId } from 'mongodb';
 
 export interface GameInitializationResult {
   gameState: GameState;
@@ -39,10 +40,7 @@ const JOKERS: CardType[] = [
 
 // Helper function to generate game ID
 function generateId(): string {
-  return (
-    Math.random().toString(36).substring(2, 15) +
-    Math.random().toString(36).substring(2, 15)
-  );
+  return new ObjectId().toString();
 }
 
 // Main Function - Modified for normal distribution
@@ -157,11 +155,6 @@ export async function initializeDeck({
     isBattle,
     actions: [],
   };
-  console.log(
-    '=====gameState=======',
-    opponent.uid,
-    gameState.players[opponent.uid],
-  );
 
   return { gameState };
 }
