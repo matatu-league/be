@@ -7,6 +7,7 @@ import { encryptJSON, getTournamentStakeRequirement } from '../../utils';
 import User from '../../models/User';
 import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
+import { createGameSession } from '../../models/GameSession';
 
 // Game type constants
 export const GAME_TYPES = {
@@ -209,7 +210,7 @@ export const handleAIGameRequest = async ({
       return;
     }
 
-    if (!data.entryFee || typeof data.entryFee !== 'number') {
+    if (!data.stake) {
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -219,7 +220,7 @@ export const handleAIGameRequest = async ({
       return;
     }
 
-    if (data.entryFee < 0) {
+    if (data.stake.amount < 0) {
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -230,13 +231,9 @@ export const handleAIGameRequest = async ({
     }
   }
 
-  // Use entryFee for tournaments, stake for normal games
-  const stake: GameStake =
-    gameType === GAME_TYPES.TOURNAMENT
-      ? { amount: data.entryFee, charge: data.charge || 0 }
-      : data.stake;
+  const stake: GameStake = data.stake;
 
-  if (!stake || typeof stake.amount === 'undefined') {
+  if (!stake) {
     ws.send(
       JSON.stringify({
         type: 'ERROR',
@@ -343,8 +340,7 @@ export const handleAIGameRequest = async ({
       },
       userCanUseLife,
       gameType,
-      tournamentId,
-      entryFee: gameType === GAME_TYPES.TOURNAMENT ? data.entryFee : undefined,
+      tournamentId
     };
 
     const { gameState } = await initializeDeck(gameInitData);
@@ -367,12 +363,14 @@ export const handleAIGameRequest = async ({
           data: { 
             gameState: encryptJSON(cleanGameState),
             gameType,
-            tournamentId,
-            entryFee:
-              gameType === GAME_TYPES.TOURNAMENT ? data.entryFee : undefined,
+            tournamentId
           },
         }),
       );
+      createGameSession(gameState).catch(err => {
+        console.error('Failed to persist game state:', err);
+      });
+    
     }, 1000);
 
     const gameTypeLabel =

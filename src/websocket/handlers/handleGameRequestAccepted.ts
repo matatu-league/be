@@ -1,5 +1,6 @@
 // import { updateBattleStatusByRequestId } from '../../controllers/battle.controller';
 // @ts-nocheck
+import { createGameSession, updateGameSession } from '../../models/GameSession';
 import User from '../../models/User';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { encryptJSON } from '../../utils';
@@ -223,6 +224,7 @@ export const handleGameRequestAccepted = async ({
   playerGameMap.set(dbUser.uid, gameState.gameId);
   playerGameMap.set(dbOpponent.uid, gameState.gameId);
   gameStates.set(gameState.gameId, gameState);
+  
 
   const response = {
     type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
@@ -233,6 +235,10 @@ export const handleGameRequestAccepted = async ({
 
   fromPlayer.ws.send(JSON.stringify(response));
   toPlayer.ws.send(JSON.stringify(response));
+
+  createGameSession(gameState).catch(err => {
+    console.error('Failed to persist game state:', err);
+  });
 
   // Handle different game type specific actions
   switch (gameType) {

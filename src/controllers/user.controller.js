@@ -124,7 +124,7 @@ export const ensureUserTournamentProgress = async (user) => {
           $push: { tournamentProgress: tournamentProgress }
         },
         { new: true }
-      ).populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat entryFee levelNames');
+      ).populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames');
       
       console.log(`✅ Added public tournament progress for user: ${cleanedUser.username}`);
       return updatedUser;
@@ -132,7 +132,7 @@ export const ensureUserTournamentProgress = async (user) => {
     
     // User already has tournament progress, just populate the data with all fields
     return await User.findById(cleanedUser._id)
-      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat entryFee levelNames');
+      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames');
       
   } catch (error) {
     console.error('❌ Error ensuring user tournament progress:', error);
@@ -148,7 +148,7 @@ export const getUserTournaments = async (user) => {
     
     // Ensure user has tournament progress populated - include all tournament fields including levelNames
     const userWithTournaments = await User.findById(cleanedUser._id)
-      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat entryFee levelNames');
+      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames');
 
     if (!userWithTournaments || !userWithTournaments.tournamentProgress) {
       return [];
@@ -172,7 +172,7 @@ export const getUserTournaments = async (user) => {
           levelNames: levelNames, // ✅ Add level names array
           tournamentCount: tournament.levels, // ✅ Add tournament total levels as tournamentCount
           matchFormat: tournament.matchFormat || 3, // Default to 3 if not set
-          entryFee: tournament.entryFee || 100, // Default to 100 if not set
+          stake: tournament.stake, // Default to 100 if not set
           status: tournament.status,
           currentLevel: progress.currentLevel,
           opponentsPlayed: progress.opponentsPlayed,
@@ -370,6 +370,7 @@ export const addUserToTournament = async (userId, tournamentId) => {
   try {
     const tournament = await Tournament.findById(tournamentId);
     if (!tournament) {
+      console.log('==addUserToTournament===',tournamentId)
       throw new Error('Tournament not found');
     }
 

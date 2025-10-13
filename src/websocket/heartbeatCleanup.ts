@@ -7,9 +7,8 @@ import {
 } from './state';
 import { ExtendedWebSocket } from './types';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
-import { endGame } from './handlers/endGame';
-import { sendGameLostTimeoutNotification } from '../firebase/notifications';
 import { broadcastToGame, startTimeout } from './wsUtil';
+import { cleanupOldGames, populateGameStatesFromDB } from '../models/GameSession';
 
 const PING_INTERVAL = 3000;
 const PONG_TIMEOUT = 5000;
@@ -18,6 +17,11 @@ let pingInterval: NodeJS.Timeout | null = null;
 
 export const startHeartbeatCleanup = (): void => {
   console.log('🚀 Starting heartbeat system...');
+
+  cleanupOldGames()
+
+  populateGameStatesFromDB()
+  
 
   pingInterval = setInterval(() => {
     clients.forEach((playerData, uid) => {
@@ -166,15 +170,16 @@ export const handleReconnection = (uid: string, gameId: string): void => {
   // Send to reconnected player first
   const { waitTimeout, ...cleanGameState } = gameState;
 
+  console.log(
+    '========PLAYER_RECONNECTED',
+    cleanGameState.players,
+    cleanGameState.actions,
+  );
+
   broadcastToGame({
     gameId,
     message: {
       type: 'PLAYER_RECONNECTED',
-      reconnectedPlayer: uid,
-      gameStatus: 'PLAYING',
-      turnExpiresAt: gameState.turnExpiresAt,
-      currentTurn: gameState.currentTurn,
-      message: `Player reconnected. Game resumed.`,
       data: { gameState: cleanGameState },
     },
   });

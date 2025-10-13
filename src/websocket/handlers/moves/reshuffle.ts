@@ -48,8 +48,8 @@ function validateDrawActions(
         `Expected { v: ${cardFromTop?.v}, s: ${cardFromTop?.s} }`,
         `Got { v: ${action.v}, s: ${action.s} }`
       );
+      return false
     }
-    
     return matches;
   });
 }

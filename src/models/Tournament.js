@@ -14,10 +14,10 @@ const tournamentSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, unique: true },
     type: { type: String, enum: ['public', 'private'], default: 'public' },
-    userId: { 
-      type: mongoose.Schema.Types.ObjectId, 
-      ref: 'User', 
-      default: null 
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     }, // required only for private
     allowedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], // only for private
 
@@ -53,11 +53,22 @@ const tournamentSchema = new mongoose.Schema(
       type: { type: String, enum: ['coins', 'points', 'item'], required: true },
       value: { type: Number, required: true },
     },
-    entryFee: {
-      type: Number,
-      required: true,
-      default: 1000,
-      min: 0,
+    stake: {
+      charge: {
+        type: Number,
+        required: true,
+        min: 0,
+      },
+      amount: {
+        type: Number,
+        required: true,
+        min: 0,
+      },
+      points: {
+        type: Number,
+        required: true,
+        min: 0,
+      },
     },
     status: {
       type: String,

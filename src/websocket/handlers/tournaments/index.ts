@@ -9,7 +9,7 @@ import {
   pendingRequests,
   playerGameMap,
 } from '../../state';
-import { WsRequestProps } from '../../types';
+import { GameStake, WsRequestProps } from '../../types';
 import { generateId } from '../../wsUtil';
 import { handleAIGameRequest } from '../../aiPlayer';
 
@@ -38,7 +38,7 @@ interface TournamentRequestData {
   level?: number;
   tournamentData?: {
     tournamentName?: string;
-    entryFee?: number;
+    stake?: GameStake;
     grandPrize?: {
       value: number;
       type: string;
@@ -77,7 +77,7 @@ interface TournamentData {
   levels: number;
   levelNames: string[];
   matchFormat: number;
-  entryFee: number;
+  stake: GameStake;
   grandPrize: {
     type: string;
     value: number;
@@ -104,15 +104,16 @@ async function getTournamentById(
   try {
     const tournament = await Tournament.findById(tournamentId).lean();
     if (!tournament) {
+      console.log('=====',tournamentId)
       console.error(`Tournament not found: ${tournamentId}`);
       return null;
     }
 
     // Check if tournament is active
-    if (tournament.status !== 'active') {
-      console.error(`Tournament is not active: ${tournamentId}`);
-      return null;
-    }
+    // if (tournament.status !== 'active') {
+    //   console.error(`Tournament is not active: ${tournamentId}`);
+    //   return null;
+    // }
 
     return {
       _id: tournament._id.toString(),
@@ -123,7 +124,7 @@ async function getTournamentById(
       levels: tournament.levels || 7,
       levelNames: tournament.levelNames || [],
       matchFormat: tournament.matchFormat || 3,
-      entryFee: tournament.entryFee || 0,
+      stake: tournament.stake,
       grandPrize: tournament.grandPrize,
       status: tournament.status,
       invitationCode: tournament.invitationCode,
@@ -178,15 +179,7 @@ async function getUserWithTournamentData(
   }
 }
 
-/**
- * Calculate total required credits based on match format
- */
-function calculateTotalRequiredCredits(
-  entryFee: number,
-  matchFormat: number,
-): number {
-  return entryFee * matchFormat;
-}
+
 
 /**
  * Validate user eligibility for tournament
@@ -198,20 +191,14 @@ function validateUserEligibility(
   eligible: boolean;
   reason?: string;
   userBalance: number;
-  requiredCredits: number;
 } {
-  const requiredCredits = calculateTotalRequiredCredits(
-    tournament.entryFee,
-    tournament.matchFormat,
-  );
 
   // Check balance
-  if (user.balance < requiredCredits) {
+  if (user.balance < (tournament.stake.amount + tournament.stake.charge)) {
     return {
       eligible: false,
-      reason: `Insufficient balance. You need ${requiredCredits} coins (${tournament.matchFormat} games × ${tournament.entryFee} coins), but you have ${user.balance} coins`,
-      userBalance: user.balance,
-      requiredCredits,
+      reason: `Insufficient balance. You need but you have ${user.balance} coins`,
+      userBalance: user.balance
     };
   }
 
@@ -220,8 +207,7 @@ function validateUserEligibility(
     return {
       eligible: false,
       reason: 'You are already in a game',
-      userBalance: user.balance,
-      requiredCredits,
+      userBalance: user.balance
     };
   }
 
@@ -232,7 +218,6 @@ function validateUserEligibility(
         eligible: false,
         reason: 'You are not allowed to join this private tournament',
         userBalance: user.balance,
-        requiredCredits,
       };
     }
   }
@@ -240,7 +225,6 @@ function validateUserEligibility(
   return {
     eligible: true,
     userBalance: user.balance,
-    requiredCredits,
   };
 }
 
@@ -268,10 +252,7 @@ async function findTournamentOpponents(
   tournament: TournamentData,
 ): Promise<TournamentOpponent[]> {
   try {
-    const requiredCredits = calculateTotalRequiredCredits(
-      tournament.entryFee,
-      tournament.matchFormat,
-    );
+    const requiredCredits = tournament.stake.amount + tournament.stake.charge
 
     // Get opponents played by requesting user
     const requestingUserTournamentProgress =
@@ -400,10 +381,7 @@ async function sendTournamentRequestsToAll(
 ): Promise<{ broadcastId: string; sentRequestIds: string[] }> {
   const broadcastId = generateId();
   const sentRequestIds: string[] = [];
-  const requiredCredits = calculateTotalRequiredCredits(
-    tournament.entryFee,
-    tournament.matchFormat,
-  );
+  const requiredCredits = tournament.stake.amount + tournament.stake.charge
 
   // Send requests to all eligible opponents
   for (const opponent of eligibleOpponents) {
@@ -433,7 +411,7 @@ async function sendTournamentRequestsToAll(
               username: opponent.username,
               avatar: opponent.avatar,
             },
-            entryFee: tournament.entryFee,
+            stake: tournament.stake,
             expiresAt,
             tournamentId: tournament._id,
             gameType: GAME_TYPES.TOURNAMENT,
@@ -456,7 +434,7 @@ async function sendTournamentRequestsToAll(
       pendingRequests.set(requestId, {
         user,
         opponent,
-        entryFee: tournament.entryFee,
+        stake: tournament.stake,
         tournamentId: tournament._id,
         gameType: GAME_TYPES.TOURNAMENT,
         timestamp: Date.now(),
@@ -465,6 +443,7 @@ async function sendTournamentRequestsToAll(
       });
 
       const opponentClient = clients.get(opponent.uid);
+      //TODO: Remove it
       if (opponentClient) {
         opponentClient.ws.send(
           JSON.stringify({
@@ -485,7 +464,7 @@ async function sendTournamentRequestsToAll(
                 username: opponent.username,
                 avatar: opponent.avatar,
               },
-              entryFee: tournament.entryFee,
+              stake: tournament.stake,
               gameType: GAME_TYPES.TOURNAMENT,
               expiresAt,
             },
@@ -498,7 +477,7 @@ async function sendTournamentRequestsToAll(
       await sendGameRequestNotification({
         uid: user.uid,
         requestId,
-        entryFee: tournament.entryFee,
+        stake: tournament.stake,
         tournamentId: tournament._id,
         gameType: GAME_TYPES.TOURNAMENT,
       });
@@ -579,7 +558,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     // Get user data with tournament progress (SINGLE DB QUERY)
     const userWithData = await getUserWithTournamentData(user.uid);
     if (!userWithData) {
-      ws.send(
+      ws.send( 
         JSON.stringify({
           type: 'ERROR',
           message: 'User not found',
@@ -591,6 +570,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     // Get tournament data
     const tournament = await getTournamentById(tournamentId);
     if (!tournament) {
+      console.log('=====',tournamentId)
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -602,8 +582,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
 
     // Validate tournament eligibility
     const eligibilityCheck = validateUserEligibility(userWithData, tournament);
-
-    console.log('====eligibilityCheck ========', eligibilityCheck);
 
     if (!eligibilityCheck.eligible) {
       ws.send(
@@ -876,7 +854,7 @@ export const handleTournamentAcceptance = async ({
             requestId,
             opponent: request.opponent,
             tournamentId: request.tournamentId,
-            entryFee: request.entryFee,
+            stake: request.stake,
             gameType: GAME_TYPES.TOURNAMENT,
           },
         }),
@@ -890,7 +868,7 @@ export const handleTournamentAcceptance = async ({
           requestId,
           opponent: request.user,
           tournamentId: request.tournamentId,
-          entryFee: tournament.entryFee,
+          stake: tournament.stake,
           gameType: GAME_TYPES.TOURNAMENT,
         },
       }),

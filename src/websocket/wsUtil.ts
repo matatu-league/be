@@ -6,6 +6,7 @@ import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
 import { sendGameLostTimeoutNotification } from '../firebase/notifications';
 import { ObjectId } from 'mongodb';
+import { deleteGameSession, updateGameSession } from '../models/GameSession';
 
 interface GameRequest {
   from: string;
@@ -117,6 +118,31 @@ export const clearGameStateTimeouts = (
   });
 
   gameStates.set(gameId, gameState);
+  deleteGameSession(gameId).catch(err => {
+    console.error('Failed to persist game state:', err);
+  });  
+};
+
+export const clearAllTimeoutsForGame = (gameId: string): void => {
+  const gameState = gameStates.get(gameId);
+  if (!gameState) return;
+
+  if (gameState.waitTimeout) {
+    clearTimeout(gameState.waitTimeout);
+    delete gameState.waitTimeout;
+  }
+
+  if (gameState.currentTimeoutId) {
+    clearTimeout(gameState.currentTimeoutId);
+    delete gameState.currentTimeoutId;
+  }
+
+  gameStates.set(gameId, gameState);
+  deleteGameSession(gameId).catch(err => {
+    console.error('Failed to persist game state:', err);
+  });  
+
+  console.log(`🧹 Cleared all timeouts for game ${gameId}`);
 };
 
 export const startTimeout = (gameId: string) => {
@@ -166,12 +192,6 @@ export const startTimeout = (gameId: string) => {
       return;
     }
 
-    console.log(
-      '=====currentTurn==',
-      latestGameState.players,
-      latestGameState.currentTurn,
-    );
-
     const { uid, stake } = latestGameState.players[latestGameState.currentTurn];
 
     // Notify player about lost timeout
@@ -194,11 +214,17 @@ export const startTimeout = (gameId: string) => {
     latestGameState.waitTimeout = null;
     latestGameState.currentTimeoutId = null;
     gameStates.set(gameId, latestGameState);
+    updateGameSession(gameState).catch(err => {
+      console.error('Failed to persist game state:', err);
+    });  
   }, PLAY_TIMEOUT_DURATION);
 
   // Store timeout in gameState
   gameState.waitTimeout = waitTimeout;
   gameStates.set(gameId, gameState);
+  updateGameSession(gameState).catch(err => {
+    console.error('Failed to persist game state:', err);
+  });  
 };
 /**
  * Check if a game has any active timeouts

@@ -12,7 +12,7 @@ import {
   handleTournamentContinuation,
 } from './tournaments/updateTournamentProgress';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
-import { validateNewStake } from '../wsUtil';
+import { clearAllTimeoutsForGame, validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 import { WebSocket } from 'ws';
 
@@ -59,11 +59,8 @@ const getRequiredWins = (matchFormat: number): number => {
 };
 
 const updateUserBalances = async (
-  gameState,
   winner,
   loser,
-  reason,
-  isNoShowScenario,
 ) => {
   const userPromises = [
     User.findOne({ uid: winner }).select(
@@ -110,15 +107,7 @@ export const endGame = async ({
     playerGameMap.delete(loser.uid);
   }
 
-  if (gameState.waitTimeout) {
-    clearTimeout(gameState.waitTimeout);
-    gameState.waitTimeout = null;
-  }
-
-  if (gameState.waitTimeout) {
-    clearTimeout(gameState.waitTimeout);
-    gameState.waitTimeout = null;
-  }
+  clearAllTimeoutsForGame(gameId);
 
   const { charge = 0, amount = 0, points = 0 } = gameState.stake || {};
   const { gameType } = gameState;
@@ -138,7 +127,6 @@ export const endGame = async ({
 
   let tournamentData = null;
   let tournamentCompleted = false;
-  let grandPrizeAwarded = false;
   let winnerNewLevel = null;
   let loserResetToLevel = null;
   let isMatchComplete = false;
@@ -208,14 +196,7 @@ export const endGame = async ({
           tournament,
         );
 
-        console.log(
-          '======tournamentResult======',
-          willMatchBeComplete,
-          tournamentResult,
-        );
-
         tournamentCompleted = tournamentResult.tournamentCompleted;
-        grandPrizeAwarded = tournamentResult.grandPrizeAwarded;
         winnerNewLevel = tournamentResult.winnerNewLevel;
         loserResetToLevel = tournamentResult.loserResetToLevel;
         matchWinner = tournamentResult.matchWinner;
@@ -226,89 +207,133 @@ export const endGame = async ({
           [winnerUser.uid]: newWinnerScore,
           [loserUser.uid]: newLoserScore,
         };
-
-        if (tournamentCompleted && grandPrizeAwarded && tournament.grandPrize) {
-          winnerUser.balance += tournament.grandPrize.value;
-          console.log(
-            `Grand prize of ${tournament.grandPrize} awarded to ${winnerUser.uid}`,
-          );
-        }
       }
     }
 
-    // WINNER LOGIC - FIXED
-    if (winnerUser) {
-      if (!isNoShowScenario) {
-        if (gameType === GAME_TYPES.TOURNAMENT) {
-          // Tournament: Only award points, no balance changes (except grand prize)
-          winnerUser.points += points;
-        } else {
-          // Normal/Battle games
-          if (winnerUsedLife) {
-            // Winner used life: ONLY get points, NO balance/coins added
-            winnerUser.points += points;
-          } else {
-            // Winner didn't use life: Get balance + points
-            winnerUser.balance += amount - charge;
-            winnerUser.points += points;
-          }
-        }
+    // ========================================
+    // CENTRALIZED BALANCE UPDATE LOGIC
+    // ========================================
 
-        winnerUser.gamesPlayed += 1;
-        winnerUser.gamesWon += 1;
-        winnerUser.winRate = Math.round(
-          (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100,
-        );
-      }
-      winnerUser.lastPlayed = new Date();
-      await winnerUser.save();
-    }
-
-    // LOSER LOGIC - REMAINS THE SAME
-    if (loserUser) {
-      if (isNoShowScenario) {
-        // No-show: Only deduct life if they used one
-        if (loserUsedLife) {
-          loserUser.lives = Math.max(0, loserUser.lives - 1);
-        }
-      } else {
-        if (gameType === GAME_TYPES.TOURNAMENT) {
-          // Tournament: Only deduct life if used
-          if (loserUsedLife) {
-            loserUser.lives = Math.max(0, loserUser.lives - 1);
-          }
-        } else {
-          // Normal/Battle: Deduct life if used, otherwise deduct balance + charge
-          if (loserUsedLife) {
-            loserUser.lives = Math.max(0, loserUser.lives - 1);
-          } else {
-            loserUser.balance -= amount + charge;
-          }
-        }
+    if (!isNoShowScenario) {
+      // BOTH players pay charge (fee) regardless of outcome
+      winnerUser.balance -= charge;
+      if (loserUser) {
+        loserUser.balance -= charge;
       }
 
-      if (!isNoShowScenario) {
-        // Loser always gets points (whether they used life or not)
+      // BOTH players receive points regardless of outcome
+      winnerUser.points += points;
+      if (loserUser) {
         loserUser.points += points;
+      }
+
+      if (gameType === GAME_TYPES.TOURNAMENT) {
+        // TOURNAMENT GAME
+        
+        // Winner gets stake amount only if they won the match
+        if (isMatchComplete && matchWinner === winnerUser.uid) {
+          if (winnerUsedLife) {
+            // Winner used life: Only stake amount, no additional balance
+            // (Charge already deducted above)
+          } else {
+            // Winner didn't use life: Add stake amount
+            winnerUser.balance += amount;
+          }
+
+          // Check if tournament is completed (reached final level)
+          if (tournamentCompleted) {
+            // Winner gets additional stake amount as grand prize
+            if (winnerUsedLife) {
+              // Even with life used, they get the grand prize stake
+              winnerUser.balance += amount;
+            } else {
+              // Without life, they already got one stake, add another
+              winnerUser.balance += amount;
+            }
+          }
+        }
+
+        // Loser loses stake amount only if they lost the match
+        if (isMatchComplete && matchWinner === winnerUser.uid) {
+          if (loserUser) {
+            if (loserUsedLife) {
+              // Loser used life: Deduct life instead of stake
+              loserUser.lives = Math.max(0, loserUser.lives - 1);
+            } else {
+              // Loser didn't use life: Deduct stake amount
+              loserUser.balance -= amount;
+            }
+          }
+        }
+
+      } else {
+        // NORMAL or BATTLE GAME
+        
+        // Winner
+        if (winnerUsedLife) {
+          // Winner used life: Only gets points (no balance change except charge already deducted)
+        } else {
+          // Winner didn't use life: Add stake amount (charge already deducted)
+          winnerUser.balance += amount;
+        }
+
+        // Loser
+        if (loserUser) {
+          if (loserUsedLife) {
+            // Loser used life: Deduct life (balance only has charge deducted)
+            loserUser.lives = Math.max(0, loserUser.lives - 1);
+          } else {
+            // Loser didn't use life: Deduct stake amount (charge already deducted)
+            loserUser.balance -= amount;
+          }
+        }
+      }
+
+      // Update game statistics
+      winnerUser.gamesPlayed += 1;
+      winnerUser.gamesWon += 1;
+      winnerUser.winRate = Math.round(
+        (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100,
+      );
+
+      if (loserUser) {
         loserUser.gamesPlayed += 1;
         loserUser.winRate = Math.round(
           (loserUser.gamesWon / loserUser.gamesPlayed) * 100,
         );
       }
 
-      if (!isNoShowScenario && gameType !== GAME_TYPES.TOURNAMENT) {
-        loserStake = await validateNewStake({
-          balance: loserUser.balance,
-          gameStake: gameState.stake.amount,
-          userStake: loser?.stake.amount,
-          hasUsedLife: loserUsedLife,
-        });
+    } else {
+      // NO-SHOW SCENARIO
+      // Only deduct life if player used one
+      if (loserUser && loserUsedLife) {
+        loserUser.lives = Math.max(0, loserUser.lives - 1);
       }
+    }
 
+    // Update last played timestamp
+    winnerUser.lastPlayed = new Date();
+    if (loserUser) {
       loserUser.lastPlayed = new Date();
+    }
+
+    // Save all changes to database
+    await winnerUser.save();
+    if (loserUser) {
       await loserUser.save();
     }
 
+    // Calculate new stake for loser (for non-tournament games)
+    if (!isNoShowScenario && gameType !== GAME_TYPES.TOURNAMENT && loserUser) {
+      loserStake = await validateNewStake({
+        balance: loserUser.balance,
+        gameStake: gameState.stake.amount,
+        userStake: loser?.stake.amount,
+        hasUsedLife: loserUsedLife,
+      });
+    }
+
+    // Handle tournament continuation if needed
     const shouldContinueTournament =
       !isMatchComplete &&
       !tournamentCompleted &&
@@ -336,12 +361,13 @@ export const endGame = async ({
         tournamentData,
         gameType,
       );
-    } else {
     }
+
   } catch (err) {
     console.error('Failed to update balances:', err);
   }
 
+  // Prepare game over state
   const isTournamentRoundComplete =
     gameType === GAME_TYPES.TOURNAMENT && !isMatchComplete;
 
@@ -365,7 +391,6 @@ export const endGame = async ({
             id: tournamentData._id,
             name: tournamentData.name,
             levels: tournamentData.levels,
-            grandPrize: tournamentData.grandPrize,
             matchFormat: tournamentData.matchFormat,
             requiredWins,
           }
@@ -394,11 +419,9 @@ export const endGame = async ({
           id: tournamentData._id,
           name: tournamentData.name,
           levels: tournamentData.levels,
-          grandPrize: tournamentData.grandPrize,
         }
       : null,
     tournamentCompleted,
-    grandPrizeAwarded,
     winnerNewLevel,
     loserResetToLevel,
     ...(gameType === GAME_TYPES.TOURNAMENT && currentScores
@@ -415,9 +438,7 @@ export const endGame = async ({
   const allPlayers = Object.keys(gameState.players);
   const { waitTimeout, ...safeGameState } = gameState;
 
-  setTimeout(() => {
-    gameStates.delete(gameId);
-  }, 35000);
+  gameStates.delete(gameId);
 
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);

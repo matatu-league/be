@@ -12,6 +12,7 @@ import { checkGameEndConditions } from './gameEndValidations';
 import { manageAIMove } from '../../aiPlayer';
 import { log } from 'console';
 import { encryptJSON } from '../../../utils';
+import { updateGameSession } from '../../../models/GameSession';
 
 /**
  * Helper function to play a card
@@ -107,6 +108,8 @@ export const handleMove = async ({
   );
 
   if (!validationResult.isValid) {
+    console.warn(validationResult.error || 'Invalid move');
+
     ws.send(
       JSON.stringify({
         type: 'RESYNC',
@@ -205,7 +208,7 @@ export const handleMove = async ({
   gameState.turnExpiresAt = turnExpiresAt;
 
   startTimeout(gameId);
-  gameStates.set(gameId, gameState);
+  gameStates.set(gameState);
 
   gameState.actions = cards;
   gameState.lastActionAt = Date.now();
@@ -232,6 +235,10 @@ export const handleMove = async ({
     } else {
       log('=============FAILED TO SEND=======', client);
     }
+  });
+
+  updateGameSession(gameId, gameState).catch((err) => {
+    console.error('Failed to persist game state:', err);
   });
 
   if (gameState.currentTurn.match('ai_bot') && !gameEnded) {

@@ -7,6 +7,7 @@ import { WebSocketMessageType } from '../types/messageTypes';
 import { GAME_TYPES } from '../websocket/handlers/handleGameRequest';
 import { GameStake } from '../websocket/types';
 import { encryptJSON } from '.';
+import { createGameSession } from '../models/GameSession';
 
 interface AutoCreateTournamentGameProps {
   playerId: string;
@@ -196,6 +197,7 @@ export const autoCreateTournamentGame = async ({
     playerGameMap.set(player.uid, gameState.gameId);
     playerGameMap.set(opponent.uid, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
+    createGameSession(gameState)
 
     // Update current level status to "in_progress" if it was "pending"
     if (currentLevelData.status === 'pending') {

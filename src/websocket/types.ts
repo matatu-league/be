@@ -125,7 +125,6 @@ export interface GameRequest {
   user: PlayerInfo;
   opponent: PlayerInfo;
   stake?: GameStake;
-  entryFee?: number;
   timestamp: number;
   tournamentId?: string;
   broadcastId?: string;
@@ -262,7 +261,6 @@ export interface RequestData {
   user: PlayerInfo;
   opponent: PlayerInfo;
   stake?: GameStake;
-  entryFee?: number;
   expiresAt?: number;
   tournamentId?: string;
   accepted?: boolean;

@@ -53,7 +53,7 @@ interface SendCongratulatoryResult {
 interface GameRequestParams {
   uid: string;
   requestId: string;
-  entryFee?: number;
+  stake?: GameStake;
   stake?: number;
   gameType: string;
   tournamentId?: string;
@@ -348,7 +348,6 @@ const sendCongratulatoryNotifications = async (
 const sendGameRequestNotification = async ({
   uid,
   requestId,
-  entryFee,
   stake,
   gameType,
   tournamentId,
@@ -373,7 +372,6 @@ const sendGameRequestNotification = async ({
       gameType,
       tournamentId,
       stake: stake?.toString(),
-      entryFee: entryFee?.toString(),
       requestId,
       user: {
         username: user.username,

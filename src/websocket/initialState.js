@@ -94,10 +94,5 @@ export const testGame = () => {
 
   playerGameMap.set('zy3OEw5wQNhGMLuxGZ3ekkYvY7X2', gameState.gameId);
   playerGameMap.set('ai_bot_cipher_002', gameState.gameId);
-  // gameStates.set(gameState.gameId, gameState);
-
-  console.log('=====dummy game set');
-  
-  // gameStates.set(game.gameId, game);
 };
 

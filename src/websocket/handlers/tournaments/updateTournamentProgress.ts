@@ -154,8 +154,6 @@ export const updateTournamentProgress = async (
     (tp) => tp.tournamentId.toString() === gameState.tournamentId.toString(),
   );
 
-  console.log('=======',winnerUser.tournamentProgress,loserUser.tournamentProgress,gameState.tournamentId)
-
   // Track if we need to remove tournament progress after completion
   let removeWinnerTournamentProgress = false;
   let removeLoserTournamentProgress = false;
@@ -253,16 +251,12 @@ export const updateTournamentProgress = async (
   const loserScore = Number(winnerLevelData.scores[loserUser.uid]) || 0;
 
   let tournamentCompleted = false;
-  let grandPrizeAwarded = false;
   let winnerNewLevel = null;
   let loserResetToLevel = null;
   let winnerWonMatch = false;
   let loserWonMatch = false;
 
   // Check if either player has reached required wins to win the match
-  // For best of 3 (matchFormat=3): requiredWins=2, so first to 2 wins the match
-  // For best of 5 (matchFormat=5): requiredWins=3, so first to 3 wins the match
-  // For best of 7 (matchFormat=7): requiredWins=4, so first to 4 wins the match
   if (winnerScore >= requiredWins) {
     winnerWonMatch = true;
   } else if (loserScore >= requiredWins) {
@@ -270,7 +264,6 @@ export const updateTournamentProgress = async (
   }
 
   // Only process level progression if someone won the match
-  // This ensures the match continues until required wins are reached
   if (winnerWonMatch || loserWonMatch) {
     winnerLevelData.status = 'completed';
     loserLevelData.status = 'completed';
@@ -280,13 +273,7 @@ export const updateTournamentProgress = async (
       if (winnerTournamentProgress.currentLevel >= tournament.levels) {
         winnerTournamentProgress.status = 'completed';
         tournamentCompleted = true;
-        grandPrizeAwarded = true;
-        removeWinnerTournamentProgress = true; // Mark for removal
-        if (tournament.grandPrize.type === 'coins') {
-          winnerUser.balance += tournament.grandPrize.value;
-        } else if (tournament.grandPrize.type === 'points') {
-          winnerUser.points += tournament.grandPrize.value;
-        }
+        removeWinnerTournamentProgress = true;
       } else {
         winnerTournamentProgress.currentLevel += 1;
         winnerNewLevel = winnerTournamentProgress.currentLevel;
@@ -301,13 +288,7 @@ export const updateTournamentProgress = async (
       // Loser of this game actually won the match (opponent won more games)
       if (loserTournamentProgress.currentLevel >= tournament.levels) {
         loserTournamentProgress.status = 'completed';
-        removeLoserTournamentProgress = true; // Mark for removal
-        if (tournament.grandPrize.type === 'coins') {
-          loserUser.balance += tournament.grandPrize.value;
-        } else if (tournament.grandPrize.type === 'points') {
-          loserUser.points += tournament.grandPrize.value;
-        }
-        grandPrizeAwarded = true;
+        removeLoserTournamentProgress = true;
         tournamentCompleted = true;
       } else {
         loserTournamentProgress.currentLevel += 1;
@@ -371,7 +352,6 @@ export const updateTournamentProgress = async (
 
   return {
     tournamentCompleted,
-    grandPrizeAwarded,
     winnerNewLevel,
     loserResetToLevel,
     matchWinner: winnerWonMatch
@@ -402,12 +382,11 @@ export const handleTournamentContinuation = async (gameState, winnerUser, loserU
   const loserPlayerInfo: PlayerInfo = userToPlayerInfo(loserUser, gameState.stake);
 
   console.log(gameState.stake);
-  
 
   const gameRequest: GameRequest = {
     user: winnerPlayerInfo,
     opponent: loserPlayerInfo,
-    entryFee: gameState.stake.amount,
+    stake: gameState.stake,
     tournamentId: tournamentData._id.toString(),
     gameType: gameType as 'NORMAL'|'TOURNAMENT',
     timestamp: Date.now(),
@@ -445,28 +424,11 @@ export const handleTournamentContinuation = async (gameState, winnerUser, loserU
         data: {
           user: humanPlayerInfo,
           opponent: aiPlayerInfo,
-          entryFee: gameState.stake.amount,
+          stake: gameState.stake,
           tournamentId: tournamentData._id.toString(),
           gameType: gameType as 'NORMAL'|'TOURNAMENT'
         }
       });
     }
-  } else {
-    const winnerClient = clients.get(winnerUser.uid);
-    const loserClient = clients.get(loserUser.uid);
-    
-    // if (winnerClient && winnerClient.ws && winnerClient.ws.readyState === WebSocket.OPEN) {
-    //   await handleGameRequestAccepted({
-    //     ws: winnerClient.ws,
-    //     data: { requestId: requestId }
-    //   });
-    // }
-    
-    // if (loserClient && loserClient.ws && loserClient.ws.readyState === WebSocket.OPEN) {
-    //   await handleGameRequestAccepted({
-    //     ws: loserClient.ws,
-    //     data: { requestId: requestId }
-    //   });
-    // }
   }
 };
