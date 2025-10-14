@@ -429,42 +429,61 @@ export const getActiveTournaments = async () => {
   }
 };
 
-// Fixed updateUser function - was missing export and function declaration
 export const updateUser = async (req, res) => {
   const { uid } = req.params;
   const updateData = req.body;
 
   try {
     console.log('Updating user with data:', updateData);
-    // If phone number is being updated, check for duplicates
+
+    // Check for duplicate phone number (exclude current user)
     if (updateData.phoneNumber) {
       const existingUser = await User.findOne({
         phoneNumber: updateData.phoneNumber,
-        uid: { $ne: uid }, // exclude the current user
+        uid: { $ne: uid },
       });
-      
+
       if (existingUser) {
         console.log('Phone number already in use by another user');
-        
         return res
           .status(400)
           .json({ message: 'Phone number already in use by another user' });
       }
     }
 
-    // Update user after validation
-    const user = await User.findOneAndUpdate({ uid }, updateData, {
-      new: true,
-    });
+    // Try to update user first
+    let user = await User.findOneAndUpdate({ uid }, updateData, { new: true });
 
+    // If user not found → create new user
     if (!user) {
-      return res.status(404).json({ message: 'User not found' });
+      console.log('User not found — creating new user');
+
+      // Generate new accountId
+      let counter = await AccountCounter.findOne();
+      if (!counter) {
+        counter = await AccountCounter.create({ lastAccountId: 2000 });
+      }
+
+      const accountId = counter.lastAccountId + 1;
+      counter.lastAccountId = accountId;
+      await counter.save();
+
+      // Create new user
+      user = await User.create({
+        uid,
+        accountId,
+        lives: 4,
+        balance: 200,
+        ...updateData,
+      });
     }
 
     res.json({ success: true, user });
   } catch (err) {
-    res
-      .status(500)
-      .json({ message: 'Error updating user', error: err.message });
+    console.error('Error updating/creating user:', err);
+    res.status(500).json({
+      message: 'Error updating or creating user',
+      error: err.message,
+    });
   }
 };

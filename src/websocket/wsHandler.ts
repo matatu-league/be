@@ -13,8 +13,7 @@ import { handleMove } from './handlers/moves';
 import { handleTournamentRequest } from './handlers/tournaments'; // Add tournament handler
 import { ExtendedWebSocket } from './types';
 import {
-  handlePongResponse,
-  handleUserDisconnection,
+  handlePongResponse
 } from './heartbeatCleanup';
 import { clients } from './state';
 

@@ -54,7 +54,6 @@ interface GameRequestParams {
   uid: string;
   requestId: string;
   stake?: GameStake;
-  stake?: number;
   gameType: string;
   tournamentId?: string;
 }

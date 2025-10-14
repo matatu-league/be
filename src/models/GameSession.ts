@@ -1,6 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { GameState } from '@types';
+// import { GameState } from '../types';
 import { gameStates, playerGameMap } from '../websocket/state';
+import { GameState } from '../websocket/types';
 
 // Define the document interface
 interface GameSessionDoc extends Document {

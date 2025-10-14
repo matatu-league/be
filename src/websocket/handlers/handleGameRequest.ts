@@ -159,7 +159,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   sendGameRequestNotification({
     uid: user.uid,
     requestId,
-    stake: stake.amount,
+    stake: stake,
     tournamentId,
     gameType,
   });

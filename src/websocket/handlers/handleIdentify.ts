@@ -10,9 +10,7 @@ import { sanitizeGameState, sendToClient, startTimeout } from '../wsUtil';
 import { HandleIdentifyProps } from '../types';
 import User from '../../models/User';
 import {
-  handleInGameReconnection,
   handleReconnection,
-  handleUserReconnection,
 } from '../heartbeatCleanup';
 import { encryptJSON } from '../../utils';
 
