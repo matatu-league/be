@@ -3,6 +3,7 @@
 const express = require('express');
 const router = express.Router();
 const AppVersion = require('../models/VersionHistory');
+const { sendAppUpdateNotification } = require('../firebase/notifications');
 
 // Helper function to compare versions
 function compareVersions(version1, version2) {
@@ -64,7 +65,13 @@ router.get('/check', async (req, res) => {
 // Update version endpoint (admin)
 router.post('/update', async (req, res) => {
   try {
-    const { version } = req.body;
+    const { 
+      version, 
+      releaseNotes = 'Bug fixes and performance improvements',
+      isForced = false,
+      platform = 'both',
+      notifyUsers = true
+    } = req.body;
     
     if (!version) {
       return res.status(400).json({
@@ -79,23 +86,71 @@ router.post('/update', async (req, res) => {
         error: 'Invalid version format. Use x.y.z'
       });
     }
+
+    // Validate platform
+    const validPlatforms = ['ios', 'android', 'both'];
+    if (!validPlatforms.includes(platform)) {
+      return res.status(400).json({
+        error: 'Invalid platform. Use: ios, android, or both'
+      });
+    }
     
     // Deactivate current version
     await AppVersion.updateMany({ isActive: true }, { isActive: false });
     
     // Create new version
-    const newVersion = new AppVersion({ version });
-    await newVersion.save();
-    
-    res.json({
-      message: 'Version updated successfully',
-      version: newVersion.version
+    const newVersion = new AppVersion({ 
+      version,
+      releaseNotes,
+      isForced,
+      platform
     });
+    await newVersion.save();
+
+    const response = {
+      message: 'Version updated successfully',
+      version: newVersion.version,
+      releaseNotes: newVersion.releaseNotes,
+      isForced: newVersion.isForced,
+      platform: newVersion.platform
+    };
+    
+    // Send notifications to users if enabled
+    if (notifyUsers) {
+      try {
+        console.log('Sending app update notifications...');
+        
+        // Send notifications asynchronously (don't wait for completion)
+        sendAppUpdateNotification({
+          version,
+          releaseNotes,
+          isForced,
+          platform
+        })
+          .then((notificationResult) => {
+            console.log('✅ App update notifications sent:', notificationResult);
+          })
+          .catch((error) => {
+            console.error('❌ Error sending app update notifications:', error);
+          });
+
+        response.notificationStatus = 'Notifications are being sent in the background';
+        
+      } catch (notificationError) {
+        console.error('Notification initiation error:', notificationError);
+        response.notificationStatus = 'Failed to initiate notifications';
+      }
+    } else {
+      response.notificationStatus = 'Notifications disabled';
+    }
+    
+    res.json(response);
     
   } catch (error) {
     console.error('Version update error:', error);
     res.status(500).json({
-      error: 'Internal server error'
+      error: 'Internal server error',
+      details: error.message
     });
   }
 });

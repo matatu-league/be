@@ -84,6 +84,23 @@ interface UserDocument {
   lives?: number;
 }
 
+interface AppUpdateParams {
+  version: string;
+  releaseNotes?: string;
+  isForced?: boolean;
+  platform?: 'ios' | 'android' | 'both';
+}
+
+interface BulkNotificationResult {
+  totalUsers: number;
+  sent: number;
+  failed: number;
+  errors: Array<{
+    uid: string;
+    error: string;
+  }>;
+}
+
 // Send push notification via Firebase
 const sendPushNotification = async ({
   token,
@@ -489,6 +506,124 @@ const sendTransactionNotification = async (
   }
 };
 
+// 6. App Update Notification - NEW FUNCTION
+const sendAppUpdateNotification = async ({
+  version,
+  releaseNotes = 'Bug fixes and performance improvements',
+  isForced = false,
+  platform = 'both',
+}: AppUpdateParams): Promise<BulkNotificationResult> => {
+  console.log(
+    `🚀 Sending app update notifications for version ${version} (Platform: ${platform})...`
+  );
+
+  const errors: Array<{ uid: string; error: string }> = [];
+  let sentCount = 0;
+  let failedCount = 0;
+
+  try {
+    // Query users with FCM tokens, excluding bots
+    const query: any = {
+      fcmToken: { $exists: true, $ne: null },
+      uid: { $not: /ai_bot/ },
+    };
+
+    // Add platform filter if specific platform is targeted
+    if (platform !== 'both') {
+      query.platform = platform;
+    }
+
+    const users = (await User.find(query).select(
+      'uid fcmToken username'
+    )) as UserDocument[];
+
+    console.log(`Found ${users.length} users to notify`);
+
+    if (users.length === 0) {
+      return {
+        totalUsers: 0,
+        sent: 0,
+        failed: 0,
+        errors: [],
+      };
+    }
+
+    // Prepare notification content
+    const title = isForced
+      ? '🚨 Important Update Available'
+      : '🎉 New Version Available!';
+    
+    const body = isForced
+      ? `Version ${version} is now available. Please update to continue using the app.`
+      : `Version ${version} is ready! ${releaseNotes}`;
+
+    // Process in batches to avoid rate limits
+    const batchSize = 100;
+    for (let i = 0; i < users.length; i += batchSize) {
+      const batch = users.slice(i, i + batchSize);
+
+      const batchPromises = batch.map(async (user) => {
+        try {
+          const result = await sendPushNotification({
+            token: user.fcmToken!,
+            type: 'APP_UPDATE',
+            title,
+            body,
+            data: {
+              version,
+              releaseNotes,
+              isForced: isForced.toString(),
+              platform,
+              updateUrl: platform === 'ios'
+                ? 'https://apps.apple.com/app/yourapp'
+                : 'https://play.google.com/store/apps/details?id=com.yourapp',
+            },
+          });
+
+          if (result.success) {
+            sentCount++;
+          } else {
+            failedCount++;
+            if (result.error) {
+              errors.push({ uid: user.uid, error: result.error });
+            }
+          }
+
+          return result;
+        } catch (error: any) {
+          failedCount++;
+          errors.push({
+            uid: user.uid,
+            error: error.message || 'Unknown error',
+          });
+          return { success: false, error: error.message };
+        }
+      });
+
+      await Promise.allSettled(batchPromises);
+
+      // Add delay between batches
+      if (i + batchSize < users.length) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
+
+    console.log(
+      `📊 App Update Notification Summary: ${sentCount} sent, ${failedCount} failed out of ${users.length} total users`
+    );
+
+    return {
+      totalUsers: users.length,
+      sent: sentCount,
+      failed: failedCount,
+      errors,
+    };
+  } catch (error: any) {
+    console.error('Error sending app update notifications:', error);
+    throw error;
+  }
+};
+
 export {
   sendGameRequestNotification,
   sendBalanceUpdateNotification,
@@ -496,4 +631,5 @@ export {
   sendGameLostTimeoutNotification,
   sendTransactionNotification,
   sendCongratulatoryNotifications,
+  sendAppUpdateNotification,
 };
