@@ -9,8 +9,33 @@ interface BroadcastMessage {
   data: PublicPlayerData[];
 }
 
+// Helper function to clean up inactive connections
+const cleanupInactiveConnections = () => {
+  const inactiveUIDs: string[] = [];
+  
+  for (const [uid, clientData] of clients.entries()) {
+    const { ws } = clientData;
+    
+    // Check if WebSocket is in a closed or closing state
+    if (ws.readyState === ws.CLOSING || ws.readyState === ws.CLOSED) {
+      inactiveUIDs.push(uid);
+    }
+  }
+  
+  // Remove inactive clients
+  inactiveUIDs.forEach(uid => {
+    console.log(`Removing inactive client: ${uid}`);
+    clients.delete(uid);
+  });
+  
+  return inactiveUIDs.length > 0;
+};
+
 // Implementation
 export const broadcastOnlineUsers = () => {
+  // Clean up inactive connections before broadcasting
+  cleanupInactiveConnections();
+  
   const onlineUsers: PublicPlayerData[] = Array.from(clients.entries())
     .filter(([uid]) => uid) // Only include entries with valid UIDs
     .map(([uid, clientData]) => ({
@@ -46,10 +71,14 @@ export const broadcastOnlineUsers = () => {
     data: publicUsers,
   } as BroadcastMessage);
 
-  // Send to all connected clients
-  for (const [, { ws }] of clients) {
+  // Send to all connected clients (only those with OPEN connections)
+  for (const [uid, { ws }] of clients) {
     if (ws.readyState === ws.OPEN) {
       ws.send(message);
+    } else if (ws.readyState === ws.CLOSING || ws.readyState === ws.CLOSED) {
+      // Extra safety: remove if we find any during broadcast
+      console.log(`Removing stale client during broadcast: ${uid}`);
+      clients.delete(uid);
     }
   }
 };
