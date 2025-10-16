@@ -74,7 +74,7 @@ export async function assignPrizesToPlayers(
     // Get rewards and players in parallel
     const [rewards, players] = await Promise.all([
       customRewards || Prize.findOne().then((p) => p?.rewards || []),
-      User.find({ isAI: { $ne: true } })
+      User.find()
         .sort({ points: -1 })
         .limit(playerLimit || 0)
         .lean(),
