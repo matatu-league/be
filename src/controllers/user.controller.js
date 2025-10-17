@@ -2,18 +2,53 @@ import User from '../models/User';
 import AccountCounter from '../models/AccountCounter';
 import Tournament from '../models/Tournament';
 
+// Function to ensure trial battle exists
+export const ensureTrialBattle = async () => {
+  try {
+    // Check if trial battle already exists
+    const existing = await Tournament.findOne({
+      name: 'TRIAL BATTLE',
+      type: 'public',
+    });
 
+    if (existing) {
+      // Delete the existing trial battle
+      await Tournament.deleteOne({ _id: existing._id });
+      console.log('🗑️ Deleted existing trial battle:', existing._id);
+    }
+
+    // Create a fresh trial battle
+    const trialBattle = await Tournament.create({
+      grandPrize: { type: 'coins', value: 0 },
+      stake: { charge: 0, amount: 0, points: 0 },
+      name: 'TRIAL BATTLE',
+      type: 'public',
+      userId: '688253552b43b305bcd4f70b',
+      allowedUsers: [],
+      levels: 1,
+      levelNames: ['Stage 1'],
+      matchFormat: 5,
+      status: 'active',
+    });
+
+    console.log('✅ Created new trial battle:', trialBattle._id);
+    return trialBattle;
+  } catch (error) {
+    console.error('❌ Error ensuring trial battle:', error);
+    throw error;
+  }
+};
 
 export const ensurePublicTournament = async () => {
   try {
     // First, check if there's any active public tournament
-    let publicTournament = await Tournament.findOne({ 
+    let publicTournament = await Tournament.findOne({
       status: 'active',
-      type: 'public'
+      type: 'public',
+      name: 'Global Championship',
     });
 
     // console.log('===publicTournament====', publicTournament);
-    
 
     if (!publicTournament) {
       // If no active public tournament exists, create one
@@ -24,14 +59,14 @@ export const ensurePublicTournament = async () => {
         levels: 7,
         grandPrize: {
           type: 'coins',
-          value: 10000
+          value: 10000,
         },
       });
       console.log('✅ Created public tournament:', publicTournament._id);
     } else {
       console.log('✅ Active public tournament found:', publicTournament._id);
     }
-    
+
     return publicTournament;
   } catch (error) {
     console.error('❌ Error ensuring public tournament:', error);
@@ -39,9 +74,10 @@ export const ensurePublicTournament = async () => {
   }
 };
 
-// Initialize public tournament on application start
+// Initialize public tournament and trial battle on application start
 export const initializeTournaments = async () => {
   try {
+    await ensureTrialBattle();
     await ensurePublicTournament();
     console.log('✅ Tournament initialization complete');
   } catch (error) {
@@ -68,19 +104,22 @@ export const cleanupInvalidTournamentProgress = async (user) => {
           validProgressEntries.push(progress);
         } else {
           invalidTournamentIds.push(progress.tournamentId);
-          console.log(`🧹 Found invalid tournament reference: ${progress.tournamentId} for user: ${user.username}`);
+          console.log(
+            `🧹 Found invalid tournament reference: ${progress.tournamentId} for user: ${user.username}`,
+          );
         }
       }
     }
 
     // If we found invalid entries, update the user
     if (invalidTournamentIds.length > 0) {
-      console.log(`🧹 Cleaning up ${invalidTournamentIds.length} invalid tournament entries for user: ${user.username}`);
-      
-      await User.findByIdAndUpdate(
-        user._id,
-        { $set: { tournamentProgress: validProgressEntries } }
+      console.log(
+        `🧹 Cleaning up ${invalidTournamentIds.length} invalid tournament entries for user: ${user.username}`,
       );
+
+      await User.findByIdAndUpdate(user._id, {
+        $set: { tournamentProgress: validProgressEntries },
+      });
 
       // Return updated user object
       user.tournamentProgress = validProgressEntries;
@@ -98,14 +137,15 @@ export const ensureUserTournamentProgress = async (user) => {
   try {
     // First clean up any invalid tournament progress
     const cleanedUser = await cleanupInvalidTournamentProgress(user);
-    
+
     const publicTournament = await ensurePublicTournament();
-    
+
     // Check if user already has progress in the public tournament
     const existingProgress = cleanedUser.tournamentProgress?.find(
-      progress => progress.tournamentId?.toString() === publicTournament._id.toString()
+      (progress) =>
+        progress.tournamentId?.toString() === publicTournament._id.toString(),
     );
-    
+
     if (!existingProgress) {
       // Add public tournament progress to user
       const tournamentProgress = {
@@ -114,26 +154,32 @@ export const ensureUserTournamentProgress = async (user) => {
         levels: [], // Initialize empty levels array
         opponentsPlayed: [],
         status: 'active',
-        lastUpdated: new Date()
+        lastUpdated: new Date(),
       };
-      
+
       // Update user with new tournament progress - include all fields
       const updatedUser = await User.findByIdAndUpdate(
         cleanedUser._id,
-        { 
-          $push: { tournamentProgress: tournamentProgress }
+        {
+          $push: { tournamentProgress: tournamentProgress },
         },
-        { new: true }
-      ).populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames');
-      
-      console.log(`✅ Added public tournament progress for user: ${cleanedUser.username}`);
+        { new: true },
+      ).populate(
+        'tournamentProgress.tournamentId',
+        'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
+      );
+
+      console.log(
+        `✅ Added public tournament progress for user: ${cleanedUser.username}`,
+      );
       return updatedUser;
     }
-    
+
     // User already has tournament progress, just populate the data with all fields
-    return await User.findById(cleanedUser._id)
-      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames');
-      
+    return await User.findById(cleanedUser._id).populate(
+      'tournamentProgress.tournamentId',
+      'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
+    );
   } catch (error) {
     console.error('❌ Error ensuring user tournament progress:', error);
     throw error;
@@ -145,10 +191,12 @@ export const getUserTournaments = async (user) => {
   try {
     // First clean up any invalid tournament progress
     const cleanedUser = await cleanupInvalidTournamentProgress(user);
-    
+
     // Ensure user has tournament progress populated - include all tournament fields including levelNames
-    const userWithTournaments = await User.findById(cleanedUser._id)
-      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames');
+    const userWithTournaments = await User.findById(cleanedUser._id).populate(
+      'tournamentProgress.tournamentId',
+      'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
+    );
 
     if (!userWithTournaments || !userWithTournaments.tournamentProgress) {
       return [];
@@ -156,12 +204,12 @@ export const getUserTournaments = async (user) => {
 
     // Transform tournament progress into the desired format, filtering out null tournaments
     const tournaments = userWithTournaments.tournamentProgress
-      .filter(progress => progress.tournamentId) // Filter out entries with null/undefined tournamentId
-      .map(progress => {
+      .filter((progress) => progress.tournamentId) // Filter out entries with null/undefined tournamentId
+      .map((progress) => {
         const tournament = progress.tournamentId;
         // Get level names from the tournament's database field
         const levelNames = tournament.levelNames || [];
-        
+
         return {
           grandPrize: tournament.grandPrize,
           _id: tournament._id,
@@ -178,7 +226,7 @@ export const getUserTournaments = async (user) => {
           opponentsPlayed: progress.opponentsPlayed,
           userStatus: progress.status,
           lastUpdated: progress.lastUpdated,
-          tournamentId: tournament._id.toString()
+          tournamentId: tournament._id.toString(),
         };
       });
 
@@ -203,7 +251,7 @@ const handleNearbyPlayers = async (uid) => {
     // Fetch top players sorted by points
     const users = await User.find()
       .sort({ points: -1 })
-      .select('id uid username points') 
+      .select('id uid username points')
       .exec();
 
     const currentIndex = users.findIndex(
@@ -282,18 +330,16 @@ const handleNearbyPlayers = async (uid) => {
           position,
         },
       },
-      { new: true }
-    )
-    .select('-password -tournamentProgress'); // Exclude both password and tournamentProgress
+      { new: true },
+    ).select('-password -tournamentProgress'); // Exclude both password and tournamentProgress
 
     // Add tournaments to the response
     const userResponse = {
       ...updated.toObject(),
-      tournaments: tournaments
+      tournaments: tournaments,
     };
 
     return userResponse;
-    
   } catch (error) {
     console.error('❌ Error in handleNearbyPlayersWithTournament:', error);
     throw error;
@@ -370,7 +416,7 @@ export const addUserToTournament = async (userId, tournamentId) => {
   try {
     const tournament = await Tournament.findById(tournamentId);
     if (!tournament) {
-      console.log('==addUserToTournament===',tournamentId)
+      console.log('==addUserToTournament===', tournamentId);
       throw new Error('Tournament not found');
     }
 
@@ -384,7 +430,8 @@ export const addUserToTournament = async (userId, tournamentId) => {
 
     // Check if user is already in this tournament
     const existingProgress = user.tournamentProgress?.find(
-      progress => progress.tournamentId?.toString() === tournamentId.toString()
+      (progress) =>
+        progress.tournamentId?.toString() === tournamentId.toString(),
     );
 
     if (existingProgress) {
@@ -398,16 +445,18 @@ export const addUserToTournament = async (userId, tournamentId) => {
       levels: [], // Initialize empty levels array
       opponentsPlayed: [],
       status: 'active',
-      lastUpdated: new Date()
+      lastUpdated: new Date(),
     };
 
     await User.findByIdAndUpdate(
       userId,
       { $push: { tournamentProgress: tournamentProgress } },
-      { new: true }
+      { new: true },
     );
 
-    console.log(`✅ Added user ${user.username} to tournament: ${tournament.name}`);
+    console.log(
+      `✅ Added user ${user.username} to tournament: ${tournament.name}`,
+    );
     return tournament;
   } catch (error) {
     console.error('❌ Error adding user to tournament:', error);
@@ -418,10 +467,10 @@ export const addUserToTournament = async (userId, tournamentId) => {
 // Function to get all active tournaments
 export const getActiveTournaments = async () => {
   try {
-    const tournaments = await Tournament.find({ 
-      status: 'active' 
+    const tournaments = await Tournament.find({
+      status: 'active',
     }).sort({ type: 1, createdAt: -1 }); // Public tournaments first, then by creation date
-    
+
     return tournaments;
   } catch (error) {
     console.error('❌ Error getting active tournaments:', error);

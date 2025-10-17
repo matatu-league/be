@@ -13,11 +13,9 @@ import { createAIUsers } from './models/aiUsers';
 import cron from 'node-cron';
 import { resetWeeklyRankings } from './websocket/handlers/rankingHandlers';
 import { startHeartbeatCleanup } from './websocket/heartbeatCleanup';
-import { testGame } from './websocket/initialState';
-import { ensurePublicTournament } from './controllers/user.controller';
+import { ensurePublicTournament, ensureTrialBattle } from './controllers/user.controller';
 
 dotenv.config();
-
 
 const app = express();
 const server = createServer(app);
@@ -31,7 +29,7 @@ wss.on('connection', (ws: ExtendedWebSocket) => {
   // Initialize heartbeat properties for the custom ping/pong system
   ws.isAlive = true;
   ws.pongTimeout = undefined; // Initialize pong timeout property
-  
+
   // Handle the WebSocket connection with our custom handler
   handleWebSocketConnection(ws);
 });
@@ -43,15 +41,12 @@ app.use(express.static('public'));
 
 // Optional: make sure "/" loads index.html by default
 
-
 app.get('/', (req, res, next) => {
   // Check if path is "/" and has no query params
-  console.log('=====req.originalUrl======', req.originalUrl);
-  
-
   if (req.originalUrl === '/' && Object.keys(req.query).length === 0) {
-
-    return res.redirect('https://play.google.com/store/apps/details?id=com.matatu.nap');
+    return res.redirect(
+      'https://play.google.com/store/apps/details?id=com.matatu.nap',
+    );
   } else {
     res.sendFile('index.html', { root: 'public' });
   }
@@ -82,7 +77,8 @@ mongoose
     // Run seeder only after successful connection
     await seedDefaultPrize();
     await createAIUsers();
-    await ensurePublicTournament()
+    await ensurePublicTournament();
+    await ensureTrialBattle();
     startHeartbeatCleanup();
   })
   .catch((err) => {

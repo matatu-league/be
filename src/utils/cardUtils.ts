@@ -1,4 +1,5 @@
 // @ts-nocheck
+import Tournament from '../models/Tournament';
 import User, { determineStartingPlayer, UserType } from '../models/User';
 import {
   CardType,
@@ -55,6 +56,7 @@ export async function initializeDeck({
   gameType = 'NORMAL',
 }: InitializeDeckParams) {
   // Create standard 52 + 2 Joker deck
+  let tournament;
   let deck: CardType[] = SUITS.flatMap((s) =>
     VALUES.map((v) => ({
       v,
@@ -106,6 +108,9 @@ export async function initializeDeck({
     { uid: startingPlayer },
     { $set: { lastStartedGame: Date.now() } },
   );
+  if (tournamentId) {
+    tournament = await Tournament.findById(tournamentId);
+  }
 
   // Create game state
   const gameState: GameState = {
@@ -143,6 +148,7 @@ export async function initializeDeck({
     currentTurn: startingPlayer,
     gameType,
     tournamentId,
+    matchFormat: tournament?.matchFormat,
     cuttingCard,
     deck,
     ready: new Set(),
@@ -155,6 +161,8 @@ export async function initializeDeck({
     isBattle,
     actions: [],
   };
+
+  console.log('=========', gameState);
 
   return { gameState };
 }
