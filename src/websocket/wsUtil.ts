@@ -6,7 +6,7 @@ import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
 import { sendGameLostTimeoutNotification } from '../firebase/notifications';
 import { ObjectId } from 'mongodb';
-import { deleteGameSession, updateGameSession } from '../models/GameSession';
+import { updateGameSession } from '../models/GameSession';
 
 interface GameRequest {
   from: string;
@@ -117,10 +117,7 @@ export const clearGameStateTimeouts = (
     }
   });
 
-  gameStates.set(gameId, gameState);
-  deleteGameSession(gameId).catch(err => {
-    console.error('Failed to persist game state:', err);
-  });  
+  gameStates.set(gameId, gameState); 
 };
 
 export const clearAllTimeoutsForGame = (gameId: string): void => {
@@ -137,10 +134,7 @@ export const clearAllTimeoutsForGame = (gameId: string): void => {
     delete gameState.currentTimeoutId;
   }
 
-  gameStates.set(gameId, gameState);
-  deleteGameSession(gameId).catch(err => {
-    console.error('Failed to persist game state:', err);
-  });  
+  gameStates.set(gameId, gameState); 
 
   console.log(`🧹 Cleared all timeouts for game ${gameId}`);
 };

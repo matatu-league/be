@@ -24,6 +24,10 @@ export interface PlayerInfo {
   lives?: number;
   isAI?: boolean;
   hasUsedLife?: boolean;
+  activeTheme: {
+    id: string;
+    price: number;
+  };
 }
 
 export interface InitializeDeckParams {
@@ -44,6 +48,9 @@ const getRequiredWins = (matchFormat: number): number => {
  * Converts MongoDB User document to PlayerInfo interface
  */
 const convertUserToPlayerInfo = (user: any, stake: GameStake): PlayerInfo => {
+  // Find the active theme from the themes array
+  const activeTheme = user.themes?.find((theme: any) => theme.active === true);
+  
   return {
     uid: user.uid,
     username: user.username || `Player${user.accountId}`,
@@ -53,9 +60,12 @@ const convertUserToPlayerInfo = (user: any, stake: GameStake): PlayerInfo => {
     lives: user.lives || 0,
     isAI: user.isAI || false,
     hasUsedLife: false,
+    activeTheme: {
+      id: activeTheme?.id || 'default',
+      price: activeTheme?.price || 0,
+    },
   };
 };
-
 /**
  * Automatically creates and starts a new tournament game if:
  * 1. Player has already played at least one game in current level

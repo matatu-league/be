@@ -1,10 +1,57 @@
 // models/User.ts
 import mongoose, { InferSchemaType } from 'mongoose';
 
+const ThemeSchema = new mongoose.Schema({
+  id: { type: String, required: true },
+  name: { type: String, required: true },
+  purchased: { type: Boolean, default: false },
+  active: { type: Boolean, default: false },
+});
+
+// Default themes configuration
+const DEFAULT_THEMES = [
+  { id: 'default', name: 'Default', price: 0, purchased: true, active: true },
+  {
+    id: 'blue_basic',
+    name: 'Blue Basic',
+    price: 500,
+    purchased: true,
+    active: true,
+  },
+  {
+    id: 'black_basic',
+    name: 'Black Basic',
+    price: 1000,
+    purchased: true,
+    active: true,
+  },
+  {
+    id: 'red_drago',
+    name: 'Red Drago',
+    price: 6000,
+    purchased: false,
+    active: false,
+  },
+  {
+    id: 'blue_drago',
+    name: 'Blue Drago',
+    price: 5000,
+    purchased: false,
+    active: false,
+  },
+  {
+    id: 'batman',
+    name: 'Batman',
+    price: 10000,
+    purchased: false,
+    active: false,
+  },
+];
+
 const userSchema = new mongoose.Schema({
   uid: { type: String, required: true, unique: true },
   accountId: { type: Number, required: true, unique: true },
-  username: { type: String, default: '' },
+  username: { type: String, required: true, unique: true },
   email: { type: String, default: '' },
   photoURL: { type: String, default: null },
   balance: { type: Number, default: 0 },
@@ -23,35 +70,43 @@ const userSchema = new mongoose.Schema({
   isAI: { type: Boolean, default: false },
   nextBonusIn: { type: Number, default: null },
   lastStartedGame: { type: Number, default: null },
+  themes: {
+    type: [ThemeSchema],
+    default: DEFAULT_THEMES,
+  },
   tournamentProgress: [
     {
-      tournamentId: { type: mongoose.Schema.Types.ObjectId, ref: "Tournament" },
+      tournamentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tournament' },
       currentLevel: { type: Number, default: 1 },
       levels: [
         {
-          level: { type: Number, required: true },         // numeric index
-          stageName: { type: String, required: true },     // e.g. "Quarter Finals"
-          opponent: { 
-            userId: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+          level: { type: Number, required: true }, // numeric index
+          stageName: { type: String, required: true }, // e.g. "Quarter Finals"
+          opponent: {
+            userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
             username: { type: String },
-            avatar: { type: Number }
+            avatar: { type: Number },
           },
           scores: {
             type: mongoose.Schema.Types.Mixed, // Plain object for scores
-            default: {}
+            default: {},
           },
-          status: { 
-            type: String, 
-            enum: ["pending", "in_progress", "completed", "abandoned"], 
-            default: "pending" 
+          status: {
+            type: String,
+            enum: ['pending', 'in_progress', 'completed', 'abandoned'],
+            default: 'pending',
           },
-        }
+        },
       ],
-      opponentsPlayed: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
-      status: { type: String, enum: ["active", "eliminated", "completed"], default: "active" },
-      lastUpdated: { type: Date, default: Date.now }
-    }
-  ]
+      opponentsPlayed: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+      status: {
+        type: String,
+        enum: ['active', 'eliminated', 'completed'],
+        default: 'active',
+      },
+      lastUpdated: { type: Date, default: Date.now },
+    },
+  ],
 });
 
 // ✅ Infer the type
@@ -83,5 +138,8 @@ export function determineStartingPlayer(
 
   return startingPlayer;
 }
+
+// Export default themes for use elsewhere if needed
+export { DEFAULT_THEMES };
 
 export default mongoose.model('User', userSchema);

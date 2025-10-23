@@ -101,7 +101,11 @@ interface BulkNotificationResult {
   }>;
 }
 
-// Send push notification via Firebase
+/**
+ * CRITICAL: Send push notification using DATA payload ONLY
+ * NO notification object - this prevents Firebase default messaging from displaying
+ * The app (Notifee) will handle ALL notification display
+ */
 const sendPushNotification = async ({
   token,
   type,
@@ -109,14 +113,20 @@ const sendPushNotification = async ({
   body,
   data = {},
 }: PushNotificationParams): Promise<NotificationResult> => {
-  if (!token) return { success: false };
+  if (!token) {
+    return { success: false, error: 'No token provided' };
+  }
 
   try {
     // Convert all data values to strings as Firebase requires
     const stringifiedData: Record<string, string> = {};
 
-    // Add the type
-    stringifiedData.type = type;
+    // Add notification content to data payload
+    // stringifiedData.type = type;
+    stringifiedData.title = title || 'Notification';
+    stringifiedData.body = body || '';
+
+    console.log('===========data', stringifiedData, data);
 
     // Convert all other data properties to strings
     Object.entries(data).forEach(([key, value]) => {
@@ -126,39 +136,53 @@ const sendPushNotification = async ({
       }
     });
 
+    // CRITICAL: Only send data payload, NO notification object
+    // This ensures Firebase doesn't auto-display and only Notifee handles it
     const message: admin.messaging.Message = {
-      notification: {
-        title: title || 'Notification',
-        body: body || '',
-      },
       data: stringifiedData,
       token,
     };
 
     const response = await admin.messaging().send(message);
+    console.log('✅ Push notification sent via data payload:', {
+      type,
+      token: token.substring(0, 20) + '...',
+      response,
+    });
     return { success: true, response };
   } catch (error: any) {
-    console.error('Error sending push notification:', error.message);
+    console.error('❌ Error sending push notification:', error);
 
+    // Clean up invalid tokens
     if (
       error.code === 'messaging/invalid-argument' ||
       error.code === 'messaging/registration-token-not-registered'
     ) {
-      // Clean up invalid token
-      await User.updateOne({ fcmToken: token }, { $unset: { fcmToken: '' } });
+      try {
+        await User.updateOne({ fcmToken: token }, { $unset: { fcmToken: '' } });
+        console.log('🧹 Cleaned up invalid FCM token');
+      } catch (updateError) {
+        console.error('Error cleaning up token:', updateError);
+      }
     }
 
     return { success: false, error: error.message };
   }
 };
 
-// Generate congratulatory or motivational message based on position and prizes
+/**
+ * Generate congratulatory or motivational message based on position and prizes
+ */
 const generateCongratsMessage = (player: Player): CongratsMessage | null => {
   const { position, prize, username } = player;
   const name = username || 'Champion';
 
   // If no prize, send motivational message instead
-  if (!prize || (prize.coins === 0 && prize.points === 0) || (!prize.coins && !prize.points)) {
+  if (
+    !prize ||
+    (prize.coins === 0 && prize.points === 0) ||
+    (!prize.coins && !prize.points)
+  ) {
     return {
       title: '💪 Keep Pushing!',
       body: `${name}, you finished #${position}. Keep practicing - you'll get there!`,
@@ -233,9 +257,11 @@ const generateCongratsMessage = (player: Player): CongratsMessage | null => {
   };
 };
 
-// Send congratulatory notifications to multiple players
+/**
+ * Send congratulatory notifications to multiple players
+ */
 const sendCongratulatoryNotifications = async (
-  players: Player[]
+  players: Player[],
 ): Promise<SendCongratulatoryResult> => {
   if (!players.length) {
     console.log('No players to notify');
@@ -243,7 +269,7 @@ const sendCongratulatoryNotifications = async (
   }
 
   console.log(
-    `🚀 Sending congratulatory notifications to ${players.length} players...`
+    `🚀 Sending congratulatory notifications to ${players.length} players...`,
   );
 
   const results: Array<{
@@ -255,15 +281,15 @@ const sendCongratulatoryNotifications = async (
   let sentCount = 0;
   let failedCount = 0;
 
-  // Send notifications concurrently (in batches to avoid overwhelming the service)
   const batchSize = 10;
   for (let i = 0; i < players.length; i += batchSize) {
     const batch = players.slice(i, i + batchSize);
 
     const batchPromises = batch.map(async (player) => {
-      // Skip if user doesn't have FCM token
       if (!player.fcmToken) {
-        console.log(`Skipping ${player.username || player._id} - No FCM token`);
+        console.log(
+          `⚠️ Skipping ${player.username || player._id} - No FCM token`,
+        );
         return {
           player: player.username,
           success: false,
@@ -273,9 +299,13 @@ const sendCongratulatoryNotifications = async (
 
       try {
         const message = generateCongratsMessage(player);
-        
+
         if (!message) {
-          console.log(`Skipping notification for ${player.username || player._id} - No message generated`);
+          console.log(
+            `⚠️ Skipping ${
+              player.username || player._id
+            } - No message generated`,
+          );
           return {
             player: player.username,
             success: false,
@@ -286,27 +316,30 @@ const sendCongratulatoryNotifications = async (
         const { title, body } = message;
 
         const client = clients.get(player.uid);
-
         if (client?.ws) {
           client.ws.send(
             JSON.stringify({
-              type: 'LIVES_UPDATE',
-            })
+              type: 'TOURNAMENT_RESULT',
+              position: player.position,
+              prize: player.prize,
+            }),
           );
         }
 
-        const notificationType = (!player.prize || 
-          (player.prize.coins === 0 && player.prize.points === 0) || 
-          (!player.prize.coins && !player.prize.points))
-          ? 'MOTIVATIONAL_MESSAGE'
-          : 'PRIZE_CONGRATULATIONS';
+        const notificationType =
+          !player.prize ||
+          (player.prize.coins === 0 && player.prize.points === 0) ||
+          (!player.prize.coins && !player.prize.points)
+            ? 'MOTIVATIONAL_MESSAGE'
+            : 'PRIZE_CONGRATULATIONS';
 
-        await sendPushNotification({
+        const result = await sendPushNotification({
           token: player.fcmToken,
           type: notificationType,
           title,
           body,
           data: {
+            type: notificationType,
             position: player.position.toString(),
             coins: player.prize?.coins?.toString() || '0',
             points: player.prize?.points?.toString() || '0',
@@ -316,14 +349,25 @@ const sendCongratulatoryNotifications = async (
           },
         });
 
-        return {
-          player: player.username,
-          success: true,
-        };
+        if (result.success) {
+          sentCount++;
+          return {
+            player: player.username,
+            success: true,
+          };
+        } else {
+          failedCount++;
+          return {
+            player: player.username,
+            success: false,
+            error: result.error,
+          };
+        }
       } catch (error: any) {
+        failedCount++;
         console.error(
-          `Error sending to ${player.username || player._id}:`,
-          error
+          `❌ Error sending to ${player.username || player._id}:`,
+          error,
         );
         return {
           player: player.username,
@@ -333,24 +377,22 @@ const sendCongratulatoryNotifications = async (
       }
     });
 
-    // Wait for batch to complete before processing next batch
     const batchResults = await Promise.allSettled(batchPromises);
     results.push(
       ...batchResults.map((r) =>
         r.status === 'fulfilled'
           ? r.value
-          : { success: false, error: 'Promise rejected' }
-      )
+          : { success: false, error: 'Promise rejected' },
+      ),
     );
 
-    // Small delay between batches to avoid rate limiting
     if (i + batchSize < players.length) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
 
   console.log(
-    `📊 Notification Summary: ${sentCount} sent, ${failedCount} failed`
+    `📊 Notification Summary: ${sentCount} sent, ${failedCount} failed`,
   );
 
   return {
@@ -360,153 +402,239 @@ const sendCongratulatoryNotifications = async (
   };
 };
 
-// 1. Game Request
+/**
+ * 1. Send game request notification
+ */
 const sendGameRequestNotification = async ({
   uid,
   requestId,
   stake,
   gameType,
   tournamentId,
-}: GameRequestParams): Promise<NotificationResult | undefined> => {
-  const user = (await User.findOne({ uid })) as UserDocument | null;
+  bestOf,
+}: GameRequestParams & { bestOf?: number }): Promise<
+  NotificationResult | undefined
+> => {
+  try {
+    const user = (await User.findOne({ uid })) as UserDocument | null;
 
-  if (user?.uid.match('ai_bot')) {
-    return;
-  }
+    if (user?.uid.match('ai_bot')) {
+      console.log('Skipping notification for bot user');
+      return;
+    }
 
-  if (!user || !user.fcmToken) {
-    throw new Error('User not found or FCM token missing');
-  }
+    if (!user || !user.fcmToken) {
+      console.warn(uid, 'User not found or FCM token missing');
+      return;
+    }
 
-  return sendPushNotification({
-    type: 'GAME_REQUEST',
-    title: `For ${stake} ₡, 🆚 ${user.username}`,
-    body: `Tap to accept and prove who's the boss.`,
-    token: user.fcmToken,
-    data: {
+    const isBattle = Boolean(tournamentId);
+    const isPublic = isBattle && !bestOf; // <-- public if tournamentId exists but bestOf missing
+
+    let title: string;
+    let body: string;
+
+    if (isPublic) {
+      // PUBLIC TOURNAMENT
+      title = `₵${stake} public battle by ${user.username}`;
+      body = 'Join now and compete with players from everywhere.';
+    } else if (isBattle) {
+      // PRIVATE BATTLE
+      title = `${user.username} invites you to a ₵${stake} battle (Best of ${bestOf})`;
+      body = 'Tap to join and see who dominates the series.';
+    } else {
+      // DIRECT CHALLENGE
+      title = `₵${stake} challenge from ${user.username}`;
+      body = 'Tap to accept and prove who’s the boss.';
+    }
+
+    return await sendPushNotification({
       type: 'GAME_REQUEST',
-      gameType,
-      tournamentId,
-      stake: stake?.toString(),
-      requestId,
-      user: {
-        username: user.username,
-        uid: user.uid,
-        avatar: user.avatar,
+      title,
+      body,
+      token: user.fcmToken,
+      data: {
+        type: 'GAME_REQUEST',
+        gameType,
+        tournamentId: tournamentId || '',
+        stake: stake?.toString() || '0',
+        bestOf: bestOf?.toString() || '',
+        isPublic: isPublic ? 'true' : 'false',
+        requestId,
+        user: JSON.stringify({
+          username: user.username,
+          uid: user.uid,
+          avatar: user.avatar || '',
+        }),
       },
-    },
-  });
+    });
+  } catch (error: any) {
+    console.error('Error sending game request notification:', error.message);
+    throw error;
+  }
 };
 
-// 2. Account Balance Update
-const sendBalanceUpdateNotification = ({
+/**
+ * 2. Send account balance update notification
+ */
+const sendBalanceUpdateNotification = async ({
   token,
   newBalance,
-}: BalanceUpdateParams): Promise<NotificationResult> =>
-  sendPushNotification({
-    type: 'BALANCE_UPDATE',
-    title: 'Account Update',
-    body: `Your new balance is ${newBalance} points.`,
-    token: token,
-    data: {
+}: BalanceUpdateParams): Promise<NotificationResult> => {
+  try {
+    return await sendPushNotification({
       type: 'BALANCE_UPDATE',
-      newBalance: String(newBalance),
-    },
-  });
-
-// 3. Bonus Amount Update
-const sendBonusNotification = async (
-  uid: string
-): Promise<NotificationResult | undefined> => {
-  if (uid.match('ai_bot')) {
-    return;
+      title: 'Account Update',
+      body: `Your new balance is ${newBalance} points.`,
+      token,
+      data: {
+        type: 'BALANCE_UPDATE',
+        newBalance: String(newBalance),
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (error: any) {
+    console.error('Error sending balance update notification:', error.message);
+    throw error;
   }
-
-  const user = (await User.findOne({ uid })) as UserDocument | null;
-
-  if (!user || !user.fcmToken) {
-    console.log('User not found or FCM token missing');
-    return;
-  }
-
-  const client = clients.get(user.uid);
-
-  if (client?.ws) {
-    client.ws.send(
-      JSON.stringify({
-        type: 'LIVES_UPDATE',
-      })
-    );
-  }
-
-  return sendPushNotification({
-    type: 'LIVES_UPDATE',
-    title: '+1 Life!',
-    body: `Your revival is here—get back in and win!`,
-    token: user.fcmToken,
-    data: {
-      type: 'LIVES_UPDATE',
-      stake: user.lives?.toString() || '0',
-    },
-  });
 };
 
-// 4. Game Lost Due to Timeout
+/**
+ * 3. Send bonus/lives update notification
+ */
+const sendBonusNotification = async (
+  uid: string,
+): Promise<NotificationResult | undefined> => {
+  try {
+    if (uid.match('ai_bot')) {
+      console.log('Skipping bonus notification for bot user');
+      return;
+    }
+
+    const user = (await User.findOne({ uid })) as UserDocument | null;
+
+    if (!user || !user.fcmToken) {
+      console.log('User not found or FCM token missing');
+      return;
+    }
+
+    // Update client in real time if connected via WebSocket
+    const client = clients.get(user.uid);
+    if (client?.ws) {
+      client.ws.send(
+        JSON.stringify({
+          type: 'LIVES_UPDATE',
+          lives: user.lives || 0,
+        }),
+      );
+    }
+
+    // Updated title and body for full lives restoration
+    const title = 'Your lives are fully restored!';
+    const body = 'You’re back to full strength — jump in and play now.';
+
+    return await sendPushNotification({
+      type: 'LIVES_UPDATE',
+      title,
+      body,
+      token: user.fcmToken,
+      data: {
+        type: 'LIVES_UPDATE',
+        lives: (user.lives || 0).toString(),
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (error: any) {
+    console.error('Error sending bonus notification:', error.message);
+    throw error;
+  }
+};
+
+/**
+ * 4. Send game lost timeout notification
+ */
 const sendGameLostTimeoutNotification = async ({
   uid,
   stake,
 }: GameLostTimeoutParams): Promise<NotificationResult> => {
-  if (uid.match('ai_bot')) {
-    return { success: false };
-  }
+  try {
+    if (uid.match('ai_bot')) {
+      return { success: false, error: 'Bot user' };
+    }
 
-  const user = (await User.findOne({ uid })) as UserDocument | null;
+    const user = (await User.findOne({ uid })) as UserDocument | null;
 
-  if (!user || !user.fcmToken) {
-    throw new Error('User not found or FCM token missing');
-  }
+    if (!user || !user.fcmToken) {
+      throw new Error('User not found or FCM token missing');
+    }
 
-  return sendPushNotification({
-    type: 'GAME_LOST_TIMEOUT',
-    title: 'Game Lost ⏱️',
-    body: `You lost the game due to timeout`,
-    token: user.fcmToken,
-    data: {
+    return await sendPushNotification({
       type: 'GAME_LOST_TIMEOUT',
-      stake: String(stake),
-    },
-  });
+      title: 'Game Lost ⏱️',
+      body: `You lost ₡${stake.amount} due to timeout`,
+      token: user.fcmToken,
+      data: {
+        type: 'GAME_LOST_TIMEOUT',
+        stake: stake.amount,
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (error: any) {
+    console.error(
+      'Error sending game lost timeout notification:',
+      error.message,
+    );
+    throw error;
+  }
 };
 
-// 5. Transaction Notification
+/**
+ * 5. Send transaction notification
+ */
 const sendTransactionNotification = async (
   userId: string,
-  payload: TransactionPayload
+  payload: TransactionPayload,
 ): Promise<void> => {
-  const user = (await User.findOne({ uid: userId })) as UserDocument | null;
+  try {
+    const user = (await User.findOne({ uid: userId })) as UserDocument | null;
 
-  if (user) {
+    if (!user) {
+      console.log('User not found for transaction notification');
+      return;
+    }
+
     const client = clients.get(user.uid);
-
-    if (payload.type === WebSocketMessageType.TRANSACTION_COMPLETED) {
-      client?.ws?.send(
+    if (client?.ws) {
+      client.ws.send(
         JSON.stringify({
-          type: WebSocketMessageType.TRANSACTION_COMPLETED,
-        })
+          type: payload.type,
+          ...payload,
+        }),
       );
     }
 
-    await sendPushNotification({
-      token: user.fcmToken || '',
-      type: payload.type,
-      title: payload.title || 'Transaction Update',
-      body: payload.message || 'Your transaction status has changed',
-      data: payload,
-    });
+    if (user.fcmToken) {
+      await sendPushNotification({
+        token: user.fcmToken,
+        type: payload.type,
+        title: payload.title || 'Transaction Update',
+        body: payload.message || 'Your transaction status has changed',
+        data: {
+          ...payload,
+          type: payload.type,
+          timestamp: new Date().toISOString(),
+        },
+      });
+    }
+  } catch (error: any) {
+    console.error('Error sending transaction notification:', error);
+    throw error;
   }
 };
 
-// 6. App Update Notification - NEW FUNCTION
+/**
+ * 6. Send app update notification to multiple users
+ */
 const sendAppUpdateNotification = async ({
   version,
   releaseNotes = 'Bug fixes and performance improvements',
@@ -514,7 +642,7 @@ const sendAppUpdateNotification = async ({
   platform = 'both',
 }: AppUpdateParams): Promise<BulkNotificationResult> => {
   console.log(
-    `🚀 Sending app update notifications for version ${version} (Platform: ${platform})...`
+    `🚀 Sending app update notifications for version ${version} (Platform: ${platform})...`,
   );
 
   const errors: Array<{ uid: string; error: string }> = [];
@@ -522,19 +650,17 @@ const sendAppUpdateNotification = async ({
   let failedCount = 0;
 
   try {
-    // Query users with FCM tokens, excluding bots
     const query: any = {
       fcmToken: { $exists: true, $ne: null },
       uid: { $not: /ai_bot/ },
     };
 
-    // Add platform filter if specific platform is targeted
     if (platform !== 'both') {
       query.platform = platform;
     }
 
     const users = (await User.find(query).select(
-      'uid fcmToken username'
+      'uid fcmToken username',
     )) as UserDocument[];
 
     console.log(`Found ${users.length} users to notify`);
@@ -548,16 +674,14 @@ const sendAppUpdateNotification = async ({
       };
     }
 
-    // Prepare notification content
     const title = isForced
       ? '🚨 Important Update Available'
       : '🎉 New Version Available!';
-    
+
     const body = isForced
       ? `Version ${version} is now available. Please update to continue using the app.`
       : `Version ${version} is ready! ${releaseNotes}`;
 
-    // Process in batches to avoid rate limits
     const batchSize = 100;
     for (let i = 0; i < users.length; i += batchSize) {
       const batch = users.slice(i, i + batchSize);
@@ -570,13 +694,16 @@ const sendAppUpdateNotification = async ({
             title,
             body,
             data: {
+              type: 'APP_UPDATE',
               version,
               releaseNotes,
               isForced: isForced.toString(),
               platform,
-              updateUrl: platform === 'ios'
-                ? 'https://apps.apple.com/app/yourapp'
-                : 'https://play.google.com/store/apps/details?id=com.yourapp',
+              updateUrl:
+                platform === 'ios'
+                  ? 'https://apps.apple.com/app/yourapp'
+                  : 'https://play.google.com/store/apps/details?id=com.yourapp',
+              timestamp: new Date().toISOString(),
             },
           });
 
@@ -602,14 +729,13 @@ const sendAppUpdateNotification = async ({
 
       await Promise.allSettled(batchPromises);
 
-      // Add delay between batches
       if (i + batchSize < users.length) {
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
     }
 
     console.log(
-      `📊 App Update Notification Summary: ${sentCount} sent, ${failedCount} failed out of ${users.length} total users`
+      `📊 App Update Notification Summary: ${sentCount} sent, ${failedCount} failed out of ${users.length} total users`,
     );
 
     return {
@@ -625,6 +751,7 @@ const sendAppUpdateNotification = async ({
 };
 
 export {
+  sendPushNotification,
   sendGameRequestNotification,
   sendBalanceUpdateNotification,
   sendBonusNotification,

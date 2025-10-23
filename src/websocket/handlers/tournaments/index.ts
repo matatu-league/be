@@ -480,6 +480,7 @@ async function sendTournamentRequestsToAll(
         stake: tournament.stake,
         tournamentId: tournament._id,
         gameType: GAME_TYPES.TOURNAMENT,
+        bestOf: tournament.matchFormat,
       });
 
       console.log(

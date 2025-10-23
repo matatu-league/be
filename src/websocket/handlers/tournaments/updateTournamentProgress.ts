@@ -390,24 +390,83 @@ export const updateTournamentProgress = async (
   };
 };
 
-export const handleTournamentContinuation = async (gameState, winnerUser, loserUser, tournamentData, gameType) => {
+export const handleTournamentContinuation = async (
+  gameState,
+  winnerUser,
+  loserUser,
+  tournamentData,
+  gameType,
+) => {
+  // Check if there's a pending request that should be processed instead
+  if (gameState.pendingRequestId) {
+    const pendingRequest = pendingRequests.get(gameState.pendingRequestId);
+    
+    if (pendingRequest) {
+      console.log(
+        `Processing pending tournament request ${gameState.pendingRequestId} instead of continuing current match`,
+      );
+      
+      // Clear the timeout if it exists
+      if (pendingRequest.timeout) {
+        clearTimeout(pendingRequest.timeout);
+      }
+
+      // Get the human player's client
+      const humanPlayerUid = pendingRequest.user.uid;
+      const humanPlayerClient = clients.get(humanPlayerUid);
+      
+      if (humanPlayerClient && humanPlayerClient.ws) {
+        // Initialize the new tournament game with the pending request data
+
+        console.log('======pendingRequest', pendingRequest);
+        
+        await handleAIGameRequest({
+          ws: humanPlayerClient.ws,
+          data: pendingRequest,
+        });
+        
+        // Clean up the pending request
+        pendingRequests.delete(gameState.pendingRequestId);
+        console.log(
+          `Pending tournament request ${gameState.pendingRequestId} processed and removed`,
+        );
+      } else {
+        console.log(
+          `Human player ${humanPlayerUid} not connected, keeping pending request`,
+        );
+      }
+      
+      // Don't continue with the normal continuation flow
+      return;
+    } else {
+      console.log(
+        `Pending request ID ${gameState.pendingRequestId} not found in pendingRequests map`,
+      );
+      // Continue with normal flow if pending request not found
+    }
+  }
+  
+  // Normal continuation flow (no pending request)
   const requestId = generateId();
   const expiryTimeout = setTimeout(() => {
     pendingRequests.delete(requestId);
   }, 10000);
 
-  const winnerPlayerInfo: PlayerInfo = userToPlayerInfo(winnerUser, gameState.stake);
-  const loserPlayerInfo: PlayerInfo = userToPlayerInfo(loserUser, gameState.stake);
-
-  console.log(gameState.stake);
-  
+  const winnerPlayerInfo: PlayerInfo = userToPlayerInfo(
+    winnerUser,
+    gameState.stake,
+  );
+  const loserPlayerInfo: PlayerInfo = userToPlayerInfo(
+    loserUser,
+    gameState.stake,
+  );
 
   const gameRequest: GameRequest = {
     user: winnerPlayerInfo,
     opponent: loserPlayerInfo,
     stake: gameState.stake,
     tournamentId: tournamentData._id.toString(),
-    gameType: gameType as 'NORMAL'|'TOURNAMENT',
+    gameType: gameType as 'NORMAL' | 'TOURNAMENT',
     timestamp: Date.now(),
     timeout: expiryTimeout,
   };
@@ -416,13 +475,13 @@ export const handleTournamentContinuation = async (gameState, winnerUser, loserU
 
   const isLoserAI = loserUser.uid.match(/ai_bot/);
   const isWinnerAI = winnerUser.uid.match(/ai_bot/);
-  
+
   if (isLoserAI || isWinnerAI) {
     let humanPlayerUid: string;
     let humanPlayerClient: any;
     let humanPlayerInfo: PlayerInfo;
     let aiPlayerInfo: PlayerInfo;
-    
+
     if (isWinnerAI && !isLoserAI) {
       humanPlayerUid = loserUser.uid;
       humanPlayerClient = clients.get(loserUser.uid);
@@ -436,30 +495,30 @@ export const handleTournamentContinuation = async (gameState, winnerUser, loserU
     } else {
       return;
     }
-    
+
     if (humanPlayerClient && humanPlayerClient.ws) {
-      await handleAIGameRequest({ 
-        ws: humanPlayerClient.ws, 
+      await handleAIGameRequest({
+        ws: humanPlayerClient.ws,
         data: {
           user: humanPlayerInfo,
           opponent: aiPlayerInfo,
           stake: gameState.stake,
           tournamentId: tournamentData._id.toString(),
-          gameType: gameType as 'NORMAL'|'TOURNAMENT'
-        }
+          gameType: gameType as 'NORMAL' | 'TOURNAMENT',
+        },
       });
     }
   } else {
     const winnerClient = clients.get(winnerUser.uid);
     const loserClient = clients.get(loserUser.uid);
-    
+
     // if (winnerClient && winnerClient.ws && winnerClient.ws.readyState === WebSocket.OPEN) {
     //   await handleGameRequestAccepted({
     //     ws: winnerClient.ws,
     //     data: { requestId: requestId }
     //   });
     // }
-    
+
     // if (loserClient && loserClient.ws && loserClient.ws.readyState === WebSocket.OPEN) {
     //   await handleGameRequestAccepted({
     //     ws: loserClient.ws,

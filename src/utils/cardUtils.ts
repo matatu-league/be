@@ -31,6 +31,13 @@ export interface InitializeDeckParams {
   stake: GameStake;
 }
 
+export interface TournamentMatchResult {
+  shouldRequestTournament: boolean;
+  requestingPlayer: string | null;
+  targetPlayer: string | null;
+  matchedTournament: any | null;
+}
+
 // Constants
 const SUITS: Suit[] = [Suit.Hearts, Suit.Diamonds, Suit.Clubs, Suit.Spades];
 const VALUES: number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15]; // 11=J, 12=Q, 13=K, 15=A
@@ -39,22 +46,581 @@ const JOKERS: CardType[] = [
   { v: 50, s: Suit.Red },
 ];
 
+// Helper function to clean up invalid tournament progress
+async function cleanupInvalidTournamentProgress(user: any): Promise<any> {
+  if (!user.tournamentProgress || user.tournamentProgress.length === 0) {
+    return user;
+  }
+
+  // Filter out any tournament progress entries with null/undefined tournamentId
+  const validProgress = user.tournamentProgress.filter(
+    (progress: any) => progress.tournamentId != null,
+  );
+
+  if (validProgress.length !== user.tournamentProgress.length) {
+    user.tournamentProgress = validProgress;
+    await user.save();
+  }
+
+  return user;
+}
+
+// Helper function to get user tournaments properly populated
+async function getUserTournaments(user: any): Promise<any[]> {
+  try {
+    // First clean up any invalid tournament progress
+    const cleanedUser = await cleanupInvalidTournamentProgress(user);
+
+    // Ensure user has tournament progress populated - include all tournament fields including levelNames
+    const userWithTournaments = await User.findById(cleanedUser._id).populate(
+      'tournamentProgress.tournamentId',
+      'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
+    );
+
+    if (!userWithTournaments || !userWithTournaments.tournamentProgress) {
+      return [];
+    }
+
+    // Transform tournament progress into the desired format, filtering out null tournaments
+    const tournaments = userWithTournaments.tournamentProgress
+      .filter((progress: any) => progress.tournamentId) // Filter out entries with null/undefined tournamentId
+      .map((progress: any) => {
+        const tournament = progress.tournamentId;
+        // Get level names from the tournament's database field
+        const levelNames = tournament.levelNames || [];
+
+        return {
+          grandPrize: tournament.grandPrize,
+          _id: tournament._id,
+          name: tournament.name,
+          type: tournament.type,
+          allowedUsers: tournament.allowedUsers || [],
+          levels: progress.levels || [], // ✅ Use progress levels array instead of tournament.levels (number)
+          levelNames: levelNames, // ✅ Add level names array
+          tournamentCount: tournament.levels, // ✅ Add tournament total levels as tournamentCount
+          matchFormat: tournament.matchFormat || 3, // Default to 3 if not set
+          stake: tournament.stake, // Default to 100 if not set
+          status: tournament.status,
+          currentLevel: progress.currentLevel,
+          opponentsPlayed: progress.opponentsPlayed,
+          userStatus: progress.status,
+          lastUpdated: progress.lastUpdated,
+          tournamentId: tournament._id.toString(),
+        };
+      });
+
+    return tournaments;
+  } catch (error) {
+    console.error('❌ Error getting user tournaments:', error);
+    throw error;
+  }
+}
+
+// Helper function to determine eligible tournament stakes based on current stake
+function getEligibleTournamentStakes(currentStake: number): number[] {
+  if (currentStake === 25) {
+    return [1000];
+  } else if (currentStake === 200) {
+    return [1000, 2000];
+  } else if (currentStake === 500) {
+    return [2000, 5000, 10000];
+  } else if (currentStake === 1000) {
+    return [5000, 10000];
+  }
+  return [];
+}
+
 // Helper function to generate game ID
 function generateId(): string {
   return new ObjectId().toString();
+}
+
+// Must have balance >= (stake amount + charge)
+function hasEnoughBalance(
+  playerBalance: number,
+  tournamentStake: number,
+  tournamentCharge: number = 0,
+): boolean {
+  const totalRequired = tournamentStake + tournamentCharge;
+  console.log(
+    playerBalance,
+    totalRequired,
+    `Balance check: ${playerBalance} >= ${tournamentStake} (stake) + ${tournamentCharge} (charge) = ${totalRequired} -> ${
+      playerBalance >= totalRequired
+    }`,
+  );
+  return playerBalance >= totalRequired;
+}
+
+// Helper function to find best tournament match for a player
+function findBestTournamentMatch(
+  player: any,
+  currentStake: number,
+  excludeGlobalChampionship: boolean = true,
+): any | null {
+  if (player.uid.match('ai_bot')) {
+    return null;
+  }
+  console.log('=== Finding tournament for player:', player.uid, '===');
+
+  if (!player.tournaments || player.tournaments.length === 0) {
+    console.log('Player has no tournaments');
+    return null;
+  }
+
+  const eligibleStakes = getEligibleTournamentStakes(currentStake);
+  console.log(
+    'Eligible stakes for current stake',
+    currentStake,
+    ':',
+    eligibleStakes,
+  );
+
+  if (eligibleStakes.length === 0) {
+    console.log('No eligible tournament stakes for current game stake');
+    return null;
+  }
+
+  // Filter tournaments excluding 'Global Championship' and matching eligible stakes
+  const eligibleTournaments = player.tournaments.filter((tournament: any) => {
+    if (
+      excludeGlobalChampionship &&
+      tournament.name === 'Global Championship'
+    ) {
+      return false;
+    }
+
+    const tournamentStake = tournament.stake?.amount || 0;
+    const isEligible = eligibleStakes.includes(tournamentStake);
+    console.log(
+      `Tournament "${tournament.name}" (stake: ${tournamentStake}):`,
+      isEligible ? 'ELIGIBLE' : 'NOT ELIGIBLE',
+    );
+    return isEligible;
+  });
+
+  console.log('Eligible tournaments count:', eligibleTournaments.length);
+
+  if (eligibleTournaments.length === 0) {
+    return null;
+  }
+
+  // Sort by stake amount (highest first) to get best match
+  eligibleTournaments.sort((a: any, b: any) => {
+    const stakeA = a.stake?.amount || 0;
+    const stakeB = b.stake?.amount || 0;
+    return stakeB - stakeA;
+  });
+
+  const bestMatch = eligibleTournaments[0];
+  console.log(
+    'Best match found:',
+    bestMatch.name,
+    'with stake:',
+    bestMatch.stake?.amount,
+  );
+
+  return bestMatch;
+}
+
+// Main function to match tournaments between two players - FIXED VERSION
+export function matchTournamentStakes(
+  userDoc: any,
+  opponentDoc: any,
+  currentStake: number,
+): TournamentMatchResult {
+  console.log('\n=== TOURNAMENT MATCHING START ===');
+  console.log('Current game stake:', currentStake);
+  console.log('User balance:', userDoc.balance);
+  console.log('Opponent balance:', opponentDoc.balance);
+  console.log(
+    'User tournaments:',
+    JSON.stringify(userDoc.tournaments, null, 2),
+  );
+  console.log(
+    'Opponent tournaments:',
+    JSON.stringify(opponentDoc.tournaments, null, 2),
+  );
+
+  // CRITICAL: Prevent AI bots from being tournament requesters
+  const userIsAI =
+    userDoc.uid?.startsWith('ai_bot_') ||
+    userDoc.isAI === true;
+  const opponentIsAI =
+    opponentDoc.uid?.startsWith('ai_bot_') ||
+    opponentDoc.isAI === true;
+
+  console.log('User is AI:', userIsAI);
+  console.log('Opponent is AI:', opponentIsAI);
+
+  // If both are AI (shouldn't happen), no tournament
+  if (userIsAI && opponentIsAI) {
+    console.log('Both players are AI - no tournament matching allowed');
+    return {
+      shouldRequestTournament: false,
+      requestingPlayer: null,
+      targetPlayer: null,
+      matchedTournament: null,
+    };
+  }
+
+  // Check if either player has tournaments (excluding Global Championship)
+  const userHasTournaments = Boolean(
+    userDoc.tournaments &&
+      userDoc.tournaments.length > 0 &&
+      userDoc.tournaments.some((t: any) => t.name !== 'Global Championship'),
+  );
+  const opponentHasTournaments = Boolean(
+    opponentDoc.tournaments &&
+      opponentDoc.tournaments.length > 0 &&
+      opponentDoc.tournaments.some(
+        (t: any) => t.name !== 'Global Championship',
+      ),
+  );
+
+  console.log('User has eligible tournaments:', userHasTournaments);
+  console.log('Opponent has eligible tournaments:', opponentHasTournaments);
+
+  // IMPORTANT: Don't return early - continue to check if they have matching tournaments
+  // Even if one doesn't have tournaments in their array, they might still be able to join
+  if (!userHasTournaments && !opponentHasTournaments) {
+    console.log('Neither player has eligible tournaments');
+    return {
+      shouldRequestTournament: false,
+      requestingPlayer: null,
+      targetPlayer: null,
+      matchedTournament: null,
+    };
+  }
+
+  // Find best matches for both players
+  const userBestMatch = findBestTournamentMatch(userDoc, currentStake);
+  const opponentBestMatch = findBestTournamentMatch(opponentDoc, currentStake);
+
+  const userMatchStake = userBestMatch?.stake?.amount || 0;
+  const opponentMatchStake = opponentBestMatch?.stake?.amount || 0;
+
+
+  // Get tournament charges
+  const userMatchCharge = userBestMatch?.stake?.charge || 0;
+  const opponentMatchCharge = opponentBestMatch?.stake?.charge || 0;
+
+  console.log(
+    '\nUser best match stake:',
+    userMatchStake,
+    '+ charge:',
+    userMatchCharge,
+    '= total:',
+    userMatchStake + userMatchCharge,
+  );
+  console.log(
+    'Opponent best match stake:',
+    opponentMatchStake,
+    '+ charge:',
+    opponentMatchCharge,
+    '= total:',
+    opponentMatchStake + opponentMatchCharge,
+  );
+
+  // FIXED: Check if each player can afford their OWN tournament (stake + charge)
+  const userCanAffordOwn = hasEnoughBalance(
+    userDoc.balance,
+    userMatchStake,
+    userMatchCharge,
+  );
+  const opponentCanAffordOwn =
+    opponentMatchStake > 0 &&
+    hasEnoughBalance(
+      opponentDoc.balance,
+      opponentMatchStake,
+      opponentMatchCharge,
+    );
+
+  console.log('User can afford their tournament:', userCanAffordOwn);
+  console.log('Opponent can afford their tournament:', opponentCanAffordOwn);
+
+  let requestingPlayer: string | null = null;
+  let targetPlayer: string | null = null;
+  let matchedTournament: any | null = null;
+
+  // FIXED LOGIC: Prioritize based on who has a valid tournament they can afford
+  // CRITICAL: Only allow human players to be requesters
+  if (userMatchStake > 0 && opponentMatchStake > 0) {
+    // Both players have eligible tournaments
+
+    if (userCanAffordOwn && opponentCanAffordOwn) {
+      // Both can afford their tournaments - choose the higher stake
+      // BUT: Only allow human to be requester
+      if (userMatchStake >= opponentMatchStake) {
+        // Check if opponent can also afford user's tournament (stake + charge)
+        if (
+          hasEnoughBalance(
+            opponentDoc.balance,
+            userMatchStake,
+            userMatchCharge,
+          ) &&
+          !userIsAI
+        ) {
+          requestingPlayer = userDoc.uid;
+          targetPlayer = opponentDoc.uid;
+          matchedTournament = userBestMatch;
+          console.log(
+            'Both can afford - User tournament selected (higher/equal stake)',
+          );
+        } else if (userIsAI) {
+          console.log(
+            'User is AI - cannot be tournament requester, checking opponent',
+          );
+          // Fallback to opponent if they're human and user can afford their tournament
+          if (
+            !opponentIsAI &&
+            hasEnoughBalance(
+              userDoc.balance,
+              opponentMatchStake,
+              opponentMatchCharge,
+            )
+          ) {
+            requestingPlayer = opponentDoc.uid;
+            targetPlayer = userDoc.uid;
+            matchedTournament = opponentBestMatch;
+            console.log('Opponent tournament selected (user is AI)');
+          } else {
+            console.log('No valid human requester - no match');
+          }
+        } else {
+          console.log(
+            'Opponent cannot afford user tournament (stake + charge) - no match',
+          );
+        }
+      } else {
+        // Opponent has higher stake - check if user can afford it (stake + charge)
+        // BUT: Only allow human to be requester
+        if (
+          hasEnoughBalance(
+            userDoc.balance,
+            opponentMatchStake,
+            opponentMatchCharge,
+          ) &&
+          !opponentIsAI
+        ) {
+          requestingPlayer = opponentDoc.uid;
+          targetPlayer = userDoc.uid;
+          matchedTournament = opponentBestMatch;
+          console.log(
+            'Both can afford - Opponent tournament selected (higher stake)',
+          );
+        } else if (opponentIsAI) {
+          console.log(
+            'Opponent is AI - cannot be tournament requester, checking user',
+          );
+          // Fallback to user if they're human and opponent can afford their tournament
+          if (
+            !userIsAI &&
+            hasEnoughBalance(
+              opponentDoc.balance,
+              userMatchStake,
+              userMatchCharge,
+            )
+          ) {
+            requestingPlayer = userDoc.uid;
+            targetPlayer = opponentDoc.uid;
+            matchedTournament = userBestMatch;
+            console.log('User tournament selected (opponent is AI)');
+          } else {
+            console.log('No valid human requester - no match');
+          }
+        } else {
+          console.log(
+            'User cannot afford opponent tournament (stake + charge) - no match',
+          );
+        }
+      }
+    } else if (userCanAffordOwn && !userIsAI) {
+      // Only user can afford their tournament AND user is human - check if opponent can too (stake + charge)
+      if (
+        hasEnoughBalance(opponentDoc.balance, userMatchStake, userMatchCharge)
+      ) {
+        requestingPlayer = userDoc.uid;
+        targetPlayer = opponentDoc.uid;
+        matchedTournament = userBestMatch;
+        console.log(
+          'Only user can afford their tournament - User tournament selected',
+        );
+      } else {
+        console.log(
+          'Opponent cannot afford user tournament (stake + charge) - no match',
+        );
+      }
+    } else if (opponentCanAffordOwn && !opponentIsAI) {
+      // Only opponent can afford their tournament AND opponent is human - check if user can too (stake + charge)
+      if (
+        hasEnoughBalance(
+          userDoc.balance,
+          opponentMatchStake,
+          opponentMatchCharge,
+        )
+      ) {
+        requestingPlayer = opponentDoc.uid;
+        targetPlayer = userDoc.uid;
+        matchedTournament = opponentBestMatch;
+        console.log(
+          'Only opponent can afford their tournament - Opponent tournament selected',
+        );
+      } else {
+        console.log(
+          'User cannot afford opponent tournament (stake + charge) - no match',
+        );
+      }
+    } else {
+      console.log(
+        'No valid human player with affordable tournament - no match',
+      );
+    }
+  } else if (userMatchStake > 0 && userCanAffordOwn && !userIsAI) {
+    // Only user has a tournament and can afford it AND is human - check if opponent can afford (stake + charge)
+    if (
+      hasEnoughBalance(opponentDoc.balance, userMatchStake, userMatchCharge)
+    ) {
+      requestingPlayer = userDoc.uid;
+      targetPlayer = opponentDoc.uid;
+      matchedTournament = userBestMatch;
+      console.log('Only user has tournament - User tournament selected');
+    } else {
+      console.log(
+        'Opponent cannot afford user tournament (stake + charge) - no match',
+      );
+    }
+  } else if (opponentMatchStake > 0 && opponentCanAffordOwn && !opponentIsAI) {
+    // Only opponent has a tournament and can afford it AND is human - check if user can afford (stake + charge)
+    if (
+      hasEnoughBalance(userDoc.balance, opponentMatchStake, opponentMatchCharge)
+    ) {
+      requestingPlayer = opponentDoc.uid;
+      targetPlayer = userDoc.uid;
+      matchedTournament = opponentBestMatch;
+      console.log(
+        'Only opponent has tournament - Opponent tournament selected',
+      );
+    } else {
+      console.log(
+        'User cannot afford opponent tournament (stake + charge) - no match',
+      );
+    }
+  }
+
+  // FINAL VALIDATION: Ensure requesting player is never an AI
+  if (
+    requestingPlayer &&
+    (requestingPlayer.startsWith('ai_bot_') ||
+      requestingPlayer.includes('ai_bot_cipher'))
+  ) {
+    console.error(
+      'SECURITY VIOLATION: AI player set as tournament requester - blocking tournament',
+    );
+    return {
+      shouldRequestTournament: false,
+      requestingPlayer: null,
+      targetPlayer: null,
+      matchedTournament: null,
+    };
+  }
+
+  console.log('\n=== TOURNAMENT MATCHING RESULT ===');
+  console.log('Should request tournament:', matchedTournament !== null);
+  console.log('Requesting player:', requestingPlayer);
+  console.log('Target player:', targetPlayer);
+  console.log('Matched tournament:', matchedTournament?.name || 'None');
+  console.log('=================================\n');
+
+  return {
+    shouldRequestTournament: matchedTournament !== null,
+    requestingPlayer,
+    targetPlayer,
+    matchedTournament,
+  };
+}
+
+// Helper function to get active theme from user's themes array
+function getActiveTheme(userDoc: any): any {
+  if (!userDoc.themes || userDoc.themes.length === 0) {
+    return {
+      id: 'default',
+      price: 0,
+      name: 'Default',
+    };
+  }
+
+  const activeTheme = userDoc.themes.find(
+    (theme: any) => theme.active === true,
+  );
+
+  if (!activeTheme) {
+    return {
+      id: 'default',
+      price: 0,
+      name: 'Default',
+    };
+  }
+
+  return {
+    id: activeTheme.id,
+    price: activeTheme.price || 0,
+    name: activeTheme.name,
+  };
+}
+
+// Helper function to select active theme based on highest price weight
+function selectActiveTheme(userTheme: any, opponentTheme: any): any {
+  const userPrice = userTheme?.price || 0;
+  const opponentPrice = opponentTheme?.price || 0;
+
+  // Return the theme with the highest price (weight)
+  if (userPrice >= opponentPrice) {
+    return {
+      id: userTheme?.id || 'default',
+      price: userPrice,
+      name: userTheme?.name || 'Default',
+    };
+  } else {
+    return {
+      id: opponentTheme?.id || 'default',
+      price: opponentPrice,
+      name: opponentTheme?.name || 'Default',
+    };
+  }
 }
 
 // Main Function - Modified for normal distribution
 export async function initializeDeck({
   user,
   opponent,
-  stake, // Default stake
+  stake,
   isBattle = false,
   userCanUseLife = false,
   opponentCanUseLife = false,
   tournamentId,
   gameType = 'NORMAL',
 }: InitializeDeckParams) {
+  // Fetch both users once by their UIDs
+  const [userDoc, opponentDoc] = await Promise.all([
+    User.findOne({ uid: user.uid }),
+    User.findOne({ uid: opponent.uid }),
+  ]);
+
+  if (!userDoc || !opponentDoc) {
+    throw new Error('User or opponent not found');
+  }
+
+  // Extract active themes for both players
+  const userActiveTheme = getActiveTheme(userDoc);
+  const opponentActiveTheme = getActiveTheme(opponentDoc);
+
+  // Select the active theme for the game based on highest price weight
+  const gameActiveTheme = selectActiveTheme(
+    userActiveTheme,
+    opponentActiveTheme,
+  );
+
   // Create standard 52 + 2 Joker deck
   let tournament;
   let deck: CardType[] = SUITS.flatMap((s) =>
@@ -104,12 +670,44 @@ export async function initializeDeck({
 
   const startingPlayer = determineStartingPlayer(user, opponent);
 
-  await User.findOneAndUpdate(
-    { uid: startingPlayer },
-    { $set: { lastStartedGame: Date.now() } },
-  );
+  // Update the starting player's lastStartedGame timestamp
+  if (startingPlayer === userDoc.uid) {
+    userDoc.lastStartedGame = Date.now();
+    await userDoc.save();
+  } else {
+    opponentDoc.lastStartedGame = Date.now();
+    await opponentDoc.save();
+  }
+
+  // Fetch tournament if tournamentId is provided
   if (tournamentId) {
     tournament = await Tournament.findById(tournamentId);
+  }
+
+  // Match tournaments between players if not already in tournament mode
+  let tournamentMatchResult: TournamentMatchResult | null = null;
+  if (gameType !== 'TOURNAMENT') {
+    // Fetch tournaments for both users first
+    const [userTournaments, opponentTournaments] = await Promise.all([
+      getUserTournaments(userDoc),
+      getUserTournaments(opponentDoc),
+    ]);
+
+    // Add tournaments to user documents temporarily for matching
+    const userDocWithTournaments = {
+      ...userDoc.toObject(),
+      tournaments: userTournaments,
+    };
+    const opponentDocWithTournaments = {
+      ...opponentDoc.toObject(),
+      tournaments: opponentTournaments,
+    };
+
+    tournamentMatchResult = await matchTournamentStakes(
+      userDocWithTournaments,
+      opponentDocWithTournaments,
+      stake.amount,
+    );
   }
 
   // Create game state
@@ -128,6 +726,7 @@ export async function initializeDeck({
         stake: stake,
         lives: user.lives || 0,
         status: 'WAITING',
+        activeTheme: userActiveTheme,
       },
       [opponent.uid]: {
         id: opponent.uid,
@@ -141,6 +740,7 @@ export async function initializeDeck({
         stake: stake,
         lives: opponent.lives || 0,
         status: 'WAITING',
+        activeTheme: opponentActiveTheme,
       },
     },
     status: 'ACTIVE',
@@ -160,11 +760,13 @@ export async function initializeDeck({
     activePenaltyCount: 0,
     isBattle,
     actions: [],
+    activeTheme: gameActiveTheme,
+    tournamentMatch: tournamentMatchResult,
   };
 
-  console.log('=========', gameState);
+  console.log('Tournament Match Result:', tournamentMatchResult);
 
-  return { gameState };
+  return { gameState, tournamentMatchResult };
 }
 
 export const getPenaltyDrawCount = (cardValue?: number): number => {

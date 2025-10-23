@@ -500,6 +500,21 @@ export const updateUser = async (req, res) => {
       }
     }
 
+    // Check for duplicate username (exclude current user)
+    if (updateData.username) {
+      const existingUser = await User.findOne({
+        username: updateData.username,
+        uid: { $ne: uid },
+      });
+
+      if (existingUser) {
+        console.log('Username already in use by another user');
+        return res
+          .status(400)
+          .json({ message: 'Username already in use by another user' });
+      }
+    }
+
     // Try to update user first
     let user = await User.findOneAndUpdate({ uid }, updateData, { new: true });
 

@@ -4,22 +4,20 @@ import { DateTime } from 'luxon';
 import { clients } from '../websocket/state';
 
 const BONUS_INTERVAL_MINUTES = 240; // 4 hours
-const MAX_BONUS_LIVES = 6; // Can now store up to 6 lives
+const MAX_BONUS_LIVES = 6; // Maximum number of lives a user can have
 
 export const processBonusUpdates = async () => {
   const now = DateTime.now();
-  const thresholdTime = now.minus({ minutes: BONUS_INTERVAL_MINUTES }); // Changed to minutes
+  const thresholdTime = now.minus({ minutes: BONUS_INTERVAL_MINUTES });
 
-  // Find users who need bonus updates OR missing nextBonusIn
+  // Find users eligible for bonus updates or missing nextBonusIn
   const users = await User.find({
     $or: [
-      // Users eligible for bonus lives
       {
         lives: { $lt: MAX_BONUS_LIVES },
         lastBonusTime: { $lte: thresholdTime.toJSDate() },
         fcmToken: { $exists: true, $ne: null },
       },
-      // Users missing nextBonusIn or it's 0/null
       {
         $or: [
           { nextBonusIn: { $exists: false } },
@@ -31,27 +29,36 @@ export const processBonusUpdates = async () => {
   });
 
   for (const user of users) {
+    // 👇 Log users without username
+    if (!user.username) {
+      console.log('⚠️ User without username:', {
+        id: user._id,
+        uid: user.uid,
+        email: user.email,
+      });
+    }
+
     const lastBonusTime = user.lastBonusTime
       ? DateTime.fromJSDate(user.lastBonusTime)
       : DateTime.fromMillis(0);
+
     let lives = user.lives || 0;
     let livesAdded = 0;
     let needsUpdate = false;
     let newLastBonusTime = lastBonusTime;
 
-    // Check if user needs bonus lives (only add 1 life per execution)
+    // Add one life if enough time has passed
     if (
       now.diff(lastBonusTime, 'minutes').minutes >= BONUS_INTERVAL_MINUTES &&
       lives < MAX_BONUS_LIVES
     ) {
-      // Changed to minutes
       lives += 1;
       livesAdded += 1;
-      newLastBonusTime = now; // Set to current time when life is awarded
+      newLastBonusTime = now;
       needsUpdate = true;
     }
 
-    // Check if user needs nextBonusIn field added/updated
+    // Ensure nextBonusIn field is updated
     const hasValidNextBonusIn = user.nextBonusIn && user.nextBonusIn !== 0;
     if (!hasValidNextBonusIn) {
       needsUpdate = true;
@@ -61,28 +68,25 @@ export const processBonusUpdates = async () => {
       user.lives = lives;
       user.lastBonusTime = newLastBonusTime.toJSDate();
 
-      // Calculate nextBonusIn as timestamp (lastBonusTime + 1 minute)
       const nextBonusIn =
         lives >= MAX_BONUS_LIVES
           ? null
-          : newLastBonusTime
-              .plus({ minutes: BONUS_INTERVAL_MINUTES })
-              .toMillis(); // Changed to minutes
+          : newLastBonusTime.plus({ minutes: BONUS_INTERVAL_MINUTES }).toMillis();
 
-      // Update nextBonusIn in database
       user.nextBonusIn = nextBonusIn;
-      await user.save(); // save all updated fields including nextBonusIn
 
-      // Push notification (only if lives were actually added)
-      if (livesAdded > 0 && user.fcmToken) {
+      await user.save();
+
+      // ✅ Send notification only when full lives are reached
+      if (livesAdded > 0 && lives === MAX_BONUS_LIVES && user.fcmToken) {
         try {
           await sendBonusNotification(user.uid);
         } catch (error) {
           console.error(
-            `Failed to send push notification to user ${user.uid}:`,
-            error,
+            `Failed to send bonus notification to user ${user.uid}:`,
+            error.message
           );
-          // Optionally, mark FCM token as invalid if it's expired
+          // Optionally handle invalid tokens
           if (error.code === 'messaging/registration-token-not-registered') {
             user.fcmToken = null;
             await user.save();

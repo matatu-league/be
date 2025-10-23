@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { WebSocketMessageType } from '../../types/messageTypes';
-import { gameStates, playerGameMap, missedGameResults } from '../state';
+import { gameStates, playerGameMap, missedGameResults, pendingRequests } from '../state';
 import { PlayerInfo, GameStake, WsRequestProps } from '../types';
 import { initializeDeck } from '../../utils/cardUtils';
 import { encryptJSON, getTournamentStakeRequirement } from '../../utils';
@@ -8,6 +8,7 @@ import User from '../../models/User';
 import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
 import { createGameSession } from '../../models/GameSession';
+import { generateId } from '../wsUtil';
 
 // Game type constants
 export const GAME_TYPES = {
@@ -172,7 +173,62 @@ export const handleAIGameRequest = async ({
         );
         cleanupGame(existingGameId, reason);
       } else {
-        // Game is still active, don't allow new game
+        // For tournament games, allow registering as pending request
+        if (gameType === 'TOURNAMENT') {
+          const requestId = generateId();
+
+          console.log('=====TOURNAMENT REQUEST====', requestId);
+          
+          const gameRequest: GameRequest = {
+            user: {
+              uid: humanPlayerId,
+              username: data.user.username,
+              avatar: data.user.avatar,
+              balance: data.user.balance,
+              lives: data.user.lives,
+              isAI: false,
+              hasUsedLife: data.user.hasUsedLife || false,
+              stake: data.user.stake || data.stake,
+            },
+            opponent: {
+              uid: data.opponent.uid,
+              username: data.opponent.username,
+              avatar: data.opponent.avatar,
+              isAI: true,
+              stake: data.opponent.stake || data.stake,
+            },
+            stake: data.stake,
+            tournamentId,
+            gameType,
+            timestamp: Date.now(),
+            timeout: null,
+          };
+          
+          pendingRequests.set(requestId, gameRequest);
+
+          // **ADDED: Attach pendingRequestId to the active game**
+          existingGame.pendingRequestId = requestId;
+
+          ws.send(
+            JSON.stringify({
+              type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
+              message: 'Tournament game request registered. Will start after current game completes.',
+              data: {
+                requestId,
+                tournamentId,
+                currentGameId: existingGameId,
+                pending: true,
+              },
+            }),
+          );
+
+          console.log(
+            `Tournament request ${requestId} registered as pending for player ${humanPlayerId}. Attached to game ${existingGameId}`,
+          );
+          return;
+        }
+
+        // For non-tournament games, don't allow new game
         ws.send(
           JSON.stringify({
             type: 'ERROR',
@@ -199,7 +255,7 @@ export const handleAIGameRequest = async ({
   }
 
   // Validate tournament data
-  if (gameType === GAME_TYPES.TOURNAMENT) {
+  if (gameType === 'TOURNAMENT') {
     if (!tournamentId) {
       ws.send(
         JSON.stringify({
@@ -238,7 +294,7 @@ export const handleAIGameRequest = async ({
       JSON.stringify({
         type: 'ERROR',
         message:
-          gameType === GAME_TYPES.TOURNAMENT
+          gameType === 'TOURNAMENT'
             ? 'Entry fee is required'
             : 'Stake is required',
       }),
@@ -271,12 +327,10 @@ export const handleAIGameRequest = async ({
       const userHasBalance = dbUser.balance >= totalCost;
 
       if (!userHasBalance && !userCanUseLife) {
-        const gameTypeLabel =
-          gameType === GAME_TYPES.TOURNAMENT ? 'tournament' : 'game';
         ws.send(
           JSON.stringify({
             type: 'ERROR',
-            message: `You have insufficient balance and no lives to join this ${gameTypeLabel}`,
+            message: `You have insufficient balance and no lives to join this ${gameType}`,
           }),
         );
         return;
@@ -373,22 +427,15 @@ export const handleAIGameRequest = async ({
     
     }, 1000);
 
-    const gameTypeLabel =
-      gameType === GAME_TYPES.TOURNAMENT
-        ? `Tournament (${tournamentId})`
-        : gameType || 'AI';
-
     console.log(
-      `${gameTypeLabel} game created: ${gameState.gameId} vs ${aiPlayer.username}`,
+      `${gameType} game created: ${gameState.gameId} vs ${aiPlayer.username}`,
     );
   } catch (error) {
     console.error(`Error creating AI game:`, error);
-    const gameTypeLabel =
-      gameType === GAME_TYPES.TOURNAMENT ? 'tournament' : 'AI game';
     ws.send(
       JSON.stringify({
         type: 'ERROR',
-        message: `Failed to create ${gameTypeLabel}`,
+        message: `Failed to create ${gameType}`,
       }),
     );
   }

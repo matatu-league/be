@@ -8,6 +8,7 @@ const transactionSchema = new mongoose.Schema({
   currency: { type: String, default: 'UGX' },
   provider: { type: String },
   charge: { type: Number, default: 0 },
+
   status: { 
     type: String, 
     enum: ['PENDING', 'SUCCESS', 'FAILED'], 
@@ -15,8 +16,11 @@ const transactionSchema = new mongoose.Schema({
   },
   type: { 
     type: String, 
-    enum: ['DEPOSIT', 'WITHDRAWAL', 'TRANSFER'], 
+    enum: ['DEPOSIT', 'WITHDRAWAL', 'TRANSFER', 'THEME_PURCHASE'], 
     required: true 
+  },
+  meta: {
+    type: mongoose.Schema.Types.Mixed 
   },
   description: { type: String },
   user: { type: String }

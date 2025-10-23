@@ -13,16 +13,25 @@ import Transaction from '../models/Transaction';
 
 export const processDeposit = async (req, res) => {
   try {
-    const { amount } = req.body;
+    const { amount, type, themeId } = req.body;
 
-    const data = await mobileMoneyPayment(req.user.uid, {
+    // Build payment options dynamically
+    const paymentOptions = {
       amount,
-    });
+      type: themeId ? 'THEME_PURCHASE' : type,
+      ...(themeId && { meta: { themeId } })
+    };
+
+    const data = await mobileMoneyPayment(req.user.uid, paymentOptions);
+    
     return res.status(200).send({ status: 200, data });
   } catch (error) {
-    return res
-      .status(422)
-      .send({ status: 422, error: 'Unable to process your transaction' });
+    console.error('Payment processing error:', error);
+
+    return res.status(422).send({ 
+      status: 422, 
+      error: 'Unable to process your transaction' 
+    });
   }
 };
 
@@ -53,6 +62,7 @@ export const handlePaymentWebhook = async (req, res) => {
 
   try {
     if (status.toLowerCase() === 'success') {
+      
       const depositResult = await depositApi({
         amount,
         infoMessage: message,
@@ -61,15 +71,32 @@ export const handlePaymentWebhook = async (req, res) => {
       });
 
       if (depositResult?.userUID) {
-        await sendTransactionNotification(depositResult.userUID, {
-          type: WebSocketMessageType.TRANSACTION_COMPLETED,
-          accountId: depositResult.userUID,
-          amount,
-          transactionId: customer_reference,
-          timestamp: new Date().toISOString(),
-          message: `You have added UGX ${amount.toLocaleString()} to your Matatu Wallet`,
-          title: `You've got money!`,
-        });
+        // Check if this is a theme purchase
+        const isThemePurchase = depositResult.type === 'THEME_PURCHASE';
+
+        if (isThemePurchase) {
+          // Send theme purchase notification
+          await sendTransactionNotification(depositResult.userUID, {
+            type: WebSocketMessageType.TRANSACTION_COMPLETED,
+            accountId: depositResult.userUID,
+            amount,
+            transactionId: customer_reference,
+            timestamp: new Date().toISOString(),
+            message: `Theme purchased successfully for UGX ${amount.toLocaleString()}`,
+            title: 'Theme Unlocked!',
+          });
+        } else {
+          // Send regular deposit notification
+          await sendTransactionNotification(depositResult.userUID, {
+            type: WebSocketMessageType.TRANSACTION_COMPLETED,
+            accountId: depositResult.userUID,
+            amount,
+            transactionId: customer_reference,
+            timestamp: new Date().toISOString(),
+            message: `You have added UGX ${amount.toLocaleString()} to your Matatu Wallet`,
+            title: `You've got money!`,
+          });
+        }
       }
     } else {
       const failureResult = await depositFailed({
@@ -84,7 +111,7 @@ export const handlePaymentWebhook = async (req, res) => {
           transactionId: customer_reference,
           reason: message,
           timestamp: new Date().toISOString(),
-          message: 'Your payment didn’t go through. Try again.',
+          message: 'Your payment didnt go through. Try again.',
           title: 'Deposit Failed!',
           data: {
             type: 'transaction',
@@ -113,7 +140,6 @@ export const handlePaymentWebhook = async (req, res) => {
     res.status(500).send('Internal Server Error');
   }
 };
-
 /**
  * @desc Initiate mobile money transfer via Flutterwave
  * @route POST /api/transfers
@@ -124,17 +150,19 @@ export const createTransfer = async (req, res) => {
 
     const user = await User.findOne({ email });
     if (!user) {
-      return res.status(404).json({ status: "error", message: "User not found" });
+      return res
+        .status(404)
+        .json({ status: 'error', message: 'User not found' });
     }
 
     const token = await getAccessToken();
 
     const payload = {
-      action: "instant",
+      action: 'instant',
       payment_instruction: {
-        source_currency: "NGN",
+        source_currency: 'NGN',
         amount: {
-          applies_to: "destination_currency",
+          applies_to: 'destination_currency',
           value: amount,
         },
         recipient: {
@@ -143,14 +171,14 @@ export const createTransfer = async (req, res) => {
             last: user.username,
           },
           mobile_money: {
-            network: "MPS",
+            network: 'MPS',
             msisdn,
           },
         },
-        destination_currency: "UGX",
+        destination_currency: 'UGX',
       },
-      type: "mobile_money",
-      narration: "UGX MOMO TRANSFER",
+      type: 'mobile_money',
+      narration: 'UGX MOMO TRANSFER',
       reference: `REF-${Date.now()}`,
     };
 
@@ -164,11 +192,11 @@ export const createTransfer = async (req, res) => {
       {
         headers: {
           Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          "X-Trace-Id": traceId,
-          "X-Idempotency-Key": idempotencyKey,
+          'Content-Type': 'application/json',
+          'X-Trace-Id': traceId,
+          'X-Idempotency-Key': idempotencyKey,
         },
-      }
+      },
     );
 
     const flutterwaveData = response.data?.data;
@@ -179,10 +207,11 @@ export const createTransfer = async (req, res) => {
       userUID: user._id.toString(),
       msisdn,
       amount,
-      currency: flutterwaveData?.destination_currency || "UGX",
-      provider: flutterwaveData?.recipient?.mobile_money?.network || "MPS",
-      status: flutterwaveData?.status === "NEW" ? "PENDING" : flutterwaveData?.status,
-      type: "TRANSFER",
+      currency: flutterwaveData?.destination_currency || 'UGX',
+      provider: flutterwaveData?.recipient?.mobile_money?.network || 'MPS',
+      status:
+        flutterwaveData?.status === 'NEW' ? 'PENDING' : flutterwaveData?.status,
+      type: 'TRANSFER',
       description: payload.narration,
       user: user._id,
     });
@@ -190,17 +219,17 @@ export const createTransfer = async (req, res) => {
     await transaction.save();
 
     return res.status(200).json({
-      status: "success",
-      message: "Transfer initiated",
+      status: 'success',
+      message: 'Transfer initiated',
       data: flutterwaveData,
       transaction,
     });
   } catch (error) {
-    console.error("Transfer Error:", error?.response?.data || error.message);
+    console.error('Transfer Error:', error?.response?.data || error.message);
 
     return res.status(error?.response?.status || 500).json({
-      status: "error",
-      message: error?.response?.data?.message || "Something went wrong",
+      status: 'error',
+      message: error?.response?.data?.message || 'Something went wrong',
       error: error?.response?.data,
     });
   }

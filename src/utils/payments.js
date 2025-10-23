@@ -31,10 +31,10 @@ export const validatePhone = async (msisdn) => {
   }
 };
 
-export const mobileMoneyPayment = async (userUID, { amount }) => {
+export const mobileMoneyPayment = async (userUID, { amount, type, meta }) => {
+  const transactionId = generateRandomToken();
   try {
     const apiKey = 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
-    const transactionId = generateRandomToken();
 
     console.log('internal_reference', userUID, transactionId);
 
@@ -51,9 +51,10 @@ export const mobileMoneyPayment = async (userUID, { amount }) => {
       userUID: user.uid,
       msisdn,
       amount,
+      meta,
       currency: 'UGX',
       status: 'PENDING',
-      type: 'DEPOSIT',
+      type,
       user: user.uid,
     });
 
@@ -85,6 +86,8 @@ export const mobileMoneyPayment = async (userUID, { amount }) => {
       },
     );
 
+    console.log('=======4', response.data);
+
     return {
       ...response.data,
       transactionId,
@@ -94,7 +97,7 @@ export const mobileMoneyPayment = async (userUID, { amount }) => {
       },
     };
   } catch (error) {
-    console.log('====Payment error===', error.response.data);
+    console.log('====Payment error===', error);
 
     // Update transaction as failed if it was created
     if (transactionId) {
@@ -112,7 +115,7 @@ export const mobileMoneyPayment = async (userUID, { amount }) => {
 
 export const sendPayment = async (
   userUID,
-  { amount, description = 'Send Payment' }
+  { amount, description = 'Send Payment' },
 ) => {
   try {
     const apiKey = 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
@@ -132,7 +135,9 @@ export const sendPayment = async (
 
     // 3. Format phone number
     const rawMsisdn = user.phoneNumber || '0766389284';
-    const msisdn = rawMsisdn.startsWith('+') ? rawMsisdn : formatMsisdn(rawMsisdn);
+    const msisdn = rawMsisdn.startsWith('+')
+      ? rawMsisdn
+      : formatMsisdn(rawMsisdn);
 
     // 4. Prepare payload
     const payload = {
@@ -154,24 +159,23 @@ export const sendPayment = async (
     const response = await axios.post(
       'https://payments.relworx.com/api/mobile-money/send-payment',
       payload,
-      { headers }
+      { headers },
     );
 
     // 6. Update user balance AFTER successful payment
     await User.findOneAndUpdate(
       { uid: userUID },
       { $inc: { balance: -amount } },
-      { new: true }
+      { new: true },
     );
 
-    console.log('=====response.data======',  response.data);
-    
+    console.log('=====response.data======', response.data);
 
     return response.data;
   } catch (error) {
     console.log(
       'Send Payment Error:',
-      error?.response?.data?.message || error.message
+      error?.response?.data?.message || error.message,
     );
     throw new Error(error?.response?.data?.message || 'Send payment failed');
   }
@@ -203,9 +207,9 @@ export const getAccessToken = async () => {
       new URLSearchParams({
         client_id: process.env.FLW_CLIENT_ID,
         client_secret: process.env.FLW_CLIENT_SECRET,
-        grant_type: "client_credentials",
+        grant_type: 'client_credentials',
       }),
-      { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
     );
 
     const { access_token, expires_in } = response.data;
@@ -215,7 +219,10 @@ export const getAccessToken = async () => {
 
     return cachedToken;
   } catch (error) {
-    console.error("Error fetching Flutterwave access token:", error?.response?.data || error.message);
-    throw new Error("Could not fetch access token");
+    console.error(
+      'Error fetching Flutterwave access token:',
+      error?.response?.data || error.message,
+    );
+    throw new Error('Could not fetch access token');
   }
 };

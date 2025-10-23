@@ -19,9 +19,8 @@ const AI_USERNAMES = [
   'Sheilah', // Avatar 8
   'Wasswa', // Avatar 9
   'Road Warrior 256', // Avatar 10
-  'Mama cathy', // Avatar 11
   'Sasha', // Avatar 12
-  'Mariam Nambi', // Avatar 13
+  'sauda Nambi', // Avatar 13
   'King of', // Avatar 14
   'Sheilah Nyaka', // Avatar 15
   'Streets of KLA', // Avatar 16
@@ -59,7 +58,7 @@ const AI_USERNAMES = [
   'Golden Eagle', // Avatar 48
   'Namuleme', // Avatar 49
   'dream gal', // Avatar 50
-  'Maria desh', // Avatar 51
+  'Mimi desh', // Avatar 51
   'Night Hawk', // Avatar 52
   'Nantume', // Avatar 53
   'Fire Storm', // Avatar 54
