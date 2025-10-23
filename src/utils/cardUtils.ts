@@ -65,51 +65,68 @@ async function cleanupInvalidTournamentProgress(user: any): Promise<any> {
   return user;
 }
 
-// Helper function to get user tournaments properly populated
+// Helper function to get tournaments where user is allowed to participate
 async function getUserTournaments(user: any): Promise<any[]> {
   try {
     // First clean up any invalid tournament progress
     const cleanedUser = await cleanupInvalidTournamentProgress(user);
 
-    // Ensure user has tournament progress populated - include all tournament fields including levelNames
-    const userWithTournaments = await User.findById(cleanedUser._id).populate(
-      'tournamentProgress.tournamentId',
+    // Find all active tournaments where this user is in allowedUsers
+    const tournaments = await Tournament.find({
+      userId:cleanedUser._id
+    }).select(
       'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
     );
 
-    if (!userWithTournaments || !userWithTournaments.tournamentProgress) {
+    if (!tournaments || tournaments.length === 0) {
       return [];
     }
 
-    // Transform tournament progress into the desired format, filtering out null tournaments
-    const tournaments = userWithTournaments.tournamentProgress
-      .filter((progress: any) => progress.tournamentId) // Filter out entries with null/undefined tournamentId
-      .map((progress: any) => {
-        const tournament = progress.tournamentId;
-        // Get level names from the tournament's database field
-        const levelNames = tournament.levelNames || [];
+    // Get user's tournament progress for these tournaments
+    const userWithProgress = await User.findById(cleanedUser._id).populate(
+      'tournamentProgress.tournamentId',
+    );
 
-        return {
-          grandPrize: tournament.grandPrize,
-          _id: tournament._id,
-          name: tournament.name,
-          type: tournament.type,
-          allowedUsers: tournament.allowedUsers || [],
-          levels: progress.levels || [], // ✅ Use progress levels array instead of tournament.levels (number)
-          levelNames: levelNames, // ✅ Add level names array
-          tournamentCount: tournament.levels, // ✅ Add tournament total levels as tournamentCount
-          matchFormat: tournament.matchFormat || 3, // Default to 3 if not set
-          stake: tournament.stake, // Default to 100 if not set
-          status: tournament.status,
-          currentLevel: progress.currentLevel,
-          opponentsPlayed: progress.opponentsPlayed,
-          userStatus: progress.status,
-          lastUpdated: progress.lastUpdated,
-          tournamentId: tournament._id.toString(),
-        };
-      });
+    // Create a map of tournament progress by tournamentId for quick lookup
+    const progressMap = new Map();
+    if (userWithProgress?.tournamentProgress) {
+      userWithProgress.tournamentProgress
+        .filter((progress: any) => progress.tournamentId)
+        .forEach((progress: any) => {
+          progressMap.set(
+            progress.tournamentId._id.toString(),
+            progress,
+          );
+        });
+    }
 
-    return tournaments;
+    // Transform tournaments into the desired format
+    const formattedTournaments = tournaments.map((tournament: any) => {
+      const tournamentId = tournament._id.toString();
+      const progress = progressMap.get(tournamentId);
+      const levelNames = tournament.levelNames || [];
+
+      return {
+        grandPrize: tournament.grandPrize,
+        _id: tournament._id,
+        name: tournament.name,
+        type: tournament.type,
+        allowedUsers: tournament.allowedUsers || [],
+        levels: progress?.levels || [], // User's progress levels (empty if not started)
+        levelNames: levelNames,
+        tournamentCount: tournament.levels, // Total levels in tournament
+        matchFormat: tournament.matchFormat || 3,
+        stake: tournament.stake,
+        status: tournament.status,
+        currentLevel: progress?.currentLevel || 0,
+        opponentsPlayed: progress?.opponentsPlayed || [],
+        userStatus: progress?.status || 'NOT_STARTED',
+        lastUpdated: progress?.lastUpdated || null,
+        tournamentId: tournamentId,
+      };
+    });
+
+    return formattedTournaments;
   } catch (error) {
     console.error('❌ Error getting user tournaments:', error);
     throw error;
