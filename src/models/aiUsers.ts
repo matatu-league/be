@@ -218,7 +218,6 @@ const registerAIClient = async (userData: any) => {
     avatar: randomData?.avatar || userData.avatar,
     balance: userData.balance,
     stake: fixedStake,
-    lives: userData.lives,
     isAI: true,
   };
 
@@ -419,7 +418,6 @@ export const createAIUsers = async () => {
         avatar: 2,
         phoneNumber: '+1234567893',
         balance: 1000,
-        lives: 4,
         isAI: true,
       },
       {

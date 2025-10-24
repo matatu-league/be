@@ -42,7 +42,6 @@ router.get('/test', (req, res) => {
 //     __v: 0,
 //     avatar: 11,
 //     phoneNumber: '0758307272',
-//     lives: 4,
 //     nextBonusIn: null,
 //     lastStartedGame: 1754319842282,
 //     isAI: false,

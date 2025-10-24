@@ -15,9 +15,7 @@ const userToPlayerInfo = (user: any, gameStake: GameStake): PlayerInfo => {
     avatar: user.avatar,
     balance: user.balance,
     stake: gameStake,
-    lives: user.lives,
-    isAI: false,
-    hasUsedLife: false
+    isAI: false
   };
 };
 

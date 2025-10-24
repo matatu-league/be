@@ -28,14 +28,11 @@ interface TournamentOpponent {
   username: string;
   avatar: number;
   balance: number;
-  lives: number;
   currentLevel: number;
-  hasUsedLife?: boolean;
 }
 
 interface PaymentValidation {
   canAfford: boolean;
-  hasUsedLife: boolean;
   reason?: string;
 }
 
@@ -62,26 +59,21 @@ const getTournamentProgress = (user: any, tournamentId: string) => {
  * Validate if user/opponent can afford tournament stake
  */
 const validateTournamentPayment = async (
-  user: { balance: number; lives: number },
+  user: { balance: number;},
   tournamentId: string,
   stakeAmount: number
 ): Promise<PaymentValidation> => {
   const requiredAmount = await getTournamentStakeRequirement(tournamentId, stakeAmount);
-  const isLifeValid = stakeAmount === 25;
   const hasInsufficientBalance = user.balance < requiredAmount;
-  const canUseLife = isLifeValid && user.lives > 0;
-
-  if (hasInsufficientBalance && !canUseLife) {
+  if (hasInsufficientBalance) {
     return {
       canAfford: false,
-      hasUsedLife: false,
-      reason: "Insufficient coins or lives"
+      reason: "Insufficient coins "
     };
   }
 
   return {
-    canAfford: true,
-    hasUsedLife: hasInsufficientBalance && canUseLife
+    canAfford: true
   };
 };
 
@@ -168,7 +160,7 @@ async function findTournamentOpponents(
     const queryConditions = buildOpponentQuery(userId, tournamentId, currentLevel, opponentsPlayed);
 
     const eligibleOpponents = await User.find(queryConditions)
-      .select('uid username avatar balance lives tournamentProgress')
+      .select('uid username avatar balance tournamentProgress')
       .limit(20)
       .lean();
 
@@ -186,9 +178,7 @@ async function findTournamentOpponents(
           username: opponent.username,
           avatar: opponent.avatar,
           balance: opponent.balance,
-          lives: opponent.lives,
-          currentLevel: tournamentData?.currentLevel || 0,
-          hasUsedLife: paymentValidation.hasUsedLife
+          currentLevel: tournamentData?.currentLevel || 0
         });
       }
     }
@@ -314,80 +304,6 @@ const validateAndCleanupUserGameState = (userId: string) => {
   return playerGameMap.has(userId);
 };
 
-/**
- * Handle tournament game request - main function
- */
-export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
-  const { user, tournamentId, stake } = data as TournamentRequestData;
-
-  try {
-    // Validate user is not already in a game
-    if (validateAndCleanupUserGameState(user.uid)) {
-      return sendError(ws, 'You are already in a game');
-    }
-
-    // Get user document and tournament progress
-    const userDoc = await User.findOne({ uid: user.uid });
-    if (!userDoc) {
-      return sendError(ws, 'User not found');
-    }
-
-    const tournamentProgress = getTournamentProgress(userDoc, tournamentId);
-    const currentLevel = tournamentProgress?.currentLevel || 1;
-
-    // Validate user can afford the stake
-    const paymentValidation = await validateTournamentPayment(user, tournamentId, stake.amount);
-    if (!paymentValidation.canAfford) {
-      return sendError(ws, "You don't have enough coins or lives to join this tournament");
-    }
-
-    if (paymentValidation.hasUsedLife) {
-      user.hasUsedLife = true;
-    }
-
-    // Find eligible opponents
-    const eligibleOpponents = await findTournamentOpponents(
-      user.uid,
-      tournamentId,
-      currentLevel,
-      stake.amount
-    );
-
-    if (eligibleOpponents.length === 0) {
-      return sendError(ws, 'No eligible opponents found for this tournament level');
-    }
-
-    // Send requests to all eligible opponents
-    const sentRequestIds = await sendTournamentRequests(
-      user,
-      eligibleOpponents,
-      tournamentId,
-      stake
-    );
-
-    if (sentRequestIds.length === 0) {
-      return sendError(ws, 'Failed to send tournament requests');
-    }
-
-    // Notify the requesting user
-    ws.send(JSON.stringify({
-      type: WebSocketMessageType.TOURNAMENT_REQUESTS_SENT,
-      data: {
-        message: `Tournament requests sent to ${sentRequestIds.length} opponents`,
-        requestIds: sentRequestIds,
-        opponentsCount: sentRequestIds.length,
-        tournamentId,
-        currentLevel,
-      },
-    }));
-
-    console.log(`Tournament requests sent: ${sentRequestIds.length} requests for user ${user.username}`);
-
-  } catch (error) {
-    console.error('Error handling tournament request:', error);
-    sendError(ws, 'Failed to process tournament request');
-  }
-};
 
 /**
  * Cancel all pending requests for a user
@@ -464,8 +380,6 @@ export const handleTournamentAcceptance = async ({ ws, data }: WsRequestProps) =
 export {
   findTournamentOpponents,
   sendTournamentRequests,
-  handleTournamentRequest,
-  handleTournamentAcceptance,
   // Export utility functions for potential reuse
   validateTournamentPayment,
   getTournamentProgress,

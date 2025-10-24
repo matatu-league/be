@@ -144,6 +144,7 @@ export const handleAIGameRequest = async ({
   ws,
   data,
 }: WsRequestProps): Promise<void> => {
+
   const humanPlayerId = data.user.uid;
   const { gameType, tournamentId } = data;
 
@@ -177,17 +178,13 @@ export const handleAIGameRequest = async ({
         if (gameType === 'TOURNAMENT') {
           const requestId = generateId();
 
-          console.log('=====TOURNAMENT REQUEST====', requestId);
-          
           const gameRequest: GameRequest = {
             user: {
               uid: humanPlayerId,
               username: data.user.username,
               avatar: data.user.avatar,
               balance: data.user.balance,
-              lives: data.user.lives,
               isAI: false,
-              hasUsedLife: data.user.hasUsedLife || false,
               stake: data.user.stake || data.stake,
             },
             opponent: {
@@ -302,7 +299,6 @@ export const handleAIGameRequest = async ({
     return;
   }
 
-  let userCanUseLife = false;
   let requiredAmount = stake.amount;
 
   try {
@@ -318,26 +314,20 @@ export const handleAIGameRequest = async ({
       return;
     }
 
-    // Validate balance/lives for paid games
+    // Validate balance for paid games
     if (stake.amount > 0) {
       const { charge = 0 } = stake;
       const totalCost = requiredAmount + charge;
-      const isLifeValid = stake.amount === 25;
-      userCanUseLife = isLifeValid && dbUser.lives > 0;
       const userHasBalance = dbUser.balance >= totalCost;
 
-      if (!userHasBalance && !userCanUseLife) {
+      if (!userHasBalance) {
         ws.send(
           JSON.stringify({
             type: 'ERROR',
-            message: `You have insufficient balance and no lives to join this ${gameType}`,
+            message: `You have insufficient balance to join this ${gameType}`,
           }),
         );
         return;
-      }
-
-      if (!userHasBalance && userCanUseLife) {
-        data.user.hasUsedLife = true;
       }
     }
 
@@ -378,9 +368,7 @@ export const handleAIGameRequest = async ({
       username: dbUser.username,
       avatar: dbUser.avatar || 1,
       balance: dbUser.balance,
-      lives: dbUser.lives,
       isAI: false,
-      hasUsedLife: data.user.hasUsedLife || false,
       stake: data.user.stake || stake,
     };
 
@@ -392,7 +380,6 @@ export const handleAIGameRequest = async ({
         ...stake,
         amount: requiredAmount,
       },
-      userCanUseLife,
       gameType,
       tournamentId
     };
@@ -452,9 +439,7 @@ const convertAIUserToPlayerInfo = (
     username: data.opponent.username,
     avatar: data.opponent.avatar || 1,
     balance: dbAIUser.balance,
-    lives: dbAIUser.lives,
     isAI: true,
-    hasUsedLife: false,
     stake: stake,
   };
 };

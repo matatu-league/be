@@ -58,30 +58,23 @@ export const handleGameRequestAccepted = async ({
     return;
   }
 
-  let opponentCanUseLife = false;
-  let userCanUseLife = false;
-
   // Handle balance and life validation for non-battle games
   if (gameType !== GAME_TYPES.BATTLE) {
     const { amount, charge } = opponent.stake;
     const totalCost = amount + charge;
 
-    const isLifeValid = amount === 25;
-    opponentCanUseLife = isLifeValid && opponent.lives > 0;
-    userCanUseLife = isLifeValid && user.lives > 0;
-
     const hasSufficientBalance = opponent.balance >= totalCost;
 
     if (!hasSufficientBalance) {
-      if (!opponentCanUseLife) {
+ 
         ws.send(
           JSON.stringify({
             type: 'ERROR',
-            message: 'Opponent has insufficient balance and no lives to use',
+            message: 'Opponent has insufficient balance',
           }),
         );
         return;
-      }
+      
     }
   }
 
@@ -180,29 +173,24 @@ export const handleGameRequestAccepted = async ({
     const { amount, charge } = opponent.stake;
     const totalCost = amount + charge;
 
-    const isLifeValid = amount === 25;
-
-    opponentCanUseLife = isLifeValid && dbOpponent.lives > 0;
-    userCanUseLife = isLifeValid && dbUser.lives > 0;
-
     const opponentHasBalance = dbOpponent.balance >= totalCost;
     const userHasBalance = dbUser.balance >= totalCost;
 
-    if (!opponentHasBalance && !opponentCanUseLife) {
+    if (!opponentHasBalance) {
       ws.send(
         JSON.stringify({
           type: 'ERROR',
-          message: 'Opponent has insufficient balance and no lives to use',
+          message: 'Opponent has insufficient balance to use',
         }),
       );
       return;
     }
 
-    if (!userHasBalance && !userCanUseLife) {
+    if (!userHasBalance) {
       ws.send(
         JSON.stringify({
           type: 'ERROR',
-          message: 'You have insufficient balance and no lives to use',
+          message: 'You have insufficient balance to use',
         }),
       );
       return;
@@ -214,8 +202,6 @@ export const handleGameRequestAccepted = async ({
     user: dbUser,
     opponent: dbOpponent,
     stake: opponent.stake,
-    opponentCanUseLife,
-    userCanUseLife,
     gameType, // Pass game type to initializeDeck
     tournamentId: request.tournamentId, // Pass tournament ID if applicable
   });

@@ -246,28 +246,17 @@ interface ValidateStakeParams {
   balance: number;
   userStake: number;
   gameStake: number;
-  hasUsedLife?: boolean;
 }
 
 export const validateNewStake = async ({
   balance,
   userStake,
-  gameStake,
-  hasUsedLife = false,
+  gameStake
 }: ValidateStakeParams) => {
   const prizeConfig = await Prize.findOne();
   if (!prizeConfig) return null;
 
   const levels = prizeConfig.levels;
-
-  // If used life, reset to lowest stake level
-  if (hasUsedLife) {
-    return levels.reduce((lowest, level) =>
-      level.amount + level.charge < lowest.amount + lowest.charge
-        ? level
-        : lowest,
-    );
-  }
 
   // Find game stake level
   const gameLevel = levels.find((level) => level.amount === gameStake);

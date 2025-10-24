@@ -1,7 +1,13 @@
 import { sendGameRequestNotification } from '../../firebase/notifications';
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { getTournamentStakeRequirement } from '../../utils';
-import { clients, gameStates, missedGameResults, pendingRequests, playerGameMap } from '../state';
+import {
+  clients,
+  gameStates,
+  missedGameResults,
+  pendingRequests,
+  playerGameMap,
+} from '../state';
 import { WsRequestProps } from '../types';
 import { generateId } from '../wsUtil';
 import { handleGameRequestAccepted } from './handleGameRequestAccepted';
@@ -10,25 +16,25 @@ import { handleGameRequestAccepted } from './handleGameRequestAccepted';
 export const GAME_TYPES = {
   NORMAL: 'NORMAL',
   TOURNAMENT: 'TOURNAMENT',
-  BATTLE: 'BATTLE'
+  BATTLE: 'BATTLE',
 };
 
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const { user, opponent, gameType, tournamentId } = data;
   const { stake } = opponent;
-  
+
   // Check if either player is already in a game
   const gameId = playerGameMap.get(user.uid);
   const game = gameStates.get(gameId);
   if (game?.gameOverState) {
     gameStates.delete(gameId);
   }
-  
+
   const missed = missedGameResults.get(user.uid);
   if (missed) {
     missedGameResults.delete(user.uid);
   }
-  
+
   if (playerGameMap.has(user.uid) || playerGameMap.has(opponent.uid)) {
     ws.send(
       JSON.stringify({
@@ -38,7 +44,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     );
     return;
   }
-  
+
   // Check if there's an existing request from opponent to user
   let existingRequest = null;
   for (const [reqId, request] of pendingRequests.entries()) {
@@ -53,19 +59,21 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       break;
     }
   }
-  
+
   // If there's a mutual request, auto-accept it
   if (existingRequest) {
-    console.log(`Mutual request detected! Auto-accepting request ${existingRequest.id}`);
-    
+    console.log(
+      `Mutual request detected! Auto-accepting request ${existingRequest.id}`,
+    );
+
     // Clear the timeout for the existing request
     if (existingRequest.timeout) {
       clearTimeout(existingRequest.timeout);
     }
-    
+
     // Remove the existing request from pending
     pendingRequests.delete(existingRequest.id);
-    
+
     // Execute the game request accepted handler
     await handleGameRequestAccepted({
       ws,
@@ -73,61 +81,55 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         requestId: existingRequest.id,
       },
     });
-    
+
     console.log(`Auto-accepted mutual request (ID: ${existingRequest.id})`);
     return;
   }
-  
+
   let requiredAmount = stake.amount;
   if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
-    requiredAmount = await getTournamentStakeRequirement(tournamentId, stake.amount);
+    requiredAmount = await getTournamentStakeRequirement(
+      tournamentId,
+      stake.amount,
+    );
   }
-  
+
   // Determine if life can be used and mark it
-  const isLifeValid = stake.amount === 25;
+
   const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
-  const opponentCanUseLife = isLifeValid && opponent.lives > 0;
-  
+
   if (opponentHasInsufficientBalance) {
-    if (opponentCanUseLife) {
-      opponent.hasUsedLife = true;
-    } else {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: "Your opponent couldn't join this round",
-        }),
-      );
-      return;
-    }
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: "Your opponent couldn't join this round",
+      }),
+    );
+    return;
   }
-  
+
   const userHasInsufficientBalance = user.balance < requiredAmount;
-  const userCanUseLife = isLifeValid && user.lives > 0;
-  
+
+
   if (userHasInsufficientBalance) {
-    if (userCanUseLife) {
-      user.hasUsedLife = true;
-    } else {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: "You don't have enough coins or lives to join this game",
-        }),
-      );
-      return;
-    }
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: "You don't have enough coins to join this game",
+      }),
+    );
+    return;
   }
-  
+
   const toPlayer = clients.get(opponent.uid);
   const requestId = generateId();
-  
+
   // Handle different game types
   if (gameType !== GAME_TYPES.BATTLE) {
     const expiryTimeout = setTimeout(() => {
       pendingRequests.delete(requestId);
     }, 10000);
-    
+
     pendingRequests.set(requestId, {
       user,
       opponent,
@@ -138,7 +140,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       timeout: expiryTimeout,
     });
   }
-  
+
   if (toPlayer) {
     toPlayer.ws.send(
       JSON.stringify({
@@ -155,7 +157,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }),
     );
   }
-  
+
   sendGameRequestNotification({
     uid: user.uid,
     requestId,
@@ -163,6 +165,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     tournamentId,
     gameType,
   });
-  
+
   console.log(`${gameType} game request sent (ID: ${requestId})`);
 };

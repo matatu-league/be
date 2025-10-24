@@ -26,8 +26,6 @@ export interface InitializeDeckParams {
   isBattle?: boolean;
   gameType: string | 'NORMAL' | 'TOURNAMENT';
   tournamentId?: string;
-  userCanUseLife?: boolean;
-  opponentCanUseLife?: boolean;
   stake: GameStake;
 }
 
@@ -246,19 +244,6 @@ export function matchTournamentStakes(
   opponentDoc: any,
   currentStake: number,
 ): TournamentMatchResult {
-  console.log('\n=== TOURNAMENT MATCHING START ===');
-  console.log('Current game stake:', currentStake);
-  console.log('User balance:', userDoc.balance);
-  console.log('Opponent balance:', opponentDoc.balance);
-  console.log(
-    'User tournaments:',
-    JSON.stringify(userDoc.tournaments, null, 2),
-  );
-  console.log(
-    'Opponent tournaments:',
-    JSON.stringify(opponentDoc.tournaments, null, 2),
-  );
-
   // CRITICAL: Prevent AI bots from being tournament requesters
   const userIsAI =
     userDoc.uid?.startsWith('ai_bot_') ||
@@ -613,8 +598,6 @@ export async function initializeDeck({
   opponent,
   stake,
   isBattle = false,
-  userCanUseLife = false,
-  opponentCanUseLife = false,
   tournamentId,
   gameType = 'NORMAL',
 }: InitializeDeckParams) {
@@ -738,10 +721,8 @@ export async function initializeDeck({
         username: user.username,
         avatar: user.avatar,
         balance: user.balance,
-        hasUsedLife: userCanUseLife,
         ready: false,
         stake: stake,
-        lives: user.lives || 0,
         status: 'WAITING',
         activeTheme: userActiveTheme,
       },
@@ -752,10 +733,8 @@ export async function initializeDeck({
         username: opponent.username,
         avatar: opponent.avatar,
         balance: opponent.balance,
-        hasUsedLife: opponentCanUseLife,
         ready: opponent.uid.match('ai_bot') ? true : false,
         stake: stake,
-        lives: opponent.lives || 0,
         status: 'WAITING',
         activeTheme: opponentActiveTheme,
       },

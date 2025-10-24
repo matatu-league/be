@@ -55,10 +55,7 @@ export const handleNoShow = async ({
           gameId,
           reason,
           message: 'Your opponent was unable to join the game.',
-          stake: gameState.stake,
-          // No penalties applied for no-show
-          lifeUsed: gameState.players[readyPlayerId]?.hasUsedLife || false,
-          lifeRefunded: gameState.players[readyPlayerId]?.hasUsedLife || false, // Life is effectively refunded
+          stake: gameState.stake
         },
       }),
     );

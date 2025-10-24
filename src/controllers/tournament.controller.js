@@ -100,6 +100,13 @@ export const createTournament = async (req, res) => {
       return res.status(400).json({ error: 'Creator ID is required' });
     }
 
+    // Force tournament type to be public only
+    if (type !== 'public') {
+      return res.status(400).json({ 
+        error: 'Only public tournaments are allowed. Private tournaments are not supported.' 
+      });
+    }
+
     if (!amount) {
       return res.status(400).json({ error: 'Amount is required' });
     }
@@ -116,34 +123,16 @@ export const createTournament = async (req, res) => {
       return res.status(400).json({ error: err.message });
     }
 
-    // Check if user already has an active public tournament
-    if (type === 'public') {
-      const existingPublicTournament = await Tournament.findOne({
-        userId,
-        type: 'public',
-        status: { $in: ['active', 'upcoming'] }
+    // Check if user already has any active tournament (public or private)
+    const existingTournament = await Tournament.findOne({
+      userId,
+      status: { $in: ['active', 'upcoming'] }
+    });
+
+    if (existingTournament) {
+      return res.status(400).json({ 
+        error: 'You already have an active tournament. Only one tournament is allowed per user.' 
       });
-
-      if (existingPublicTournament) {
-        return res.status(400).json({ 
-          error: 'You already have an active public tournament. Only one public tournament is allowed per user.' 
-        });
-      }
-    }
-
-    // Check if user already has an active private tournament
-    if (type === 'private') {
-      const existingPrivateTournament = await Tournament.findOne({
-        userId,
-        type: 'private',
-        status: { $in: ['active', 'upcoming'] }
-      });
-
-      if (existingPrivateTournament) {
-        return res.status(400).json({ 
-          error: 'You already have an active private tournament. Only one private tournament is allowed per user.' 
-        });
-      }
     }
 
     // Determine if it's a battle (1 level) or tournament (multiple levels)
@@ -153,7 +142,7 @@ export const createTournament = async (req, res) => {
     const battleData = {
       ...rest,
       userId,
-      type,
+      type: 'public', // Force type to public
       levels,
       matchFormat,
       stake: prizeConfig.stake,
@@ -404,6 +393,13 @@ export const updateTournament = async (req, res) => {
     if (updates.type && updates.type !== tournament.type) {
       return res.status(400).json({
         error: 'Cannot change tournament type after creation',
+      });
+    }
+
+    // Prevent changing to private type
+    if (updates.type === 'private') {
+      return res.status(400).json({
+        error: 'Only public tournaments are allowed. Private tournaments are not supported.',
       });
     }
 

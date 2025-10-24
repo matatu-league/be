@@ -81,7 +81,6 @@ interface UserDocument {
   username: string;
   fcmToken?: string;
   avatar?: string;
-  lives?: number;
 }
 
 interface AppUpdateParams {
@@ -499,56 +498,6 @@ const sendBalanceUpdateNotification = async ({
   }
 };
 
-/**
- * 3. Send bonus/lives update notification
- */
-const sendBonusNotification = async (
-  uid: string,
-): Promise<NotificationResult | undefined> => {
-  try {
-    if (uid.match('ai_bot')) {
-      console.log('Skipping bonus notification for bot user');
-      return;
-    }
-
-    const user = (await User.findOne({ uid })) as UserDocument | null;
-
-    if (!user || !user.fcmToken) {
-      console.log('User not found or FCM token missing');
-      return;
-    }
-
-    // Update client in real time if connected via WebSocket
-    const client = clients.get(user.uid);
-    if (client?.ws) {
-      client.ws.send(
-        JSON.stringify({
-          type: 'LIVES_UPDATE',
-          lives: user.lives || 0,
-        }),
-      );
-    }
-
-    // Updated title and body for full lives restoration
-    const title = 'Your lives are fully restored!';
-    const body = 'You’re back to full strength — jump in and play now.';
-
-    return await sendPushNotification({
-      type: 'LIVES_UPDATE',
-      title,
-      body,
-      token: user.fcmToken,
-      data: {
-        type: 'LIVES_UPDATE',
-        lives: (user.lives || 0).toString(),
-        timestamp: new Date().toISOString(),
-      },
-    });
-  } catch (error: any) {
-    console.error('Error sending bonus notification:', error.message);
-    throw error;
-  }
-};
 
 /**
  * 4. Send game lost timeout notification
@@ -754,7 +703,6 @@ export {
   sendPushNotification,
   sendGameRequestNotification,
   sendBalanceUpdateNotification,
-  sendBonusNotification,
   sendGameLostTimeoutNotification,
   sendTransactionNotification,
   sendCongratulatoryNotifications,

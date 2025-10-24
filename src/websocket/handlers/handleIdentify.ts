@@ -54,7 +54,6 @@ export const handleIdentify = async ({
       gamesPlayed: user.gamesPlayed,
       gamesWon: user.gamesWon,
       winRate: user.winRate,
-      lives: user.lives,
       rank: user.rank,
       stake: stake,
     };

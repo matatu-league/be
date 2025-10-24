@@ -363,8 +363,7 @@ export const createUser = async (req, res) => {
 
     const newUser = await User.create({
       uid,
-      lives: 4,
-      balance: 200,
+      balance: 500,
       accountId,
       username,
       email,
@@ -536,8 +535,7 @@ export const updateUser = async (req, res) => {
       user = await User.create({
         uid,
         accountId,
-        lives: 4,
-        balance: 200,
+        balance: 500,
         ...updateData,
       });
     }

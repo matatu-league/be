@@ -21,9 +21,7 @@ export interface PlayerInfo {
   avatar?: number;
   balance?: number;
   stake?: GameStake;
-  lives?: number;
   isAI?: boolean;
-  hasUsedLife?: boolean;
   activeTheme: {
     id: string;
     price: number;
@@ -34,8 +32,6 @@ export interface InitializeDeckParams {
   user: PlayerInfo;
   opponent: PlayerInfo;
   stake: GameStake;
-  userCanUseLife?: boolean;
-  opponentCanUseLife?: boolean;
   gameType: string | 'NORMAL' | 'TOURNAMENT';
   tournamentId?: string;
 }
@@ -57,9 +53,7 @@ const convertUserToPlayerInfo = (user: any, stake: GameStake): PlayerInfo => {
     avatar: user.avatar || 1,
     balance: user.balance || 0,
     stake: stake,
-    lives: user.lives || 0,
     isAI: user.isAI || false,
-    hasUsedLife: false,
     activeTheme: {
       id: activeTheme?.id || 'default',
       price: activeTheme?.price || 0,
@@ -195,8 +189,6 @@ export const autoCreateTournamentGame = async ({
       user: playerInfo,
       opponent: opponentInfo,
       stake: tournamentStake,
-      opponentCanUseLife: false, // No life usage in tournaments typically
-      userCanUseLife: false,
       gameType: GAME_TYPES.TOURNAMENT,
       tournamentId: tournamentId,
     };

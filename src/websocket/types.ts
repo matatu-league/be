@@ -116,9 +116,7 @@ export interface PlayerInfo {
   avatar?: number;
   balance?: number;
   stake?: GameStake;
-  lives?: number;
   isAI?: boolean;
-  hasUsedLife?: boolean;
 }
 
 export interface GameRequest {
@@ -160,10 +158,8 @@ export interface PlayerState {
   username: string;
   avatar: number;
   balance: number;
-  hasUsedLife: boolean;
   ready: boolean;
   stake: GameStake;
-  lives: number;
   isAI: boolean;
   disconectedAt?: number;
   reconnectionGraceEndsIn?: number;

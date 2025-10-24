@@ -64,7 +64,6 @@ const userSchema = new mongoose.Schema({
   avatar: { type: Number },
   phoneNumber: { type: String },
   fcmToken: { type: String, default: '' },
-  lives: { type: Number, default: 0 },
   lastBonusTime: { type: Date, default: Date.now },
   rank: { type: Object },
   isAI: { type: Boolean, default: false },

@@ -221,8 +221,8 @@ export const handleMove = async ({
 
   const { waitTimeout, ...cleanGameState } = gameState;
 
-  Object.keys(gameState.players).forEach((playerId) => {
-    const client = clients.get(playerId);
+
+    const client = clients.get(to);
     if (client?.ws?.readyState === 1) {
       client.ws.send(
         JSON.stringify({
@@ -232,10 +232,8 @@ export const handleMove = async ({
           },
         }),
       );
-    } else {
-      log('=============FAILED TO SEND=======', client);
-    }
-  });
+
+  };
 
   updateGameSession(gameId, gameState).catch((err) => {
     console.error('Failed to persist game state:', err);

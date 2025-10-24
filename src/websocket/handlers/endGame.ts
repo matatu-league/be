@@ -30,9 +30,7 @@ export interface PlayerInfo {
   avatar: number;
   balance: number;
   stake: GameStake;
-  lives: number;
   isAI: boolean;
-  hasUsedLife?: boolean;
 }
 
 export interface GameRequest {
@@ -69,13 +67,13 @@ const updateUserBalances = async (
 ) => {
   const userPromises = [
     User.findOne({ uid: winner }).select(
-      '_id uid username avatar balance points lives gamesPlayed gamesWon winRate lastPlayed tournamentProgress',
+      '_id uid username avatar balance points gamesPlayed gamesWon winRate lastPlayed tournamentProgress',
     ),
   ];
   if (loser) {
     userPromises.push(
       User.findOne({ uid: loser.uid }).select(
-        '_id uid username avatar balance points lives gamesPlayed gamesWon winRate lastPlayed tournamentProgress',
+        '_id uid username avatar balance points gamesPlayed gamesWon winRate lastPlayed tournamentProgress',
       ),
     );
   }
@@ -148,10 +146,6 @@ export const endGame = async ({
   const isNoShowScenario =
     reason === 'OPPONENT_NO_SHOW' || reason === 'PLAYER_NO_SHOW';
   const isTimeoutScenario = reason === 'TIMEOUT';
-  const winnerUsedLife = gameState.players[winner]?.hasUsedLife || false;
-  const loserUsedLife = loser?.uid
-    ? gameState.players[loser.uid]?.hasUsedLife || false
-    : false;
 
   let tournamentData = null;
   let tournamentCompleted = false;
@@ -163,6 +157,9 @@ export const endGame = async ({
   let currentRound = 0;
   let requiredWins = 0;
   let matchWinner = null;
+
+  // Check if this is a free game (0 amount)
+  const isFreeGame = amount === 0;
 
   // Check if this is a tournament timeout - if so, end the entire tournament
   const isTournamentTimeout = gameType === GAME_TYPES.TOURNAMENT && isTimeoutScenario;
@@ -268,11 +265,11 @@ export const endGame = async ({
 
     // WINNER LOGIC
     if (winnerUser) {
-      if (!isNoShowScenario) {
+      if (!isNoShowScenario && !isFreeGame) {
         if (gameType === GAME_TYPES.TOURNAMENT) {
           // If timeout, no points or balance changes
           if (!isTournamentTimeout) {
-            // Tournament: Only award points during normal rounds
+            // Tournament: Award points during normal rounds
             winnerUser.points += points;
 
             // If tournament is complete, winner gets stake amount minus charge
@@ -285,15 +282,9 @@ export const endGame = async ({
             }
           }
         } else {
-          // Normal/Battle games
-          if (winnerUsedLife) {
-            // Winner used life: ONLY get points, NO balance/coins added
-            winnerUser.points += points;
-          } else {
-            // Winner didn't use life: Get balance + points
-            winnerUser.balance += amount - charge;
-            winnerUser.points += points;
-          }
+          // Normal/Battle games: Get balance + points
+          winnerUser.balance += amount - charge;
+          winnerUser.points += points;
         }
 
         if (!isTournamentTimeout) {
@@ -303,6 +294,13 @@ export const endGame = async ({
             (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100,
           );
         }
+      } else if (isFreeGame && !isNoShowScenario) {
+        // Free game: Only update stats, no points or balance changes
+        winnerUser.gamesPlayed += 1;
+        winnerUser.gamesWon += 1;
+        winnerUser.winRate = Math.round(
+          (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100,
+        );
       }
       winnerUser.lastPlayed = new Date();
       await winnerUser.save();
@@ -311,19 +309,20 @@ export const endGame = async ({
     // LOSER LOGIC
     if (loserUser) {
       if (isNoShowScenario) {
-        // No-show: Only deduct life if they used one
-        if (loserUsedLife) {
-          loserUser.lives = Math.max(0, loserUser.lives - 1);
+        // No-show: No changes for free games, deduct balance for paid games
+        if (!isFreeGame) {
+          loserUser.balance -= amount + charge;
         }
+      } else if (isFreeGame) {
+        // Free game: Only update stats, no points or balance changes
+        loserUser.gamesPlayed += 1;
+        loserUser.winRate = Math.round(
+          (loserUser.gamesWon / loserUser.gamesPlayed) * 100,
+        );
       } else {
         if (gameType === GAME_TYPES.TOURNAMENT) {
           // If timeout, no changes
           if (!isTournamentTimeout) {
-            // Tournament: Only deduct life if used during normal rounds
-            if (loserUsedLife) {
-              loserUser.lives = Math.max(0, loserUser.lives - 1);
-            }
-
             // If tournament is complete, deduct stake amount and charge from loser
             if (tournamentCompleted) {
               const totalDeduction = amount + charge;
@@ -334,17 +333,13 @@ export const endGame = async ({
             }
           }
         } else {
-          // Normal/Battle: Deduct life if used, otherwise deduct balance + charge
-          if (loserUsedLife) {
-            loserUser.lives = Math.max(0, loserUser.lives - 1);
-          } else {
-            loserUser.balance -= amount + charge;
-          }
+          // Normal/Battle: Deduct balance + charge
+          loserUser.balance -= amount + charge;
         }
       }
 
-      if (!isNoShowScenario && !isTournamentTimeout) {
-        // Loser always gets points (whether they used life or not)
+      if (!isNoShowScenario && !isTournamentTimeout && !isFreeGame) {
+        // Loser gets points - but not in free games
         loserUser.points += points;
         loserUser.gamesPlayed += 1;
         loserUser.winRate = Math.round(
@@ -352,12 +347,11 @@ export const endGame = async ({
         );
       }
 
-      if (!isNoShowScenario && gameType !== GAME_TYPES.TOURNAMENT) {
+      if (!isNoShowScenario && gameType !== GAME_TYPES.TOURNAMENT && !isFreeGame) {
         loserStake = await validateNewStake({
           balance: loserUser.balance,
           gameStake: gameState.stake.amount,
           userStake: loser?.stake.amount,
-          hasUsedLife: loserUsedLife,
         });
       }
 
@@ -426,8 +420,6 @@ export const endGame = async ({
       reason,
       stake: gameState.stake,
       isNoShowScenario,
-      winnerUsedLife,
-      loserUsedLife,
       gameType,
       tournamentData: tournamentData
         ? {
@@ -455,8 +447,6 @@ export const endGame = async ({
     stake: gameState.stake,
     loserStake,
     isNoShowScenario,
-    winnerUsedLife,
-    loserUsedLife,
     gameType,
     tournamentData: tournamentData
       ? {
