@@ -1,120 +1,17 @@
 // @ts-nocheck
 import { WebSocket } from 'ws';
-import User from './User';
+import User, { DEFAULT_THEMES } from './User';
 import Prize from './Prize';
 import { clients } from '../websocket/state';
 import { GameStake, PlayerData } from '../websocket/types';
 import { registerClient } from '../websocket/wsUtil';
 import { broadcastOnlineUsers } from '../websocket/handlers/broadcastOnlineUsers';
 
-// Exactly 59 usernames with static avatar mapping (index + 1 = avatar number)
-const AI_USERNAMES = [
-  'MP', // Avatar 1
-  'Ainebyona', // Avatar 2
-  'King of Matatu', // Avatar 3
-  'Kyomuhendo Ruhi', // Avatar 4
-  'Dramani Nesh', // Avatar 5
-  'Matatu Master', // Avatar 6
-  'Vote Nakato', // Avatar 7
-  'Sheilah', // Avatar 8
-  'Wasswa', // Avatar 9
-  'Road Warrior 256', // Avatar 10
-  'Sasha', // Avatar 12
-  'sauda Nambi', // Avatar 13
-  'King of', // Avatar 14
-  'Sheilah Nyaka', // Avatar 15
-  'Streets of KLA', // Avatar 16
-  'Harriet256', // Avatar 17
-  'Kampala Racer', // Avatar 18
-  'Ssekandi', // Avatar 19
-  'Boda Boy', // Avatar 20
-  'Namugga Charity', // Avatar 21
-  'Matatu Madness', // Avatar 22
-  'Ssemakula', // Avatar 23
-  'Kampala King', // Avatar 24
-  'Namazzi', // Avatar 25
-  'Uganda Legend', // Avatar 26
-  'Sserwada', // Avatar 27
-  'Game Master', // Avatar 28
-  'Aria Nam', // Avatar 29
-  'Ella', // Avatar 30
-  'Nakimuli Prosy', // Avatar 31
-  'F9', // Avatar 32
-  'Maya bae', // Avatar 33
-  'Isabella', // Avatar 34
-  'Ssemwogerere', // Avatar 35
-  'Hannah', // Avatar 36
-  'mukunja', // Avatar 37
-  'Phoenix UG', // Avatar 38
-  'Ssekitoleko', // Avatar 39
-  'Nambi', // Avatar 40
-  'M7 the President', // Avatar 41
-  'Lightning Fast', // Avatar 42
-  'Ssebuliba', // Avatar 43
-  'Midnight Rider', // Avatar 44
-  'Nabirye', // Avatar 45
-  'Silver Bullet', // Avatar 46
-  'vella wa mummy', // Avatar 47
-  'Golden Eagle', // Avatar 48
-  'Namuleme', // Avatar 49
-  'dream gal', // Avatar 50
-  'Mimi desh', // Avatar 51
-  'Night Hawk', // Avatar 52
-  'Nantume', // Avatar 53
-  'Fire Storm', // Avatar 54
-  'Ssebulime', // Avatar 55
-  'Ice Breaker', // Avatar 56
-  'Namusoke', // Avatar 57
-  'Wind Runner', // Avatar 58
-  'Star Player', // Avatar 59
-];
+// Single AI user UID
+const AI_USER_UID = 'ai_bot_nova_001';
 
-// Database-seeded AI user UIDs (these are the only AI users we work with)
-const DB_SEEDED_AI_UIDS = [
-  'ai_bot_nova_001',
-  'ai_bot_cipher_002'
-];
-
-// Track AI users in games (these should not get reassigned)
-const aiUsersInGame = new Set<string>();
-
-// Track used username indices to avoid duplicates
-let usedUsernameIndices = new Set<number>();
-
-// Intervals for reassigning names/avatars
-const REASSIGN_INTERVALS = {
-  MIN: 30000, // 30 seconds minimum
-  MAX: 120000, // 2 minutes maximum
-};
-
-// Get avatar number for a specific username (static mapping)
-const getAvatarForUsername = (username: string): number => {
-  const index = AI_USERNAMES.indexOf(username);
-  return index !== -1 ? index + 1 : 1; // Default to avatar 1 if not found
-};
-
-// Get a random unused username and its corresponding avatar
-const getRandomUnusedUsername = (): { username: string; avatar: number } | null => {
-  // Filter out empty usernames and already used ones
-  const availableIndices = AI_USERNAMES
-    .map((name, index) => ({ name, index }))
-    .filter(({ name, index }) => name && !usedUsernameIndices.has(index))
-    .map(({ index }) => index);
-
-  if (availableIndices.length === 0) {
-    // If all usernames are used, reset and start over
-    usedUsernameIndices.clear();
-    return getRandomUnusedUsername();
-  }
-
-  const randomIndex = availableIndices[Math.floor(Math.random() * availableIndices.length)];
-  usedUsernameIndices.add(randomIndex);
-  
-  return {
-    username: AI_USERNAMES[randomIndex],
-    avatar: randomIndex + 1, // Avatar number is index + 1
-  };
-};
+// Track if AI user is in game
+let aiUserInGame = false;
 
 // Cache for prize levels to avoid frequent DB queries
 let cachedPrizeLevels: any[] = [];
@@ -142,7 +39,7 @@ const fetchPrizeLevels = async (): Promise<any[]> => {
     } else {
       // Fallback to basic stakes if no prize data exists
       cachedPrizeLevels = [
-        { amount: 25, charge: 2, points: 5, name: 'Basic Stakes' },
+        { amount: 0, charge: 0, points: 0, name: 'Free Stakes' },
       ];
       return cachedPrizeLevels;
     }
@@ -150,50 +47,47 @@ const fetchPrizeLevels = async (): Promise<any[]> => {
     console.error('❌ Error fetching prize levels:', error);
     // Return fallback stakes on error
     return [
-      { amount: 25, charge: 2, points: 5, name: 'Basic Stakes' },
+      { amount: 0, charge: 0, points: 0, name: 'Free Stakes' },
     ];
   }
 };
 
-// Get fixed 25 stake for AI users (always stays at 25)
-const getFixedAIStake = async (): Promise<GameStake> => {
+// Get fixed 0 stake for Nova
+const getFixedNovaStake = async (): Promise<GameStake> => {
   const prizeLevels = await fetchPrizeLevels();
 
-  // Find the 25 stake level from database
-  const level25 = prizeLevels.find(level => level.amount === 25);
+  // Find the 0 stake level from database
+  const level0 = prizeLevels.find(level => level.amount === 0);
   
-  if (level25) {
+  if (level0) {
     return {
-      amount: level25.amount,
-      charge: level25.charge,
-      points: level25.points,
+      amount: level0.amount,
+      charge: level0.charge,
+      points: level0.points,
     };
   }
 
-  // Fallback to fixed 25 stake if not found in database
+  // Fallback to fixed 0 stake if not found in database
   return {
-    amount: 25,
-    charge: 2,
-    points: 5,
+    amount: 0,
+    charge: 0,
+    points: 0,
   };
 };
 
-// Store active AI clients (only the 4 DB-seeded users as clients)
-const activeAIClients = new Map<string, PlayerData>();
+// Store active Nova client
+let activeNovaClient: PlayerData | null = null;
 
-// Store name reassignment timers
-const reassignmentTimers = new Map<string, NodeJS.Timeout>();
-
-// Helper to register a DB-seeded AI user as a client
-const registerAIClient = async (userData: any) => {
-  // Only register if it's one of our 4 DB-seeded users
-  if (!DB_SEEDED_AI_UIDS.includes(userData.uid)) {
+// Helper to register Nova as a client
+const registerNovaClient = async (userData: any) => {
+  // Only register if it's our single AI user
+  if (userData.uid !== AI_USER_UID) {
     return null;
   }
 
   // Check if client already exists
-  if (activeAIClients.has(userData.uid)) {
-    return activeAIClients.get(userData.uid);
+  if (activeNovaClient) {
+    return activeNovaClient;
   }
 
   const fakeWebSocket = {
@@ -205,99 +99,39 @@ const registerAIClient = async (userData: any) => {
     readyState: 1, // WebSocket.OPEN
   } as unknown as WebSocket & { uid: string };
 
-  // Get fixed 25 stake (never changes)
-  const fixedStake = await getFixedAIStake();
+  // Get fixed 0 stake
+  const fixedStake = await getFixedNovaStake();
 
-  // Get initial random username and avatar
-  const randomData = getRandomUnusedUsername();
-  
   const playerData: PlayerData = {
     uid: userData.uid,
     ws: fakeWebSocket,
-    username: randomData?.username || userData.username,
-    avatar: randomData?.avatar || userData.avatar,
+    username: userData.username,
+    avatar: userData.avatar,
     balance: userData.balance,
     stake: fixedStake,
     isAI: true,
   };
 
-  activeAIClients.set(userData.uid, playerData);
+  activeNovaClient = playerData;
   registerClient(playerData);
-
-  // Start the name/avatar reassignment timer for this AI user
-  startReassignmentTimer(userData.uid);
 
   return playerData;
 };
 
-// Start reassignment timer for an AI user
-const startReassignmentTimer = (uid: string) => {
-  // Clear existing timer if any
-  if (reassignmentTimers.has(uid)) {
-    clearTimeout(reassignmentTimers.get(uid)!);
-  }
-
-  const scheduleReassignment = () => {
-    const interval = Math.random() * (REASSIGN_INTERVALS.MAX - REASSIGN_INTERVALS.MIN) + REASSIGN_INTERVALS.MIN;
-    
-    const timer = setTimeout(() => {
-      reassignNameAndAvatar(uid);
-      // Schedule next reassignment
-      scheduleReassignment();
-    }, interval);
-
-    reassignmentTimers.set(uid, timer);
-  };
-
-  scheduleReassignment();
-};
-
-// Reassign name and avatar for an AI user
-const reassignNameAndAvatar = (uid: string) => {
-  // Don't reassign if AI is in a game
-  if (aiUsersInGame.has(uid)) {
-    return;
-  }
-
-  const aiClient = activeAIClients.get(uid);
-  if (!aiClient) {
-    console.log(`❌ AI client ${uid} not found for reassignment`);
-    return;
-  }
-
-  // Get the current username index to free it up
-  const currentIndex = AI_USERNAMES.indexOf(aiClient.username);
-  if (currentIndex !== -1) {
-    usedUsernameIndices.delete(currentIndex);
-  }
-
-  // Get new random username and avatar
-  const randomData = getRandomUnusedUsername();
-  if (randomData) {
-    aiClient.username = randomData.username;
-    aiClient.avatar = randomData.avatar;
-
-    // Update in the clients map as well
-    const clientData = clients.get(uid);
-    if (clientData) {
-      clientData.username = randomData.username;
-      clientData.avatar = randomData.avatar;
-    }
-    // Broadcast the update to all users
-    broadcastOnlineUsers();
-  }
-};
-
-// Mark AI user as in game (prevents reassignment)
+// Mark Nova as in game
 export const markAIInGame = (uid: string) => {
-  aiUsersInGame.add(uid);
-  console.log(`🎮 AI user ${uid} marked as in game`);
+  if (uid === AI_USER_UID) {
+    aiUserInGame = true;
+    console.log(`🎮 Nova ${uid} marked as in game`);
+  }
 };
 
-// Mark AI user as out of game (allows reassignment)
+// Mark Nova as out of game
 export const markAIOutOfGame = (uid: string) => {
-  aiUsersInGame.delete(uid);
-  console.log(`🚶 AI user ${uid} marked as out of game`);
+  if (uid === AI_USER_UID) {
+    aiUserInGame = false;
+    console.log(`🚶 Nova ${uid} marked as out of game`);
+  }
 };
 
 // Force refresh prize levels cache
@@ -313,164 +147,96 @@ export const getCurrentPrizeLevels = async () => {
   return await fetchPrizeLevels();
 };
 
-// Get current AI client count
-export const getAIClientCount = (): number => {
-  return activeAIClients.size;
+// Get Nova client
+export const getAIClient = (): PlayerData | null => {
+  return activeNovaClient;
 };
 
-// Get all AI clients
-export const getAIClients = (): PlayerData[] => {
-  return Array.from(activeAIClients.values());
-};
-
-// Get AI client by UID
-export const getAIClient = (uid: string): PlayerData | undefined => {
-  return activeAIClients.get(uid);
-};
-
-// Check if a UID is an active AI client
+// Check if a UID is the active Nova client
 export const isActiveAIClient = (uid: string): boolean => {
-  return activeAIClients.has(uid);
+  return uid === AI_USER_UID && activeNovaClient !== null;
 };
 
-// Get stake distribution statistics (for debugging)
-export const getStakeDistributionStats = (): { [key: number]: number } => {
-  const stats: { [key: number]: number } = { 25: 0 };
-  
-  for (const client of activeAIClients.values()) {
-    const amount = client.stake.amount;
-    if (stats[amount] !== undefined) {
-      stats[amount]++;
-    }
-  }
-  
-  return stats;
+// Check if Nova is in game
+export const isAIInGame = (): boolean => {
+  return aiUserInGame;
 };
 
-// Cleanup function to stop all reassignment timers
-export const stopAllReassignmentTimers = () => {
-  // Stop name/avatar timers
-  for (const timer of reassignmentTimers.values()) {
-    clearTimeout(timer);
-  }
-  reassignmentTimers.clear();
-  
-  console.log('⏹️ Stopped all AI reassignment timers (names/avatars only)');
-};
-
-// Main function to create/register AI users as clients (ENHANCED)
+// Main function to create/register Nova as client
 export const createAIUsers = async () => {
   try {
     // Fetch prize levels first
     await fetchPrizeLevels();
 
-    // Check if AI users already exist in database
-    const existingAIUsers = await User.find({
+    await User.updateMany(
+      { themes: { $exists: false } },
+      { $set: { themes: DEFAULT_THEMES } }
+    );
+
+    // Check if Nova already exists in database
+    const existingNovaUser = await User.findOne({
       isAI: true,
-      uid: { $in: DB_SEEDED_AI_UIDS },
+      uid: AI_USER_UID,
     });
 
-    if (existingAIUsers.length > 0) {
+    if (existingNovaUser) {
       console.log(
-        `⚠️ ${existingAIUsers.length} DB-seeded AI users found in database. Registering them as dynamic clients...`,
+        `⚠️ Nova found in database. Registering as client...`,
       );
 
-      // Register existing database users as clients with random names and fixed 25 stakes
-      for (const user of existingAIUsers) {
-        await registerAIClient(user);
-      }
+      // Register existing database user as client with fixed 0 stake
+      await registerNovaClient(existingNovaUser);
 
-      // Broadcast the AI clients once after registration
+      // Broadcast Nova client once after registration
       setTimeout(async () => {
         try {
           broadcastOnlineUsers();
-          console.log('📡 Broadcasted AI clients to all users');
-          
-          // Log initial stake distribution
-          const stakeStats = getStakeDistributionStats();
-          console.log('📊 AI users stake distribution (all at 25):', stakeStats);
+          console.log('📡 Broadcasted Nova client to all users');
+          console.log(`📊 Nova stake: ${activeNovaClient?.stake.amount || 0}`);
         } catch (error) {
-          console.error('❌ Error broadcasting AI clients:', error);
+          console.error('❌ Error broadcasting Nova client:', error);
         }
       }, 100);
 
-      console.log('✅ AI client system started with dynamic name reassignment (stakes fixed at 25)');
-      return existingAIUsers;
+      console.log('✅ Nova client system started with fixed stake 0');
+      return [existingNovaUser];
     }
 
-    // Create the 4 original AI users in database (one-time setup)
-    const aiUsers = [
-      {
-        uid: 'ai_bot_nova_001',
-        accountId: 91001,
-        username: 'AI Bot Nova',
-        email: 'ai1@email.com',
-        avatar: 1,
-        phoneNumber: '+1234567893',
-        balance: 1000,
-        isAI: true,
-      },
-      {
-        uid: 'ai_bot_cipher_002',
-        accountId: 91002,
-        username: 'AI Bot Cipher',
-        email: 'ai2@email.com',
-        avatar: 2,
-        phoneNumber: '+1234567893',
-        balance: 1000,
-        isAI: true,
-      },
-      {
-        uid: 'ai_bot_zenith_003',
-        accountId: 91003,
-        username: 'AI Bot Zenith',
-        email: 'ai3@email.com',
-        avatar: 3,
-        phoneNumber: '+1234567893',
-        balance: 1000,
-        isAI: true,
-      },
-      {
-        uid: 'ai_bot_quantum_004',
-        accountId: 91004,
-        username: 'AI Bot Quantum',
-        email: 'ai4@email.com',
-        avatar: 4,
-        phoneNumber: '+1234567893',
-        balance: 1000,
-        isAI: true,
-      },
-    ];
+    // Create Nova in database (one-time setup)
+    const novaUser = {
+      uid: AI_USER_UID,
+      accountId: 91001,
+      username: 'Nova',
+      email: 'nova@email.com',
+      avatar: 1,
+      phoneNumber: '+1234567893',
+      balance: 1000,
+      isAI: true,
+    };
 
     // Save to database (one-time setup)
-    const createdUsers = await User.insertMany(aiUsers);
+    const createdUser = await User.create(novaUser);
     console.log(
-      `✅ Successfully created ${createdUsers.length} AI users in database`,
+      `✅ Successfully created Nova in database`,
     );
 
-    // Register them as dynamic clients
-    for (const user of createdUsers) {
-      await registerAIClient(user);
-    }
+    // Register as client
+    await registerNovaClient(createdUser);
 
-    // Broadcast the AI clients once after registration
+    // Broadcast Nova client once after registration
     setTimeout(async () => {
       try {
         await broadcastOnlineUsers();
-        console.log('📡 Broadcasted new AI clients to all users');
-        
-        // Log initial stake distribution
-        const stakeStats = getStakeDistributionStats();
-        console.log('📊 AI users stake distribution (all at 25):', stakeStats);
+        console.log(`📊 Nova stake: ${activeNovaClient?.stake.amount || 0}`);
       } catch (error) {
-        console.error('❌ Error broadcasting AI clients:', error);
+        console.error('❌ Error broadcasting Nova client:', error);
       }
     }, 100);
 
-    console.log('✅ AI client system started with dynamic name reassignment (stakes fixed at 25)');
-    return createdUsers;
+    console.log('✅ Nova client system started with fixed stake 0');
+    return [createdUser];
   } catch (error) {
-    console.error('❌ Error creating/registering AI users:', error);
+    console.error('❌ Error creating/registering Nova:', error);
     throw error;
   }
 };

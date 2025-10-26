@@ -6,7 +6,6 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { handleWebSocketConnection } from './websocket/wsHandler';
 import router from './routes/index';
-import { startBonusCron } from './utils/bonusCron';
 import Prize from './models/Prize';
 import { ExtendedWebSocket } from './websocket/types';
 import { createAIUsers } from './models/aiUsers';
@@ -84,8 +83,6 @@ mongoose
   .catch((err) => {
     console.error('❌ MongoDB connection error:', err);
   });
-
-startBonusCron();
 
 cron.schedule('59 23 * * 0', async () => {
   await resetWeeklyRankings();

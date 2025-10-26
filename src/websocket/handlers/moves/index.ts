@@ -79,7 +79,12 @@ export const handleMove = async ({
 }: WsMoveDataProps): Promise<void> => {
   const { gameId, cards, newSuit, activePenaltyCount } = data;
 
+  
+
   const gameState = gameStates.get(gameId);
+
+  console.log('====cards=====', cards, gameState.currentTurn);
+  
   const from = gameState.currentTurn;
   const to = Object.values(gameState.players).find((p) => p.uid !== from).uid;
 
@@ -145,7 +150,7 @@ export const handleMove = async ({
       ws.send(
         JSON.stringify({
           type: 'ERROR',
-          message: 'Not enough cards in deck to draw',
+          message: 'Cheating Detected !!',
         }),
       );
       return;
@@ -221,19 +226,17 @@ export const handleMove = async ({
 
   const { waitTimeout, ...cleanGameState } = gameState;
 
-
-    const client = clients.get(to);
-    if (client?.ws?.readyState === 1) {
-      client.ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.MOVE,
-          data: {
-            gameState: encryptJSON({ ...cleanGameState, activePenaltyCount }),
-          },
-        }),
-      );
-
-  };
+  const client = clients.get(to);
+  if (client?.ws?.readyState === 1) {
+    client.ws.send(
+      JSON.stringify({
+        type: WebSocketMessageType.MOVE,
+        data: {
+          gameState: encryptJSON({ ...cleanGameState, activePenaltyCount }),
+        },
+      }),
+    );
+  }
 
   updateGameSession(gameId, gameState).catch((err) => {
     console.error('Failed to persist game state:', err);

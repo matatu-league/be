@@ -10,6 +10,7 @@ import { verifyToken } from '../middleware/auth';
 import { sendGameRequestNotification } from '../firebase/notifications';
 import Versions from './version';
 import themes from './theme.routes';
+import userStats from './statistics.routes';
 
 const router = express.Router();
 
@@ -21,6 +22,7 @@ router.use('/tournaments', tournamentRoutes);
 router.use('/battles', battleRoutes);
 router.use('/app_v', Versions);
 router.use('/themes', themes);
+router.use('/stats', userStats);
 router.get('/test', (req, res) => {
 //   const user = {
 //     _id: '684245c0a3f6cfa741f9a41c',

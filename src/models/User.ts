@@ -16,14 +16,14 @@ const DEFAULT_THEMES = [
     name: 'Blue Basic',
     price: 500,
     purchased: true,
-    active: true,
+    active: false,
   },
   {
     id: 'black_basic',
     name: 'Black Basic',
     price: 1000,
-    purchased: true,
-    active: true,
+    purchased: false,
+    active: false,
   },
   {
     id: 'red_drago',
@@ -106,6 +106,8 @@ const userSchema = new mongoose.Schema({
       lastUpdated: { type: Date, default: Date.now },
     },
   ],
+},{
+  timestamps: true // ✅ Adds createdAt and updatedAt automatically
 });
 
 // ✅ Infer the type

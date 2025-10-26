@@ -47,6 +47,7 @@ export const getBattles = async (req, res) => {
             _id: '$user._id',
             uid: '$user.uid',
             username: '$user.username',
+            accountId: '$user.accountId',
             email: '$user.email',
             balance: '$user.balance',
             amount: '$user.amount',

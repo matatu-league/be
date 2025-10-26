@@ -2,6 +2,386 @@ import User from '../models/User';
 import AccountCounter from '../models/AccountCounter';
 import Tournament from '../models/Tournament';
 
+export const getNewUsersPerDay = async (req, res) => {
+  try {
+    const days = parseInt(req.query.days) || 30; // Default to 30 days
+
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - days);
+    startDate.setHours(0, 0, 0, 0);
+
+    // Aggregate users by creation date
+    const newUsersData = await User.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: startDate }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            $dateToString: { format: '%Y-%m-%d', date: '$createdAt' }
+          },
+          count: { $sum: 1 },
+          users: {
+            $push: {
+              username: '$username',
+              email: '$email',
+              accountId: '$accountId',
+              avatar: '$avatar'
+            }
+          }
+        }
+      },
+      {
+        $sort: { _id: 1 }
+      },
+      {
+        $project: {
+          date: '$_id',
+          count: 1,
+          users: 1,
+          _id: 0
+        }
+      }
+    ]);
+
+    // Fill in missing dates with 0 users
+    const result = [];
+    const currentDate = new Date(startDate);
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+
+    while (currentDate <= today) {
+      const dateStr = currentDate.toISOString().split('T')[0];
+      const dayData = newUsersData.find(d => d.date === dateStr);
+      
+      result.push({
+        date: dateStr,
+        count: dayData ? dayData.count : 0,
+        users: dayData ? dayData.users : []
+      });
+
+      currentDate.setDate(currentDate.getDate() + 1);
+    }
+
+    const totalNewUsers = result.reduce((sum, day) => sum + day.count, 0);
+
+    res.json({
+      success: true,
+      period: `Last ${days} days`,
+      totalNewUsers,
+      data: result
+    });
+  } catch (err) {
+    console.error('❌ Error fetching new users per day:', err);
+    res.status(500).json({
+      message: 'Error fetching new users statistics',
+      error: err.message
+    });
+  }
+};
+
+// Get total users count and breakdown
+export const getTotalUsersStats = async (req, res) => {
+  try {
+    const totalUsers = await User.countDocuments();
+    const activeUsers = await User.countDocuments({ points: { $gt: 0 } });
+    const aiUsers = await User.countDocuments({ isAI: true });
+    const realUsers = totalUsers - aiUsers;
+
+    // Get users registered today
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const usersToday = await User.countDocuments({
+      createdAt: { $gte: today }
+    });
+
+    // Get users registered this week
+    const weekAgo = new Date();
+    weekAgo.setDate(weekAgo.getDate() - 7);
+    weekAgo.setHours(0, 0, 0, 0);
+    const usersThisWeek = await User.countDocuments({
+      createdAt: { $gte: weekAgo }
+    });
+
+    // Get users registered this month
+    const monthAgo = new Date();
+    monthAgo.setMonth(monthAgo.getMonth() - 1);
+    monthAgo.setHours(0, 0, 0, 0);
+    const usersThisMonth = await User.countDocuments({
+      createdAt: { $gte: monthAgo }
+    });
+
+    // ✅ Count users without avatar
+    const usersWithoutAvatar = await User.countDocuments({
+      $or: [
+        { avatar: { $exists: false } },
+        { avatar: null }
+      ]
+    });
+
+    // Average balance
+    const balanceStats = await User.aggregate([
+      {
+        $group: {
+          _id: null,
+          avgBalance: { $avg: '$balance' },
+          totalBalance: { $sum: '$balance' },
+          maxBalance: { $max: '$balance' },
+          minBalance: { $min: '$balance' }
+        }
+      }
+    ]);
+
+    res.json({
+      success: true,
+      stats: {
+        total: totalUsers,
+        real: realUsers,
+        ai: aiUsers,
+        active: activeUsers,
+        withoutAvatar: usersWithoutAvatar, // ✅ Added
+        newToday: usersToday,
+        newThisWeek: usersThisWeek,
+        newThisMonth: usersThisMonth
+      },
+      balance: balanceStats[0] || {
+        avgBalance: 0,
+        totalBalance: 0,
+        maxBalance: 0,
+        minBalance: 0
+      }
+    });
+  } catch (err) {
+    console.error('❌ Error fetching total users stats:', err);
+    res.status(500).json({
+      message: 'Error fetching total users statistics',
+      error: err.message
+    });
+  }
+};
+
+// ✅ NEW: Get users without avatar
+export const getUsersWithoutAvatar = async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 100;
+    const page = parseInt(req.query.page) || 1;
+    const skip = (page - 1) * limit;
+
+    // Find users without avatar
+    const users = await User.find({
+      $or: [
+        { avatar: { $exists: false } },
+        { avatar: null }
+      ]
+    })
+      .select('uid accountId username')
+      .sort({ createdAt: -1 }) // Most recent first
+      .skip(skip)
+      .limit(limit)
+      .lean();
+
+    // Get total count for pagination
+    const totalUsers = await User.countDocuments({
+      $or: [
+        { avatar: { $exists: false } },
+        { avatar: null }
+      ]
+    });
+    const totalPages = Math.ceil(totalUsers / limit);
+
+    res.json({
+      success: true,
+      pagination: {
+        currentPage: page,
+        totalPages,
+        totalUsers,
+        usersPerPage: limit,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1
+      },
+      data: users
+    });
+  } catch (err) {
+    console.error('❌ Error fetching users without avatar:', err);
+    res.status(500).json({
+      message: 'Error fetching users without avatar',
+      error: err.message
+    });
+  }
+};
+
+// Get users sorted by balance (richest users)
+export const getUsersByBalance = async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 100;
+    const page = parseInt(req.query.page) || 1;
+    const skip = (page - 1) * limit;
+
+    // Get users sorted by balance
+    const users = await User.find()
+      .select('uid accountId username email balance points gamesPlayed gamesWon winRate lastPlayed createdAt isAI avatar')
+      .sort({ balance: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
+
+    // Get total count for pagination
+    const totalUsers = await User.countDocuments();
+    const totalPages = Math.ceil(totalUsers / limit);
+
+    // Add rank/position to each user
+    const usersWithRank = users.map((user, index) => ({
+      ...user,
+      rank: skip + index + 1
+    }));
+
+    res.json({
+      success: true,
+      pagination: {
+        currentPage: page,
+        totalPages,
+        totalUsers,
+        usersPerPage: limit,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1
+      },
+      data: usersWithRank
+    });
+  } catch (err) {
+    console.error('❌ Error fetching users by balance:', err);
+    res.status(500).json({
+      message: 'Error fetching users by balance',
+      error: err.message
+    });
+  }
+};
+
+// Get comprehensive dashboard statistics
+export const getDashboardStats = async (req, res) => {
+  try {
+    const [totalStats, recentActivity, topUsers] = await Promise.all([
+      // Total statistics
+      getTotalStatsData(),
+      
+      // Recent 7 days activity
+      getRecentActivityData(7),
+      
+      // Top 10 richest users
+      User.find()
+        .select('username balance points gamesPlayed gamesWon avatar')
+        .sort({ balance: -1 })
+        .limit(10)
+        .lean()
+    ]);
+
+    res.json({
+      success: true,
+      totalStats,
+      recentActivity,
+      topUsers: topUsers.map((user, index) => ({
+        ...user,
+        rank: index + 1
+      }))
+    });
+  } catch (err) {
+    console.error('❌ Error fetching dashboard stats:', err);
+    res.status(500).json({
+      message: 'Error fetching dashboard statistics',
+      error: err.message
+    });
+  }
+};
+
+// Helper function to get total stats
+async function getTotalStatsData() {
+  const totalUsers = await User.countDocuments();
+  const aiUsers = await User.countDocuments({ isAI: true });
+  const activeUsers = await User.countDocuments({ points: { $gt: 0 } });
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const usersToday = await User.countDocuments({ createdAt: { $gte: today } });
+
+  // ✅ Count users without avatar
+  const usersWithoutAvatar = await User.countDocuments({
+    $or: [
+      { avatar: { $exists: false } },
+      { avatar: null }
+    ]
+  });
+
+  const balanceStats = await User.aggregate([
+    {
+      $group: {
+        _id: null,
+        avgBalance: { $avg: '$balance' },
+        totalBalance: { $sum: '$balance' }
+      }
+    }
+  ]);
+
+  const gameStats = await User.aggregate([
+    {
+      $group: {
+        _id: null,
+        totalGames: { $sum: '$gamesPlayed' },
+        totalWins: { $sum: '$gamesWon' }
+      }
+    }
+  ]);
+
+  return {
+    totalUsers,
+    realUsers: totalUsers - aiUsers,
+    aiUsers,
+    activeUsers,
+    withoutAvatar: usersWithoutAvatar, // ✅ Added
+    newToday: usersToday,
+    avgBalance: balanceStats[0]?.avgBalance || 0,
+    totalBalance: balanceStats[0]?.totalBalance || 0,
+    totalGames: gameStats[0]?.totalGames || 0,
+    totalWins: gameStats[0]?.totalWins || 0
+  };
+}
+
+// Helper function to get recent activity
+async function getRecentActivityData(days) {
+  const startDate = new Date();
+  startDate.setDate(startDate.getDate() - days);
+  startDate.setHours(0, 0, 0, 0);
+
+  const dailyUsers = await User.aggregate([
+    {
+      $match: { createdAt: { $gte: startDate } }
+    },
+    {
+      $group: {
+        _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+        count: { $sum: 1 }
+      }
+    },
+    {
+      $sort: { _id: 1 }
+    }
+  ]);
+
+  return dailyUsers.map(d => ({
+    date: d._id,
+    newUsers: d.count
+  }));
+}
+
+// Export all statistics functions
+export const userStatistics = {
+  getNewUsersPerDay,
+  getTotalUsersStats,
+  getUsersByBalance,
+  getUsersWithoutAvatar, // ✅ Added
+  getDashboardStats
+};
+
 // Function to ensure trial battle exists
 export const ensureTrialBattle = async () => {
   try {
@@ -48,8 +428,6 @@ export const ensurePublicTournament = async () => {
       name: 'Global Championship',
     });
 
-    // console.log('===publicTournament====', publicTournament);
-
     if (!publicTournament) {
       // If no active public tournament exists, create one
       publicTournament = await Tournament.create({
@@ -57,6 +435,7 @@ export const ensurePublicTournament = async () => {
         type: 'public',
         status: 'active',
         levels: 7,
+        stake: { amount: 1000, charge: 0, points: 20 },
         grandPrize: {
           type: 'coins',
           value: 10000,
@@ -483,36 +862,6 @@ export const updateUser = async (req, res) => {
 
   try {
     console.log('Updating user with data:', updateData);
-
-    // Check for duplicate phone number (exclude current user)
-    if (updateData.phoneNumber) {
-      const existingUser = await User.findOne({
-        phoneNumber: updateData.phoneNumber,
-        uid: { $ne: uid },
-      });
-
-      if (existingUser) {
-        console.log('Phone number already in use by another user');
-        return res
-          .status(400)
-          .json({ message: 'Phone number already in use by another user' });
-      }
-    }
-
-    // Check for duplicate username (exclude current user)
-    if (updateData.username) {
-      const existingUser = await User.findOne({
-        username: updateData.username,
-        uid: { $ne: uid },
-      });
-
-      if (existingUser) {
-        console.log('Username already in use by another user');
-        return res
-          .status(400)
-          .json({ message: 'Username already in use by another user' });
-      }
-    }
 
     // Try to update user first
     let user = await User.findOneAndUpdate({ uid }, updateData, { new: true });
