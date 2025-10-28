@@ -46,9 +46,7 @@ const fetchPrizeLevels = async (): Promise<any[]> => {
   } catch (error) {
     console.error('❌ Error fetching prize levels:', error);
     // Return fallback stakes on error
-    return [
-      { amount: 0, charge: 0, points: 0, name: 'Free Stakes' },
-    ];
+    return [{ amount: 0, charge: 0, points: 0, name: 'Free Stakes' }];
   }
 };
 
@@ -57,8 +55,8 @@ const getFixedNovaStake = async (): Promise<GameStake> => {
   const prizeLevels = await fetchPrizeLevels();
 
   // Find the 0 stake level from database
-  const level0 = prizeLevels.find(level => level.amount === 0);
-  
+  const level0 = prizeLevels.find((level) => level.amount === 0);
+
   if (level0) {
     return {
       amount: level0.amount,
@@ -169,8 +167,13 @@ export const createAIUsers = async () => {
     await fetchPrizeLevels();
 
     await User.updateMany(
-      { themes: { $exists: false } },
-      { $set: { themes: DEFAULT_THEMES } }
+      {
+        $or: [
+          { themes: { $exists: false } }, // themes field doesn’t exist
+          { themes: { $size: 0 } }, // themes exists but is an empty array
+        ],
+      },
+      { $set: { themes: DEFAULT_THEMES } },
     );
 
     // Check if Nova already exists in database
@@ -180,9 +183,7 @@ export const createAIUsers = async () => {
     });
 
     if (existingNovaUser) {
-      console.log(
-        `⚠️ Nova found in database. Registering as client...`,
-      );
+      console.log(`⚠️ Nova found in database. Registering as client...`);
 
       // Register existing database user as client with fixed 0 stake
       await registerNovaClient(existingNovaUser);
@@ -216,9 +217,7 @@ export const createAIUsers = async () => {
 
     // Save to database (one-time setup)
     const createdUser = await User.create(novaUser);
-    console.log(
-      `✅ Successfully created Nova in database`,
-    );
+    console.log(`✅ Successfully created Nova in database`);
 
     // Register as client
     await registerNovaClient(createdUser);

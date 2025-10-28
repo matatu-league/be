@@ -85,7 +85,7 @@ export const handleMove = async ({
 
   console.log('====cards=====', cards, gameState.currentTurn);
   
-  const from = gameState.currentTurn;
+  const from = gameState?.currentTurn;
   const to = Object.values(gameState.players).find((p) => p.uid !== from).uid;
 
   // Basic game state validations
@@ -94,7 +94,7 @@ export const handleMove = async ({
     return;
   }
 
-  const isAiBot = gameState.currentTurn.match('ai_bot');
+  const isAiBot = gameState?.currentTurn?.match('ai_bot');
 
   if (!gameState.players[from]) {
     ws.send(
@@ -226,16 +226,18 @@ export const handleMove = async ({
 
   const { waitTimeout, ...cleanGameState } = gameState;
 
-  const client = clients.get(to);
-  if (client?.ws?.readyState === 1) {
-    client.ws.send(
-      JSON.stringify({
-        type: WebSocketMessageType.MOVE,
-        data: {
-          gameState: encryptJSON({ ...cleanGameState, activePenaltyCount }),
-        },
-      }),
-    );
+  for (const player of Object.values(gameState.players)) {
+    const client = clients.get(player.uid); // each PlayerState.id matches the client ID
+    if (client?.ws?.readyState === 1) {
+      client.ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.MOVE,
+          data: {
+            gameState: encryptJSON({ ...cleanGameState, activePenaltyCount }),
+          },
+        })
+      );
+    }
   }
 
   updateGameSession(gameId, gameState).catch((err) => {

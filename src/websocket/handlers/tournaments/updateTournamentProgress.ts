@@ -3,6 +3,8 @@ import { clients, pendingRequests } from '../../state';
 import { handleAIGameRequest } from '../../aiPlayer';
 import { GameRequest, GameStake, PlayerInfo } from "../../types";
 import { generateId } from "../../wsUtil";
+import { handleGameRequestAccepted } from "../handleGameRequestAccepted";
+import { WebSocket } from "ws";
 
 const getRequiredWins = (matchFormat: number): number => {
   return Math.floor(matchFormat / 2) + 1;
@@ -409,20 +411,52 @@ export const handleTournamentContinuation = async (
         clearTimeout(pendingRequest.timeout);
       }
 
-      // Get the human player's client
-      const humanPlayerUid = pendingRequest.user.uid;
-      const humanPlayerClient = clients.get(humanPlayerUid);
+      // Check if the opponent is AI
+      const isOpponentAI = pendingRequest.opponent.uid.match(/ai_bot/);
+      const isUserAI = pendingRequest.user.uid.match(/ai_bot/);
+      
+      // Determine the human player
+      let humanPlayerUid: string;
+      let humanPlayerClient: any;
+      
+      if (isUserAI && !isOpponentAI) {
+        humanPlayerUid = pendingRequest.opponent.uid;
+        humanPlayerClient = clients.get(pendingRequest.opponent.uid);
+      } else if (isOpponentAI && !isUserAI) {
+        humanPlayerUid = pendingRequest.user.uid;
+        humanPlayerClient = clients.get(pendingRequest.user.uid);
+      } else {
+        // Both human or both AI - handle as human vs human
+        humanPlayerUid = pendingRequest.user.uid;
+        humanPlayerClient = clients.get(pendingRequest.user.uid);
+      }
       
       if (humanPlayerClient && humanPlayerClient.ws) {
-        // Initialize the new tournament game with the pending request data
-
         console.log('======pendingRequest', pendingRequest);
         
-        await handleAIGameRequest({
-          ws: humanPlayerClient.ws,
-          data: pendingRequest,
-        });
-        
+        if (isOpponentAI || isUserAI) {
+          // Handle AI game
+          await handleAIGameRequest({
+            ws: humanPlayerClient.ws,
+            data: pendingRequest,
+          });
+        } else {
+          // Handle human vs human game
+          await handleGameRequestAccepted({
+            ws: humanPlayerClient.ws,
+            data: { requestId: gameState.pendingRequestId }
+          });
+          
+          // Also need to notify the other human player
+          const opponentClient = clients.get(pendingRequest.opponent.uid);
+          if (opponentClient && opponentClient.ws && opponentClient.ws.readyState === WebSocket.OPEN) {
+            await handleGameRequestAccepted({
+              ws: opponentClient.ws,
+              data: { requestId: gameState.pendingRequestId }
+            });
+          }
+        }
+
         // Clean up the pending request
         pendingRequests.delete(gameState.pendingRequestId);
         console.log(
@@ -510,18 +544,18 @@ export const handleTournamentContinuation = async (
     const winnerClient = clients.get(winnerUser.uid);
     const loserClient = clients.get(loserUser.uid);
 
-    // if (winnerClient && winnerClient.ws && winnerClient.ws.readyState === WebSocket.OPEN) {
-    //   await handleGameRequestAccepted({
-    //     ws: winnerClient.ws,
-    //     data: { requestId: requestId }
-    //   });
-    // }
+    if (winnerClient && winnerClient.ws && winnerClient.ws.readyState === WebSocket.OPEN) {
+      await handleGameRequestAccepted({
+        ws: winnerClient.ws,
+        data: { requestId: requestId }
+      });
+    }
 
-    // if (loserClient && loserClient.ws && loserClient.ws.readyState === WebSocket.OPEN) {
-    //   await handleGameRequestAccepted({
-    //     ws: loserClient.ws,
-    //     data: { requestId: requestId }
-    //   });
-    // }
+    if (loserClient && loserClient.ws && loserClient.ws.readyState === WebSocket.OPEN) {
+      await handleGameRequestAccepted({
+        ws: loserClient.ws,
+        data: { requestId: requestId }
+      });
+    }
   }
 };

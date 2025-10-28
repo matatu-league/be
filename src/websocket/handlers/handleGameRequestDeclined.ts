@@ -12,16 +12,18 @@ export const handleGameRequestDeclined = async (payload: WsRequestProps) => {
     clearTimeout(request.timeout);
   }
 
-  pendingRequests.delete(requestId);
-
   const sender = clients.get(request.user.uid);
   if (sender) {
     sender.ws.send(
       JSON.stringify({
         type: WebSocketMessageType.GAME_REQUEST_DECLINED,
         to: request.opponent.uid,
+        gameType: request.gameType,
+        tournamentId: request?.tournamentId,
         from: request.user.uid,
       }),
     );
   }
+
+  pendingRequests.delete(requestId);
 };

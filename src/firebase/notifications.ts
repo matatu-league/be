@@ -435,15 +435,15 @@ const sendGameRequestNotification = async ({
 
     if (isPublic) {
       // PUBLIC TOURNAMENT
-      title = `₵${stake} public battle by ${user.username}`;
+      title = `${stake.amount}/- public battle by ${user.username}`;
       body = 'Join now and compete with players from everywhere.';
     } else if (isBattle) {
       // PRIVATE BATTLE
-      title = `${user.username} invites you to a ₵${stake} battle (Best of ${bestOf})`;
+      title = `${user.username} invites you to a ${stake.amount}/- battle (Best of ${bestOf})`;
       body = 'Tap to join and see who dominates the series.';
     } else {
       // DIRECT CHALLENGE
-      title = `₵${stake} challenge from ${user.username}`;
+      title = `${stake.amount}/- challenge from ${user.username}`;
       body = 'Tap to accept and prove who’s the boss.';
     }
 
@@ -456,7 +456,7 @@ const sendGameRequestNotification = async ({
         type: 'GAME_REQUEST',
         gameType,
         tournamentId: tournamentId || '',
-        stake: stake?.toString() || '0',
+        stake: stake.amount?.toString() || '0',
         bestOf: bestOf?.toString() || '',
         isPublic: isPublic ? 'true' : 'false',
         requestId,

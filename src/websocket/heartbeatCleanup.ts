@@ -20,7 +20,7 @@ export const startHeartbeatCleanup = (): void => {
 
   cleanupOldGames()
 
-  populateGameStatesFromDB()
+  // populateGameStatesFromDB()
   
 
   pingInterval = setInterval(() => {

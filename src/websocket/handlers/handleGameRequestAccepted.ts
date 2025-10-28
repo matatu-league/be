@@ -1,4 +1,3 @@
-// import { updateBattleStatusByRequestId } from '../../controllers/battle.controller';
 // @ts-nocheck
 import { createGameSession, updateGameSession } from '../../models/GameSession';
 import User from '../../models/User';
@@ -7,7 +6,6 @@ import { encryptJSON } from '../../utils';
 import { initializeDeck } from '../../utils/cardUtils';
 import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
 
-// Game type constants
 export const GAME_TYPES = {
   NORMAL: 'NORMAL',
   TOURNAMENT: 'TOURNAMENT',
@@ -21,7 +19,6 @@ interface HandleGameRequestAcceptedProps {
   };
 }
 
-// Implementation
 export const handleGameRequestAccepted = async ({
   ws,
   data,
@@ -43,38 +40,133 @@ export const handleGameRequestAccepted = async ({
     clearTimeout(request.timeout);
   }
 
-  pendingRequests.delete(requestId);
+  const { user, opponent, gameType, stake } = request;
 
-  const { user, opponent, gameType } = request;
+  console.log('=====requestrequestrequest====', request);
 
-  // Double check players aren't in other games (race condition)
-  if (playerGameMap.has(user.uid) || playerGameMap.has(opponent.uid)) {
-    ws.send(
-      JSON.stringify({
-        type: 'ERROR',
-        message: 'One or both players are already in a game',
-      }),
-    );
-    return;
-  }
+  const userCurrentGameId = playerGameMap.get(user.uid);
+  const opponentCurrentGameId = playerGameMap.get(opponent.uid);
 
-  // Handle balance and life validation for non-battle games
-  if (gameType !== GAME_TYPES.BATTLE) {
-    const { amount, charge } = opponent.stake;
-    const totalCost = amount + charge;
+  if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
+    if (userCurrentGameId) {
+      const currentGameState = gameStates.get(userCurrentGameId);
 
-    const hasSufficientBalance = opponent.balance >= totalCost;
-
-    if (!hasSufficientBalance) {
- 
+      if (currentGameState && currentGameState.tournamentId) {
         ws.send(
           JSON.stringify({
             type: 'ERROR',
-            message: 'Opponent has insufficient balance',
+            message:
+              'Cannot book tournament game - player is already in a tournament game',
           }),
         );
         return;
-      
+      }
+
+      if (currentGameState) {
+        currentGameState.pendingRequestId = requestId;
+        gameStates.set(userCurrentGameId, currentGameState);
+
+        updateGameSession(userCurrentGameId, {
+          pendingRequestId: requestId,
+        }).catch((err) => {
+          console.error(
+            'Failed to update game session with pending request:',
+            err,
+          );
+        });
+
+        const fromPlayer = clients.get(user.uid);
+        const toPlayer = clients.get(opponent.uid);
+
+        if (fromPlayer && toPlayer) {
+          const response = {
+            type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
+            data: {
+              // gameState: encryptJSON(currentGameState),
+              pending: true,
+              pendingRequestId: requestId,
+              message: 'Tournament request queued - finish current game first',
+            },
+          };
+
+          fromPlayer.ws.send(JSON.stringify(response));
+          toPlayer.ws.send(JSON.stringify(response));
+        }
+
+        if (request.timeout) {
+          clearTimeout(request.timeout);
+          request.timeout = null
+        }
+        
+
+        pendingRequests.set(requestId, request);
+
+        console.log(
+          `Tournament request ${requestId} added to game ${userCurrentGameId} as pending`,
+        );
+        return;
+      }
+    }
+
+    if (opponentCurrentGameId) {
+      const currentGameState = gameStates.get(opponentCurrentGameId);
+
+      if (currentGameState && currentGameState.tournamentId) {
+        ws.send(
+          JSON.stringify({
+            type: 'ERROR',
+            message:
+              'Cannot book tournament game - opponent is already in a tournament game',
+          }),
+        );
+        return;
+      }
+
+      if (currentGameState) {
+        currentGameState.pendingRequestId = requestId;
+        gameStates.set(opponentCurrentGameId, currentGameState);
+
+        updateGameSession(opponentCurrentGameId, {
+          pendingRequestId: requestId,
+        }).catch((err) => {
+          console.error(
+            'Failed to update game session with pending request:',
+            err,
+          );
+        });
+
+        const fromPlayer = clients.get(user.uid);
+        const toPlayer = clients.get(opponent.uid);
+
+        if (fromPlayer && toPlayer) {
+          const response = {
+            type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
+            data: {
+              gameState: encryptJSON(currentGameState),
+              pendingRequestId: requestId,
+              message: 'Tournament request queued - finish current game first',
+            },
+          };
+
+          fromPlayer.ws.send(JSON.stringify(response));
+          toPlayer.ws.send(JSON.stringify(response));
+        }
+
+        console.log(
+          `Tournament request ${requestId} added to game ${opponentCurrentGameId} as pending`,
+        );
+        return;
+      }
+    }
+  } else {
+    if (userCurrentGameId || opponentCurrentGameId) {
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'One or both players are already in a game',
+        }),
+      );
+      return;
     }
   }
 
@@ -88,10 +180,10 @@ export const handleGameRequestAccepted = async ({
         message: 'One or both players disconnected',
       }),
     );
+    pendingRequests.delete(requestId);
     return;
   }
 
-  // ✅ Fetch full user documents from DB
   const [dbUser, dbOpponent] = await Promise.all([
     User.findOne({ uid: user.uid }).lean(),
     User.findOne({ uid: opponent.uid }).lean(),
@@ -104,13 +196,12 @@ export const handleGameRequestAccepted = async ({
         message: 'User(s) not found in database',
       }),
     );
+    pendingRequests.delete(requestId);
     return;
   }
 
-  // Tournament-specific validation
   if (gameType === GAME_TYPES.TOURNAMENT) {
-    // Check if both players are in the same tournament and eligible to play
-    const tournamentId = request.tournamentId; // Assuming this is passed in the request
+    const tournamentId = request.tournamentId;
 
     if (!tournamentId) {
       ws.send(
@@ -119,98 +210,22 @@ export const handleGameRequestAccepted = async ({
           message: 'Tournament ID is required for tournament games',
         }),
       );
-      return;
-    }
-
-    // Validate tournament eligibility for both players
-    const userTournamentProgress = dbUser.tournamentProgress?.find(
-      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
-    );
-    const opponentTournamentProgress = dbOpponent.tournamentProgress?.find(
-      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
-    );
-
-    if (!userTournamentProgress || !opponentTournamentProgress) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: 'One or both players are not registered for this tournament',
-        }),
-      );
-      return;
-    }
-
-    if (
-      userTournamentProgress.status !== 'active' ||
-      opponentTournamentProgress.status !== 'active'
-    ) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: 'One or both players are not active in this tournament',
-        }),
-      );
-      return;
-    }
-
-    // Check if players have already played against each other in this tournament
-    if (
-      userTournamentProgress.opponentsPlayed.includes(dbOpponent._id) ||
-      opponentTournamentProgress.opponentsPlayed.includes(dbUser._id)
-    ) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: 'Players have already faced each other in this tournament',
-        }),
-      );
+      pendingRequests.delete(requestId);
       return;
     }
   }
 
-  // Balance validation for non-battle games (including tournaments)
-  if (gameType !== GAME_TYPES.BATTLE) {
-    const { amount, charge } = opponent.stake;
-    const totalCost = amount + charge;
-
-    const opponentHasBalance = dbOpponent.balance >= totalCost;
-    const userHasBalance = dbUser.balance >= totalCost;
-
-    if (!opponentHasBalance) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: 'Opponent has insufficient balance to use',
-        }),
-      );
-      return;
-    }
-
-    if (!userHasBalance) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: 'You have insufficient balance to use',
-        }),
-      );
-      return;
-    }
-  }
-
-  // ✅ Initialize game using up-to-date user objects
   const { gameState } = await initializeDeck({
     user: dbUser,
     opponent: dbOpponent,
-    stake: opponent.stake,
-    gameType, // Pass game type to initializeDeck
-    tournamentId: request.tournamentId, // Pass tournament ID if applicable
+    stake: stake,
+    gameType,
+    tournamentId: request.tournamentId,
   });
 
-  // ✅ Store game
   playerGameMap.set(dbUser.uid, gameState.gameId);
   playerGameMap.set(dbOpponent.uid, gameState.gameId);
   gameStates.set(gameState.gameId, gameState);
-  
 
   const response = {
     type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
@@ -222,18 +237,12 @@ export const handleGameRequestAccepted = async ({
   fromPlayer.ws.send(JSON.stringify(response));
   toPlayer.ws.send(JSON.stringify(response));
 
-  createGameSession(gameState).catch(err => {
+  createGameSession(gameState).catch((err) => {
     console.error('Failed to persist game state:', err);
   });
 
-  // Handle different game type specific actions
   switch (gameType) {
-    case GAME_TYPES.BATTLE:
-      // await updateBattleStatusByRequestId(requestId, 'ONGOING');
-      break;
-
     case GAME_TYPES.TOURNAMENT:
-      // Update tournament progress for both players
       if (request.tournamentId) {
         await Promise.all([
           User.updateOne(
@@ -264,9 +273,10 @@ export const handleGameRequestAccepted = async ({
 
     case GAME_TYPES.NORMAL:
     default:
-      // No additional actions needed for normal games
       break;
   }
+
+  // pendingRequests.delete(requestId);
 
   console.log(`${gameType} game started (Game ID: ${gameState.gameId})`);
 };

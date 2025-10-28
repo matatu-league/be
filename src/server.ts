@@ -88,12 +88,8 @@ cron.schedule('59 23 * * 0', async () => {
   await resetWeeklyRankings();
 });
 
-// cron.schedule('20 20 * * 4', async () => {
-//   console.log('Running weekly reset job...');
-//   await resetWeeklyRankings();
-// });
-
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
