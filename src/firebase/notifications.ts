@@ -435,16 +435,16 @@ const sendGameRequestNotification = async ({
 
     if (isPublic) {
       // PUBLIC TOURNAMENT
-      title = `${stake.amount}/- public battle by ${user.username}`;
-      body = 'Join now and compete with players from everywhere.';
+      title = `${stake.amount}/- Public Battle`;
+      body = `${user.username} started a public match.`;
     } else if (isBattle) {
       // PRIVATE BATTLE
-      title = `${user.username} invites you to a ${stake.amount}/- battle (Best of ${bestOf})`;
-      body = 'Tap to join and see who dominates the series.';
+      title = `${stake.amount}/- Private Battle (Best of ${bestOf})`;
+      body = `${user.username} invited you to a private battle.`;
     } else {
       // DIRECT CHALLENGE
-      title = `${stake.amount}/- challenge from ${user.username}`;
-      body = 'Tap to accept and prove who’s the boss.';
+      title = `${stake.amount ? stake.amount + '/-' : 'Free'} Challenge`;
+      body = `${user.username} just challenged you. Ready to play?`;
     }
 
     return await sendPushNotification({
@@ -498,7 +498,6 @@ const sendBalanceUpdateNotification = async ({
   }
 };
 
-
 /**
  * 4. Send game lost timeout notification
  */
@@ -514,7 +513,7 @@ const sendGameLostTimeoutNotification = async ({
     const user = (await User.findOne({ uid })) as UserDocument | null;
 
     if (!user || !user.fcmToken) {
-      throw new Error('User not found or FCM token missing');
+      return;
     }
 
     return await sendPushNotification({

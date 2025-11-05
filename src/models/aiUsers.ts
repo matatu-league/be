@@ -7,11 +7,38 @@ import { GameStake, PlayerData } from '../websocket/types';
 import { registerClient } from '../websocket/wsUtil';
 import { broadcastOnlineUsers } from '../websocket/handlers/broadcastOnlineUsers';
 
-// Single AI user UID
-const AI_USER_UID = 'ai_bot_nova_001';
+// AI user UIDs
+const AI_USER_UIDS = {
+  NOVA: 'ai_bot_nova_001',
+  CIPHER: 'ai_bot_cipher_002',
+};
 
-// Track if AI user is in game
-let aiUserInGame = false;
+// AI user configurations - Only 2 AI players
+const AI_USERS_CONFIG = [
+  {
+    uid: AI_USER_UIDS.NOVA,
+    accountId: 91001,
+    username: 'Nova',
+    email: 'nova@email.com',
+    avatar: 1,
+    phoneNumber: '+1234567893',
+    balance: 1000,
+    stakeAmount: 0,
+  },
+  {
+    uid: AI_USER_UIDS.CIPHER,
+    accountId: 91002,
+    username: 'Cipher',
+    email: 'ai2@email.com',
+    avatar: 2,
+    phoneNumber: '+1234567894',
+    balance: 1000,
+    stakeAmount: 25,
+  },
+];
+
+// Track which AI users are in game
+const aiUsersInGame = new Set<string>();
 
 // Cache for prize levels to avoid frequent DB queries
 let cachedPrizeLevels: any[] = [];
@@ -40,52 +67,57 @@ const fetchPrizeLevels = async (): Promise<any[]> => {
       // Fallback to basic stakes if no prize data exists
       cachedPrizeLevels = [
         { amount: 0, charge: 0, points: 0, name: 'Free Stakes' },
+        { amount: 25, charge: 0, points: 0, name: 'Basic Stakes' },
       ];
       return cachedPrizeLevels;
     }
   } catch (error) {
     console.error('❌ Error fetching prize levels:', error);
     // Return fallback stakes on error
-    return [{ amount: 0, charge: 0, points: 0, name: 'Free Stakes' }];
+    return [
+      { amount: 0, charge: 0, points: 0, name: 'Free Stakes' },
+      { amount: 25, charge: 0, points: 0, name: 'Basic Stakes' },
+    ];
   }
 };
 
-// Get fixed 0 stake for Nova
-const getFixedNovaStake = async (): Promise<GameStake> => {
+// Get stake for AI user based on configured amount
+const getAIStake = async (stakeAmount: number): Promise<GameStake> => {
   const prizeLevels = await fetchPrizeLevels();
 
-  // Find the 0 stake level from database
-  const level0 = prizeLevels.find((level) => level.amount === 0);
+  // Find the matching stake level from database
+  const level = prizeLevels.find((level) => level.amount === stakeAmount);
 
-  if (level0) {
+  if (level) {
     return {
-      amount: level0.amount,
-      charge: level0.charge,
-      points: level0.points,
+      amount: level.amount,
+      charge: level.charge,
+      points: level.points,
     };
   }
 
-  // Fallback to fixed 0 stake if not found in database
+  // Fallback to configured stake if not found in database
   return {
-    amount: 0,
+    amount: stakeAmount,
     charge: 0,
     points: 0,
   };
 };
 
-// Store active Nova client
-let activeNovaClient: PlayerData | null = null;
+// Store active AI clients
+const activeAIClients = new Map<string, PlayerData>();
 
-// Helper to register Nova as a client
-const registerNovaClient = async (userData: any) => {
-  // Only register if it's our single AI user
-  if (userData.uid !== AI_USER_UID) {
+// Helper to register AI user as a client
+const registerAIClient = async (userData: any, stakeAmount: number) => {
+  // Check if this is an AI user
+  const aiConfig = AI_USERS_CONFIG.find((config) => config.uid === userData.uid);
+  if (!aiConfig) {
     return null;
   }
 
   // Check if client already exists
-  if (activeNovaClient) {
-    return activeNovaClient;
+  if (activeAIClients.has(userData.uid)) {
+    return activeAIClients.get(userData.uid);
   }
 
   const fakeWebSocket = {
@@ -97,38 +129,40 @@ const registerNovaClient = async (userData: any) => {
     readyState: 1, // WebSocket.OPEN
   } as unknown as WebSocket & { uid: string };
 
-  // Get fixed 0 stake
-  const fixedStake = await getFixedNovaStake();
+  // Get stake based on configured amount
+  const stake = await getAIStake(stakeAmount);
 
   const playerData: PlayerData = {
     uid: userData.uid,
     ws: fakeWebSocket,
-    username: userData.username,
+    username: aiConfig.username, // Use username from config, not database
     avatar: userData.avatar,
     balance: userData.balance,
-    stake: fixedStake,
+    stake: stake,
     isAI: true,
   };
 
-  activeNovaClient = playerData;
+  activeAIClients.set(userData.uid, playerData);
   registerClient(playerData);
 
   return playerData;
 };
 
-// Mark Nova as in game
+// Mark AI user as in game
 export const markAIInGame = (uid: string) => {
-  if (uid === AI_USER_UID) {
-    aiUserInGame = true;
-    console.log(`🎮 Nova ${uid} marked as in game`);
+  const isAIUser = AI_USERS_CONFIG.some((config) => config.uid === uid);
+  if (isAIUser) {
+    aiUsersInGame.add(uid);
+    console.log(`🎮 AI user ${uid} marked as in game`);
   }
 };
 
-// Mark Nova as out of game
+// Mark AI user as out of game
 export const markAIOutOfGame = (uid: string) => {
-  if (uid === AI_USER_UID) {
-    aiUserInGame = false;
-    console.log(`🚶 Nova ${uid} marked as out of game`);
+  const isAIUser = AI_USERS_CONFIG.some((config) => config.uid === uid);
+  if (isAIUser) {
+    aiUsersInGame.delete(uid);
+    console.log(`🚶 AI user ${uid} marked as out of game`);
   }
 };
 
@@ -145,97 +179,112 @@ export const getCurrentPrizeLevels = async () => {
   return await fetchPrizeLevels();
 };
 
-// Get Nova client
-export const getAIClient = (): PlayerData | null => {
-  return activeNovaClient;
+// Get AI client by UID
+export const getAIClient = (uid?: string): PlayerData | null => {
+  if (uid) {
+    return activeAIClients.get(uid) || null;
+  }
+  // Return first AI client if no UID specified (backwards compatibility)
+  return activeAIClients.values().next().value || null;
 };
 
-// Check if a UID is the active Nova client
+// Get all AI clients
+export const getAllAIClients = (): PlayerData[] => {
+  return Array.from(activeAIClients.values());
+};
+
+// Check if a UID is an active AI client
 export const isActiveAIClient = (uid: string): boolean => {
-  return uid === AI_USER_UID && activeNovaClient !== null;
+  return activeAIClients.has(uid);
 };
 
-// Check if Nova is in game
-export const isAIInGame = (): boolean => {
-  return aiUserInGame;
+// Check if AI user is in game
+export const isAIInGame = (uid?: string): boolean => {
+  if (uid) {
+    return aiUsersInGame.has(uid);
+  }
+  // Return true if any AI user is in game (backwards compatibility)
+  return aiUsersInGame.size > 0;
 };
 
-// Main function to create/register Nova as client
+// Main function to create/register AI users as clients
 export const createAIUsers = async () => {
   try {
     // Fetch prize levels first
     await fetchPrizeLevels();
 
+    // Update users with missing themes
     await User.updateMany(
       {
         $or: [
-          { themes: { $exists: false } }, // themes field doesn’t exist
-          { themes: { $size: 0 } }, // themes exists but is an empty array
+          { themes: { $exists: false } },
+          { themes: { $size: 0 } },
         ],
       },
       { $set: { themes: DEFAULT_THEMES } },
     );
 
-    // Check if Nova already exists in database
-    const existingNovaUser = await User.findOne({
-      isAI: true,
-      uid: AI_USER_UID,
-    });
+    const createdUsers = [];
 
-    if (existingNovaUser) {
-      console.log(`⚠️ Nova found in database. Registering as client...`);
+    // Process each AI user configuration
+    for (const config of AI_USERS_CONFIG) {
+      // Check if AI user already exists in database
+      const existingUser = await User.findOne({
+        uid: config.uid,
+      });
 
-      // Register existing database user as client with fixed 0 stake
-      await registerNovaClient(existingNovaUser);
+      if (existingUser) {
+        console.log(`⚠️ ${config.username} (${config.uid}) found in database. Registering as client...`);
 
-      // Broadcast Nova client once after registration
-      setTimeout(async () => {
-        try {
-          broadcastOnlineUsers();
-          console.log('📡 Broadcasted Nova client to all users');
-          console.log(`📊 Nova stake: ${activeNovaClient?.stake.amount || 0}`);
-        } catch (error) {
-          console.error('❌ Error broadcasting Nova client:', error);
-        }
-      }, 100);
+        // Register existing database user as client with configured stake
+        await registerAIClient(existingUser, config.stakeAmount);
+        createdUsers.push(existingUser);
 
-      console.log('✅ Nova client system started with fixed stake 0');
-      return [existingNovaUser];
+        console.log(`✅ ${config.username} registered with stake ${config.stakeAmount}`);
+      } else {
+        // Create AI user in database (one-time setup)
+        const aiUser = {
+          uid: config.uid,
+          accountId: config.accountId,
+          username: config.username,
+          email: config.email,
+          avatar: config.avatar,
+          phoneNumber: config.phoneNumber,
+          balance: config.balance,
+          isAI: true,
+        };
+
+        // Save to database (one-time setup)
+        const createdUser = await User.create(aiUser);
+        console.log(`✅ Successfully created ${config.username} in database`);
+
+        // Register as client
+        await registerAIClient(createdUser, config.stakeAmount);
+        createdUsers.push(createdUser);
+
+        console.log(`✅ ${config.username} registered with stake ${config.stakeAmount}`);
+      }
     }
 
-    // Create Nova in database (one-time setup)
-    const novaUser = {
-      uid: AI_USER_UID,
-      accountId: 91001,
-      username: 'Nova',
-      email: 'nova@email.com',
-      avatar: 1,
-      phoneNumber: '+1234567893',
-      balance: 1000,
-      isAI: true,
-    };
-
-    // Save to database (one-time setup)
-    const createdUser = await User.create(novaUser);
-    console.log(`✅ Successfully created Nova in database`);
-
-    // Register as client
-    await registerNovaClient(createdUser);
-
-    // Broadcast Nova client once after registration
+    // Broadcast all AI clients once after registration
     setTimeout(async () => {
       try {
         await broadcastOnlineUsers();
-        console.log(`📊 Nova stake: ${activeNovaClient?.stake.amount || 0}`);
+        console.log('📡 Broadcasted all AI clients to all users');
+        
+        // Log stakes for all AI users
+        activeAIClients.forEach((client, uid) => {
+          console.log(`📊 ${client.username} stake: ${client.stake.amount}`);
+        });
       } catch (error) {
-        console.error('❌ Error broadcasting Nova client:', error);
+        console.error('❌ Error broadcasting AI clients:', error);
       }
     }, 100);
 
-    console.log('✅ Nova client system started with fixed stake 0');
-    return [createdUser];
+    console.log(`✅ AI client system started with ${activeAIClients.size} bots`);
+    return createdUsers;
   } catch (error) {
-    console.error('❌ Error creating/registering Nova:', error);
+    console.error('❌ Error creating/registering AI users:', error);
     throw error;
   }
 };

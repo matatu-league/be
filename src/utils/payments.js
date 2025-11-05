@@ -41,10 +41,18 @@ export const mobileMoneyPayment = async (userUID, { amount, type, meta }) => {
     // First create the transaction record
     const user = await User.findOne({ uid: userUID });
     if (!user) {
-      throw new Error('User account not found');
+      return
     }
 
-    const msisdn = formatMsisdn(user.phoneNumber || '0766389284');
+    console.log(user.phoneNumber);
+
+    const msisdn = formatMsisdn(user.phoneNumber);
+
+    console.log(msisdn);
+
+    // if (!msisdn) {
+    //   throw new Error('User account not found');
+    // }
 
     await Transaction.create({
       transactionId,

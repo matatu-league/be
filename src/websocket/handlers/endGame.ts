@@ -24,6 +24,8 @@ const GAME_TYPES = {
   BATTLE: 'BATTLE',
 };
 
+const AI_BOT_POINTS = 0.25; // Fixed points for AI bots per game
+
 export interface PlayerInfo {
   uid: string;
   username: string;
@@ -98,15 +100,29 @@ const clearTournamentProgress = async (
     const user = await User.findOne({ uid: userId });
     if (!user) return;
 
-    user.tournamentProgress = user.tournamentProgress.filter(
+    const filtered = user.tournamentProgress.filter(
       (tp) => tp.tournamentId.toString() !== tournamentId.toString(),
     );
+    
+    // Clear the array and push filtered items back
+    user.tournamentProgress = [] as any;
+    filtered.forEach(item => user.tournamentProgress.push(item));
 
     await user.save();
-    console.log(`Cleared tournament progress for user ${userId} in tournament ${tournamentId}`);
+    console.log(
+      `Cleared tournament progress for user ${userId} in tournament ${tournamentId}`,
+    );
   } catch (err) {
-    console.error(`Failed to clear tournament progress for user ${userId}:`, err);
+    console.error(
+      `Failed to clear tournament progress for user ${userId}:`,
+      err,
+    );
   }
+};
+
+const isAIBot = (playerId: string, gameState: any): boolean => {
+  const playerInfo = gameState.players?.[playerId];
+  return playerInfo?.isAI === true;
 };
 
 export const endGame = async ({
@@ -162,7 +178,12 @@ export const endGame = async ({
   const isFreeGame = amount === 0;
 
   // Check if this is a tournament timeout - if so, end the entire tournament
-  const isTournamentTimeout = gameType === GAME_TYPES.TOURNAMENT && isTimeoutScenario;
+  const isTournamentTimeout =
+    gameType === GAME_TYPES.TOURNAMENT && isTimeoutScenario;
+
+  // Check if winner or loser is AI bot
+  const winnerIsAI = isAIBot(winner, gameState);
+  const loserIsAI = loser?.uid ? isAIBot(loser.uid, gameState) : false;
 
   try {
     const { winnerUser, loserUser } = await updateUserBalances(
@@ -173,120 +194,150 @@ export const endGame = async ({
       isNoShowScenario,
     );
 
+    // ============================================
+    // TOURNAMENT PROGRESS TRACKING
+    // ============================================
     if (gameType === GAME_TYPES.TOURNAMENT && gameState.tournamentId) {
       const tournament = await Tournament.findById(gameState.tournamentId);
-      
-      // If it's a timeout, clear tournament progress for both players
+    
       if (isTournamentTimeout) {
-        console.log(`Tournament timeout detected. Ending tournament ${gameState.tournamentId}`);
-        
+        // Tournament timeout: Clear progress and mark as complete
+        console.log(
+          `⏱️ Tournament timeout detected. Ending tournament ${gameState.tournamentId}`,
+        );
+    
         await clearTournamentProgress(winner, gameState.tournamentId);
         if (loser?.uid) {
           await clearTournamentProgress(loser.uid, gameState.tournamentId);
         }
-
-        // Mark tournament as completed due to timeout
+    
         tournamentCompleted = true;
         isMatchComplete = true;
         tournamentData = tournament;
-        
-        console.log(`Tournament ${gameState.tournamentId} ended due to timeout. Progress cleared for all players.`);
+    
+        console.log(
+          `Tournament ${gameState.tournamentId} ended due to timeout. Progress cleared for both players.`,
+        );
       } else if (tournament && winnerUser && loserUser) {
         // Normal tournament flow (non-timeout)
         tournamentData = tournament;
         requiredWins = getRequiredWins(tournament.matchFormat);
-
+    
+        // Load winner's tournament progress
         const winnerTournamentProgressIndex =
           winnerUser.tournamentProgress.findIndex(
-            (tp) =>
-              tp.tournamentId.toString() === gameState.tournamentId.toString(),
+            (tp) => tp.tournamentId.toString() === gameState.tournamentId.toString(),
           );
-
+    
         let currentWinnerScore = 0;
         let currentLoserScore = 0;
-
+    
         if (winnerTournamentProgressIndex !== -1) {
           const winnerTournamentProgress =
             winnerUser.tournamentProgress[winnerTournamentProgressIndex];
           const winnerLevelData = winnerTournamentProgress.levels.find(
             (l) => l.level === winnerTournamentProgress.currentLevel,
           );
-
+    
           if (winnerLevelData && winnerLevelData.scores) {
             currentWinnerScore =
               Number(winnerLevelData.scores[winnerUser.uid]) || 0;
             currentLoserScore =
               Number(winnerLevelData.scores[loserUser.uid]) || 0;
-
+    
             currentRound = currentWinnerScore + currentLoserScore + 1;
           }
         }
-
+    
         const newWinnerScore = currentWinnerScore + 1;
         const newLoserScore = currentLoserScore;
-
+    
         const willMatchBeComplete =
           newWinnerScore >= requiredWins || newLoserScore >= requiredWins;
-
+    
+        // Update tournament progress
         const tournamentResult = await updateTournamentProgress(
           gameState,
           winnerUser,
           loserUser,
           tournament,
         );
-
-        console.log(
-          '======tournamentResult======',
-          willMatchBeComplete,
-          tournamentResult,
-        );
-
-        tournamentCompleted = tournamentResult.tournamentCompleted;
-        grandPrizeAwarded = tournamentResult.grandPrizeAwarded;
-        winnerNewLevel = tournamentResult.winnerNewLevel;
-        loserResetToLevel = tournamentResult.loserResetToLevel;
-        matchWinner = tournamentResult.matchWinner;
-
-        isMatchComplete = willMatchBeComplete;
-
+    
+        console.log('📊 Tournament Result:', willMatchBeComplete, tournamentResult);
+    
+        tournamentCompleted = !!tournamentResult.tournamentCompleted;
+        grandPrizeAwarded = !!tournamentResult.grandPrizeAwarded;
+        winnerNewLevel = tournamentResult.winnerNewLevel ?? null;
+        loserResetToLevel = tournamentResult.loserResetToLevel ?? null;
+        matchWinner = tournamentResult.matchWinner ?? null;
+        isMatchComplete = !tournamentResult.matchInProgress || willMatchBeComplete;
+    
         currentScores = {
           [winnerUser.uid]: newWinnerScore,
           [loserUser.uid]: newLoserScore,
         };
-      }
-
-      // Clear tournament progress when any tournament game ends
-      console.log(`Clearing tournament progress for both players after game end`);
-      await clearTournamentProgress(winner, gameState.tournamentId);
-      if (loser?.uid) {
-        await clearTournamentProgress(loser.uid, gameState.tournamentId);
+    
+        // Clear progress only if tournament is fully completed
+        if (tournamentCompleted) {
+          console.log(
+            `✅ Tournament ${gameState.tournamentId} completed. Clearing progress for players.`,
+          );
+          await clearTournamentProgress(winner, gameState.tournamentId);
+          if (loser?.uid) {
+            await clearTournamentProgress(loser.uid, gameState.tournamentId);
+          }
+        } else {
+          console.log(
+            `⏳ Tournament ${gameState.tournamentId} in progress. Preserving tournament progress for continuation.`,
+          );
+        }
+      } else {
+        console.warn(`⚠️ Tournament or users missing for id ${gameState.tournamentId}.`);
       }
     }
 
-    // WINNER LOGIC
+    // ============================================
+    // WINNER REWARDS
+    // ============================================
     if (winnerUser) {
-      if (!isNoShowScenario && !isFreeGame) {
+      if (winnerIsAI) {
+        // AI Bot: Fixed points only
+        winnerUser.points += AI_BOT_POINTS;
+        console.log(`🤖 AI Bot ${winnerUser.uid} awarded ${AI_BOT_POINTS} points`);
+      } else if (!isNoShowScenario && !isFreeGame) {
         if (gameType === GAME_TYPES.TOURNAMENT) {
-          // If timeout, no points or balance changes
+          // TOURNAMENT GAME
           if (!isTournamentTimeout) {
-            // Tournament: Award points during normal rounds
+            // Award points for each round
             winnerUser.points += points;
+            console.log(`🎯 Tournament round won by ${winnerUser.uid}. Points awarded: ${points}`);
 
-            // If tournament is complete, winner gets stake amount minus charge
-            if (tournamentCompleted) {
-              const netWinnings = amount - charge;
-              winnerUser.balance += netWinnings;
+            // GRAND PRIZE: Only awarded when tournament is COMPLETED
+            if (tournamentCompleted && tournamentData?.grandPrize) {
+              winnerUser.balance += tournamentData.grandPrize;
+              grandPrizeAwarded = true;
               console.log(
-                `Tournament completed! Winner ${winnerUser.uid} receives stake amount (${amount}) minus charge (${charge}). Net: ${netWinnings}`,
+                `🏆 TOURNAMENT COMPLETED! Winner ${winnerUser.uid} receives grand prize: ${tournamentData.grandPrize}`,
+              );
+              console.log(`💰 New balance for ${winnerUser.uid}: ${winnerUser.balance}`);
+            } else if (!tournamentCompleted) {
+              console.log(
+                `🎮 Tournament continues. No balance changes for ${winnerUser.uid} (stakes already deducted at initialization).`,
               );
             }
+          } else {
+            console.log(`⏱️ Tournament timeout - no rewards for ${winnerUser.uid}`);
           }
         } else {
-          // Normal/Battle games: Get balance + points
+          // NORMAL/BATTLE GAME: Balance + Points
           winnerUser.balance += amount - charge;
           winnerUser.points += points;
+          console.log(
+            `💵 Normal game won. Balance change: +${amount - charge}, Points: +${points}`,
+          );
         }
 
+        // Update stats (except on timeout)
         if (!isTournamentTimeout) {
           winnerUser.gamesPlayed += 1;
           winnerUser.gamesWon += 1;
@@ -295,51 +346,68 @@ export const endGame = async ({
           );
         }
       } else if (isFreeGame && !isNoShowScenario) {
-        // Free game: Only update stats, no points or balance changes
+        // FREE GAME: Stats only
         winnerUser.gamesPlayed += 1;
         winnerUser.gamesWon += 1;
         winnerUser.winRate = Math.round(
           (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100,
         );
+        console.log(`🆓 Free game won. Stats updated for ${winnerUser.uid}`);
       }
+      
       winnerUser.lastPlayed = new Date();
       await winnerUser.save();
     }
 
-    // LOSER LOGIC
+    // ============================================
+    // LOSER HANDLING
+    // ============================================
     if (loserUser) {
-      if (isNoShowScenario) {
-        // No-show: No changes for free games, deduct balance for paid games
+      if (loserIsAI) {
+        // AI Bot: Fixed points only
+        loserUser.points += AI_BOT_POINTS;
+        console.log(`🤖 AI Bot ${loserUser.uid} awarded ${AI_BOT_POINTS} points`);
+      } else if (isNoShowScenario) {
+        // NO-SHOW: Deduct balance for paid games only
         if (!isFreeGame) {
           loserUser.balance -= amount + charge;
+          console.log(
+            `❌ No-show penalty for ${loserUser.uid}. Balance deducted: ${amount + charge}`,
+          );
         }
       } else if (isFreeGame) {
-        // Free game: Only update stats, no points or balance changes
+        // FREE GAME: Stats only
         loserUser.gamesPlayed += 1;
         loserUser.winRate = Math.round(
           (loserUser.gamesWon / loserUser.gamesPlayed) * 100,
         );
+        console.log(`🆓 Free game lost. Stats updated for ${loserUser.uid}`);
       } else {
         if (gameType === GAME_TYPES.TOURNAMENT) {
-          // If timeout, no changes
+          // TOURNAMENT: No balance changes (stakes already deducted at initialization)
           if (!isTournamentTimeout) {
-            // If tournament is complete, deduct stake amount and charge from loser
-            if (tournamentCompleted) {
-              const totalDeduction = amount + charge;
-              loserUser.balance -= totalDeduction;
-              console.log(
-                `Tournament completed! Deducted stake amount (${amount}) and charge (${charge}) from loser ${loserUser.uid}. Total: ${totalDeduction}`,
-              );
-            }
+            console.log(
+              `🎮 Tournament round lost by ${loserUser.uid}. No balance changes (stakes already deducted at initialization).`,
+            );
+          } else {
+            console.log(`⏱️ Tournament timeout - no changes for ${loserUser.uid}`);
           }
         } else {
-          // Normal/Battle: Deduct balance + charge
+          // NORMAL/BATTLE: Deduct balance + charge
           loserUser.balance -= amount + charge;
+          console.log(
+            `💸 Normal game lost. Balance deducted: ${amount + charge} for ${loserUser.uid}`,
+          );
         }
       }
 
-      if (!isNoShowScenario && !isTournamentTimeout && !isFreeGame) {
-        // Loser gets points - but not in free games
+      // Award points and update stats (except no-show, timeout, free games, or AI)
+      if (
+        !isNoShowScenario &&
+        !isTournamentTimeout &&
+        !isFreeGame &&
+        !loserIsAI
+      ) {
         loserUser.points += points;
         loserUser.gamesPlayed += 1;
         loserUser.winRate = Math.round(
@@ -347,7 +415,12 @@ export const endGame = async ({
         );
       }
 
-      if (!isNoShowScenario && gameType !== GAME_TYPES.TOURNAMENT && !isFreeGame) {
+      // Validate new stake for non-tournament games
+      if (
+        !isNoShowScenario &&
+        gameType !== GAME_TYPES.TOURNAMENT &&
+        !isFreeGame
+      ) {
         loserStake = await validateNewStake({
           balance: loserUser.balance,
           gameStake: gameState.stake.amount,
@@ -359,10 +432,12 @@ export const endGame = async ({
       await loserUser.save();
     }
 
-    // Check if there's a pending request to process
-    const hasPendingRequest = pendingRequestId && pendingRequests.has(pendingRequestId);
+    // ============================================
+    // TOURNAMENT CONTINUATION
+    // ============================================
+    const hasPendingRequest =
+      pendingRequestId && pendingRequests.has(pendingRequestId);
 
-    // Determine if we should continue with normal tournament continuation or pending request
     const shouldContinueTournament =
       !isMatchComplete &&
       !tournamentCompleted &&
@@ -372,32 +447,35 @@ export const endGame = async ({
       loser?.uid &&
       winnerUser &&
       loserUser &&
-      !hasPendingRequest; // Don't continue normal tournament if there's a pending request
+      !hasPendingRequest;
 
     if (shouldContinueTournament) {
-      await handleTournamentContinuation(
-        gameState,
-        winnerUser,
-        loserUser,
-        tournamentData,
-        gameType,
-      );
+      console.log('🔄 Continuing tournament to next round...');
+      setTimeout(async() => {
+        await handleTournamentContinuation(
+          gameState,
+          winnerUser,
+          loserUser,
+          tournamentData,
+          gameType,
+        );
+      }, 1000);
     } else if (hasPendingRequest) {
-      // Process pending request instead of normal continuation
-      console.log(`Processing pending request ${pendingRequestId} after game ${gameId} ended`);
-      
-      // Pass the pending request to continuation handler
-      // The continuation handler will check for pendingRequestId and process it
-      await handleTournamentContinuation(
-        { ...gameState, pendingRequestId },
-        winnerUser,
-        loserUser,
-        tournamentData,
-        gameType,
+      console.log(
+        `📋 Processing pending request ${pendingRequestId} after game ${gameId} ended`,
       );
+      setTimeout(async() => {
+        await handleTournamentContinuation(
+          { ...gameState, pendingRequestId },
+          winnerUser,
+          loserUser,
+          tournamentData,
+          gameType,
+        );
+      }, 1000);
     }
   } catch (err) {
-    console.error('Failed to update balances:', err);
+    console.error('❌ Failed to update balances:', err);
   }
 
   // Force isMatchComplete to true if tournament timed out
@@ -406,7 +484,9 @@ export const endGame = async ({
   }
 
   const isTournamentRoundComplete =
-    gameType === GAME_TYPES.TOURNAMENT && !isMatchComplete && !isTournamentTimeout;
+    gameType === GAME_TYPES.TOURNAMENT &&
+    !isMatchComplete &&
+    !isTournamentTimeout;
 
   let roundCompleteState = null;
 
@@ -481,7 +561,6 @@ export const endGame = async ({
     const client = clients.get(playerId);
 
     const messageType = WebSocketMessageType.GAME_OVER;
-
     const statusType = 'GAME_OVER';
 
     const payload = {

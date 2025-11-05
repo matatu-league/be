@@ -153,7 +153,7 @@ export const purchaseThemeHelper = async (
   const user = await User.findOne({ uid });
 
   if (!user) {
-    throw new Error('User not found');
+    return
   }
 
   const themeIndex = user.themes.findIndex((t) => t.id === themeId);

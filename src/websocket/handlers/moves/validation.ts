@@ -7,33 +7,83 @@ import { getNextAction } from '../../../rules/rules';
  */
 const toCardType = (action: ActionCardType) => ({ v: action.v, s: action.s });
 
+
 /**
  * Validates that a player owns all the cards they're trying to play
- * Note: DRAW cards are not validated for ownership as they come from the deck
+ * Handles cases where:
+ * - Cards are drawn from deck and immediately played (DRAW -> PLAY sequence)
+ * - Prevents duplicate plays from the same action list
+ * - Checks against already played cards to prevent replaying
  */
 export const validateCardOwnership = (
   playerHand: CardType[],
   playCards: ActionCardType[],
+  allActionCards: ActionCardType[], // Full action list including DRAW cards
+  playedCards: CardType[], // Cards already played in the game
 ): { isValid: boolean; error?: string } => {
   // Create a copy of the player's hand to track card usage
   const remainingCards = [...playerHand];
+  
+  // Track cards that were drawn in this action sequence
+  const drawnCards: CardType[] = [];
+  
+  // Collect all DRAW cards from the action list
+  for (const action of allActionCards) {
+    if (action.type === 'DRAW') {
+      drawnCards.push({ v: action.v, s: action.s });
+    }
+  }
+  
+  // Track cards we've already validated to prevent duplicate usage within this action
+  const usedCards: CardType[] = [];
+  
+  // Helper to check if card matches
+  const cardMatches = (card: CardType, v: number, s: string) => 
+    card.v === v && card.s === s;
 
   for (const action of playCards) {
-    // Skip ownership validation for DRAW cards as they come from the deck
-    if (action.type === 'DRAW') {
+    const { v, s } = action;
+    
+    // Check if this exact card was already used in this action sequence
+    if (usedCards.some(card => cardMatches(card, v, s))) {
+      return { 
+        isValid: false, 
+        error: `Cannot play the same card twice in one action (${v}${s})` 
+      };
+    }
+    
+    // Check if this card was already played in the game
+    if (playedCards?.length > 0 && playedCards.some(card => cardMatches(card, v, s))) {
+      return { 
+        isValid: false, 
+        error: `Card ${v}${s} has already been played in the game` 
+      };
+    }
+    
+    // Check if the card was drawn in this action sequence
+    const drawnIndex = drawnCards.findIndex(card => cardMatches(card, v, s));
+    
+    if (drawnIndex !== -1) {
+      // Card was drawn, so it's valid to play
+      // Remove it from drawnCards to prevent duplicate usage
+      drawnCards.splice(drawnIndex, 1);
+      usedCards.push({ v, s });
       continue;
     }
-
-    const cardIndex = remainingCards.findIndex(
-      (card) => card.v === action.v && card.s === action.s,
-    );
+    
+    // Check if the card exists in the player's hand
+    const cardIndex = remainingCards.findIndex(card => cardMatches(card, v, s));
 
     if (cardIndex === -1) {
-      return { isValid: false, error: 'Player does not have this card' };
+      return { 
+        isValid: false, 
+        error: `Player does not have card ${v}${s} in hand` 
+      };
     }
 
     // Remove the used card from remainingCards to prevent duplicate usage
     remainingCards.splice(cardIndex, 1);
+    usedCards.push({ v, s });
   }
 
   return { isValid: true };
@@ -307,11 +357,11 @@ export const validateMove = (
   const playCards = cards.filter((card) => card.type === 'PLAY');
 
   // Validate card ownership
-  // const ownershipResult = validateCardOwnership(player.hand, playCards);
-  // if (!ownershipResult.isValid) {
-  //   console.warn('ownershipResult.isValid');
-  //   return ownershipResult;
-  // }
+  const ownershipResult = validateCardOwnership(player.hand, playCards, cards);
+  if (!ownershipResult.isValid) {
+    console.warn('ownershipResult.isValid');
+    return ownershipResult;
+  }
 
   // Validate action card list structure (now handles both PLAY and DRAW cards)
   const actionListResult = validateActionCardList(

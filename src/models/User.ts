@@ -6,6 +6,7 @@ const ThemeSchema = new mongoose.Schema({
   name: { type: String, required: true },
   purchased: { type: Boolean, default: false },
   active: { type: Boolean, default: false },
+  price: { type: Number, default: 0 },
 });
 
 // Default themes configuration

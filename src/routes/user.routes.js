@@ -12,7 +12,7 @@ const router = express.Router();
 router.post('/', createUser);
 router.get('/:uid', getUser);
 router.put('/:uid', updateUser);
-router.get('/incomplete', getUsersWithoutAvatar);
+router.get('/accounts/incomplete', getUsersWithoutAvatar);
 router.delete('/:email', deleteUser);
 
 export default router;

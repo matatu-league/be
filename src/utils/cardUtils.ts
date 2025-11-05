@@ -592,7 +592,7 @@ function selectActiveTheme(userTheme: any, opponentTheme: any): any {
   }
 }
 
-// Main Function - Modified for normal distribution
+// Main Function - Modified for normal distribution and tournament stake deduction
 export async function initializeDeck({
   user,
   opponent,
@@ -684,6 +684,30 @@ export async function initializeDeck({
     tournament = await Tournament.findById(tournamentId);
   }
 
+  // DEDUCT TOURNAMENT STAKES AT INITIALIZATION
+  if (gameType === 'TOURNAMENT' && tournament) {
+    const tournamentStake = stake.amount;
+    const tournamentCharge = stake.charge || 0;
+    
+    console.log(`\n=== DEDUCTING TOURNAMENT STAKES AT INITIALIZATION ===`);
+    console.log(`Tournament: ${tournament.name}`);
+    console.log(`Stake Amount: ${tournamentStake}, Charge: ${tournamentCharge}`);
+    
+    // Deduct from user (stake + charge)
+    const userTotalDeduction = tournamentStake + tournamentCharge;
+    userDoc.balance -= userTotalDeduction;
+    console.log(`User ${userDoc.uid}: Deducted ${userTotalDeduction} (Balance: ${userDoc.balance})`);
+    
+    // Deduct from opponent (stake + charge)
+    const opponentTotalDeduction = tournamentStake + tournamentCharge;
+    opponentDoc.balance -= opponentTotalDeduction;
+    console.log(`Opponent ${opponentDoc.uid}: Deducted ${opponentTotalDeduction} (Balance: ${opponentDoc.balance})`);
+    
+    // Save both users
+    await Promise.all([userDoc.save(), opponentDoc.save()]);
+    console.log(`=== TOURNAMENT STAKES DEDUCTED SUCCESSFULLY ===\n`);
+  }
+
   // Match tournaments between players if not already in tournament mode
   let tournamentMatchResult: TournamentMatchResult | null = null;
   if (gameType !== 'TOURNAMENT') {
@@ -720,7 +744,7 @@ export async function initializeDeck({
         hand: playerHands[user.uid],
         username: user.username,
         avatar: user.avatar,
-        balance: user.balance,
+        balance: userDoc.balance, // Use updated balance
         ready: false,
         stake: stake,
         status: 'WAITING',
@@ -732,7 +756,7 @@ export async function initializeDeck({
         hand: playerHands[opponent.uid],
         username: opponent.username,
         avatar: opponent.avatar,
-        balance: opponent.balance,
+        balance: opponentDoc.balance, // Use updated balance
         ready: opponent.uid.match('ai_bot') ? true : false,
         stake: stake,
         status: 'WAITING',

@@ -32,7 +32,7 @@
   "scripts": {
     "start": "node dist/server.js",
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
-    "build": "tsc && copyfiles -u 1 src/public/** dist/public",
+    "build": "tsc --noEmit false && copyfiles -u 1 src/public/** dist/public",
     "build:watch": "tsc -w",
     "lint:ts": "tsc --noEmit",
     "clean": "rimraf dist/*",
@@ -60,10 +60,12 @@
     "mongoose": "^8.0.3",
     "node-cron": "^3.0.3",
     "pino": "^9.11.0",
+    "puppeteer": "^24.27.0",
     "ws": "^8.15.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.28.0",
+    "@playwright/test": "^1.56.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
     "@types/jest": "^30.0.0",

@@ -50,6 +50,21 @@ export const withdrawMoney = async (req, res) => {
   }
 };
 
+export const checkBalance = async (req, res) => {
+  try {
+    const { amount } = req.body;
+
+    const data = await sendPayment(req.user.uid, {
+      amount,
+    });
+    return res.status(200).send({ status: 200, data });
+  } catch (error) {
+    return res
+      .status(422)
+      .send({ status: 422, error: 'Unable to process your transaction' });
+  }
+};
+
 export const handlePaymentWebhook = async (req, res) => {
   const {
     status,

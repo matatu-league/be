@@ -13,6 +13,16 @@ import cron from 'node-cron';
 import { resetWeeklyRankings } from './websocket/handlers/rankingHandlers';
 import { startHeartbeatCleanup } from './websocket/heartbeatCleanup';
 import { ensurePublicTournament, ensureTrialBattle } from './controllers/user.controller';
+import {
+  globalErrorHandler,
+  notFoundHandler,
+  handleUncaughtException,
+  handleUnhandledRejection,
+  handleSigterm,
+} from './middleware/errorHandler';
+
+// Handle uncaught exceptions BEFORE any other code
+handleUncaughtException();
 
 dotenv.config();
 
@@ -24,72 +34,123 @@ const wss = new WebSocketServer({ server });
 app.use(cors());
 app.use(express.json());
 
+// WebSocket connection handling with error wrapper
 wss.on('connection', (ws: ExtendedWebSocket) => {
-  // Initialize heartbeat properties for the custom ping/pong system
-  ws.isAlive = true;
-  ws.pongTimeout = undefined; // Initialize pong timeout property
+  try {
+    // Initialize heartbeat properties for the custom ping/pong system
+    ws.isAlive = true;
+    ws.pongTimeout = undefined;
 
-  // Handle the WebSocket connection with our custom handler
-  handleWebSocketConnection(ws);
+    // Handle the WebSocket connection with our custom handler
+    handleWebSocketConnection(ws);
+  } catch (error) {
+    console.error('WebSocket connection error:', error);
+    ws.close(1011, 'Internal server error');
+  }
 });
 
-// MongoDB Connection
+// WebSocket error handling
+wss.on('error', (error) => {
+  console.error('WebSocket Server Error:', error);
+});
 
 // Serve everything in the public folder
 app.use(express.static('public'));
 
-// Optional: make sure "/" loads index.html by default
-
+// Root route handler
 app.get('/', (req, res, next) => {
-  // Check if path is "/" and has no query params
-  if (req.originalUrl === '/' && Object.keys(req.query).length === 0) {
-    return res.redirect(
-      'https://play.google.com/store/apps/details?id=com.matatu.nap',
-    );
-  } else {
-    res.sendFile('index.html', { root: 'public' });
+  try {
+    // Check if path is "/" and has no query params
+    if (req.originalUrl === '/' && Object.keys(req.query).length === 0) {
+      return res.redirect(
+        'https://play.google.com/store/apps/details?id=com.matatu.nap',
+      );
+    } else {
+      res.sendFile('index.html', { root: 'public' });
+    }
+  } catch (error) {
+    next(error);
   }
 });
 
+// API routes
 app.use('/api', router);
+
+// 404 handler - must be after all other routes
+app.all('*', notFoundHandler);
+
+// Global error handler - must be last
+app.use(globalErrorHandler);
 
 const seedDefaultPrize = async () => {
   try {
     const existing = await Prize.find({});
     if (!existing.length) {
-      await Prize.create({}); // Uses default values from schema
+      await Prize.create({});
       console.log('✅ Default Prize data seeded.');
     } else {
       console.log('ℹ️ Prize data already exists. Skipping seeding.');
     }
   } catch (err) {
     console.error('❌ Seeding error:', err);
+    throw err; // Re-throw to be caught by the connection handler
   }
 };
 
-// Connect to MongoDB and then start the server
+// Connect to MongoDB with proper error handling
 mongoose
   .connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/matatu')
   .then(async () => {
     console.log('✅ Connected to MongoDB');
 
-    // Run seeder only after successful connection
-    await seedDefaultPrize();
-    await createAIUsers();
-    await ensurePublicTournament();
-    await ensureTrialBattle();
-    startHeartbeatCleanup();
+    try {
+      // Run seeders and initialization
+      await seedDefaultPrize();
+      await createAIUsers();
+      await ensurePublicTournament();
+      await ensureTrialBattle();
+      startHeartbeatCleanup();
+    } catch (err) {
+      console.error('❌ Initialization error:', err);
+      // Don't exit, let the server continue running
+    }
   })
   .catch((err) => {
     console.error('❌ MongoDB connection error:', err);
+    console.error('Server will continue running, but database operations will fail');
+    // Don't exit - server stays up even if DB connection fails
   });
 
+// Handle MongoDB connection errors after initial connection
+mongoose.connection.on('error', (err) => {
+  console.error('MongoDB connection error:', err);
+});
+
+mongoose.connection.on('disconnected', () => {
+  console.warn('⚠️ MongoDB disconnected');
+});
+
+// Weekly ranking reset with error handling
 cron.schedule('59 23 * * 0', async () => {
-  await resetWeeklyRankings();
+  try {
+    await resetWeeklyRankings();
+    console.log('✅ Weekly rankings reset successfully');
+  } catch (error) {
+    console.error('❌ Error resetting weekly rankings:', error);
+  }
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
+
+// Start server
+const serverInstance = server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
 
+// Handle unhandled rejections - no server parameter needed
+handleUnhandledRejection();
+
+// Handle SIGTERM
+handleSigterm(serverInstance);
+
+export default app;

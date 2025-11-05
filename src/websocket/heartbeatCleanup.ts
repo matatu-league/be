@@ -11,7 +11,7 @@ import { broadcastToGame, startTimeout } from './wsUtil';
 import { cleanupOldGames, populateGameStatesFromDB } from '../models/GameSession';
 
 const PING_INTERVAL = 3000;
-const PONG_TIMEOUT = 5000;
+const PONG_TIMEOUT = 10000;
 
 let pingInterval: NodeJS.Timeout | null = null;
 

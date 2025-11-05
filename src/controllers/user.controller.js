@@ -165,30 +165,25 @@ export const getTotalUsersStats = async (req, res) => {
 // ✅ NEW: Get users without avatar
 export const getUsersWithoutAvatar = async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit) || 100;
+    const limit = parseInt(req.query.limit) || 300;
     const page = parseInt(req.query.page) || 1;
     const skip = (page - 1) * limit;
 
-    // Find users without avatar
-    const users = await User.find({
-      $or: [
-        { avatar: { $exists: false } },
-        { avatar: null }
+    const filter = {
+      $and: [
+        { $or: [{ avatar: { $exists: false } }, { avatar: null }, { avatar: '' }] },
+        { $or: [{ phoneNumber: { $exists: false } }, { phoneNumber: null }, { phoneNumber: '' }] }
       ]
-    })
-      .select('uid accountId username')
-      .sort({ createdAt: -1 }) // Most recent first
+    };
+
+    const users = await User.find(filter)
+      .select('uid phoneNumber username')
+      .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean();
 
-    // Get total count for pagination
-    const totalUsers = await User.countDocuments({
-      $or: [
-        { avatar: { $exists: false } },
-        { avatar: null }
-      ]
-    });
+    const totalUsers = await User.countDocuments(filter);
     const totalPages = Math.ceil(totalUsers / limit);
 
     res.json({
@@ -199,19 +194,18 @@ export const getUsersWithoutAvatar = async (req, res) => {
         totalUsers,
         usersPerPage: limit,
         hasNextPage: page < totalPages,
-        hasPrevPage: page > 1
+        hasPrevPage: page > 1,
       },
       data: users
     });
   } catch (err) {
-    console.error('❌ Error fetching users without avatar:', err);
+    console.error('❌ Error fetching users:', err);
     res.status(500).json({
-      message: 'Error fetching users without avatar',
+      message: 'Error fetching users',
       error: err.message
     });
   }
 };
-
 // Get users sorted by balance (richest users)
 export const getUsersByBalance = async (req, res) => {
   try {
@@ -435,10 +429,10 @@ export const ensurePublicTournament = async () => {
         type: 'public',
         status: 'active',
         levels: 7,
-        stake: { amount: 1000, charge: 0, points: 20 },
+        stake: { amount: 100, charge: 0, points: 20 },
         grandPrize: {
           type: 'coins',
-          value: 10000,
+          value: 1000,
         },
       });
       console.log('✅ Created public tournament:', publicTournament._id);

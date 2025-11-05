@@ -125,7 +125,7 @@ export const stopGarbageCollection = () => {
   }
 };
 
-export const manageAIMove = async ({ ws, data }) => {
+export const manageAIMove = async ({ data }) => {
   const gameState = gameStates.get(data.gameId);
   if (
     gameState?.currentTurn.match('ai_bot') &&
@@ -136,7 +136,7 @@ export const manageAIMove = async ({ ws, data }) => {
     await new Promise((resolve) => setTimeout(resolve, delay));
 
     const moveData = await handleAIMove(gameState);
-    await handleMove({ ws, data: moveData });
+    await handleMove({ data: moveData });
   }
 };
 
@@ -204,7 +204,7 @@ export const handleAIGameRequest = async ({
           pendingRequests.set(requestId, gameRequest);
 
           // **ADDED: Attach pendingRequestId to the active game**
-          existingGame.pendingRequestId = requestId;
+          // existingGame.pendingRequestId = requestId;
 
           ws.send(
             JSON.stringify({

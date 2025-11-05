@@ -128,7 +128,7 @@ export const handlePlayerReady = async ({
     const { waitTimeout, ...newGameState } = gameState;
 
     if (gameState.currentTurn.match('ai_bot')) {
-      manageAIMove({ ws, data });
+      manageAIMove({ data });
     }
     // Notify both players the game is starting
     broadcastToGame({

@@ -203,6 +203,7 @@ export interface GameState {
   gameOverState?: GameOverState;
   lastActionAt?: number;
   tournamentId?: string;
+  pendingRequestId?: string;
   status:
     | 'ACTIVE'
     | 'PLAYING'

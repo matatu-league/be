@@ -280,11 +280,6 @@ export const updateTournamentProgress = async (
         tournamentCompleted = true;
         grandPrizeAwarded = true;
         removeWinnerTournamentProgress = true; // Mark for removal
-        if (tournament.grandPrize.type === 'coins') {
-          winnerUser.balance += tournament.grandPrize.value;
-        } else if (tournament.grandPrize.type === 'points') {
-          winnerUser.points += tournament.grandPrize.value;
-        }
       } else {
         winnerTournamentProgress.currentLevel += 1;
         winnerNewLevel = winnerTournamentProgress.currentLevel;
@@ -300,11 +295,6 @@ export const updateTournamentProgress = async (
       if (loserTournamentProgress.currentLevel >= tournament.levels) {
         loserTournamentProgress.status = 'completed';
         removeLoserTournamentProgress = true; // Mark for removal
-        if (tournament.grandPrize.type === 'coins') {
-          loserUser.balance += tournament.grandPrize.value;
-        } else if (tournament.grandPrize.type === 'points') {
-          loserUser.points += tournament.grandPrize.value;
-        }
         grandPrizeAwarded = true;
         tournamentCompleted = true;
       } else {

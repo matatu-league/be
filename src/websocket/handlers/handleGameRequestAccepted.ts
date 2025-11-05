@@ -51,16 +51,16 @@ export const handleGameRequestAccepted = async ({
     if (userCurrentGameId) {
       const currentGameState = gameStates.get(userCurrentGameId);
 
-      if (currentGameState && currentGameState.tournamentId) {
-        ws.send(
-          JSON.stringify({
-            type: 'ERROR',
-            message:
-              'Cannot book tournament game - player is already in a tournament game',
-          }),
-        );
-        return;
-      }
+      // if (currentGameState && currentGameState.tournamentId) {
+      //   ws.send(
+      //     JSON.stringify({
+      //       type: 'ERROR',
+      //       message:
+      //         'Cannot book tournament game - player is already in a tournament game',
+      //     }),
+      //   );
+      //   return;
+      // }
 
       if (currentGameState) {
         currentGameState.pendingRequestId = requestId;
@@ -111,16 +111,16 @@ export const handleGameRequestAccepted = async ({
     if (opponentCurrentGameId) {
       const currentGameState = gameStates.get(opponentCurrentGameId);
 
-      if (currentGameState && currentGameState.tournamentId) {
-        ws.send(
-          JSON.stringify({
-            type: 'ERROR',
-            message:
-              'Cannot book tournament game - opponent is already in a tournament game',
-          }),
-        );
-        return;
-      }
+      // if (currentGameState && currentGameState.tournamentId) {
+      //   ws.send(
+      //     JSON.stringify({
+      //       type: 'ERROR',
+      //       message:
+      //         'Cannot book tournament game - opponent is already in a tournament game',
+      //     }),
+      //   );
+      //   return;
+      // }
 
       if (currentGameState) {
         currentGameState.pendingRequestId = requestId;

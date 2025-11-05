@@ -76,30 +76,35 @@ const playCard = (
 export const handleMove = async ({
   ws,
   data,
-}: WsMoveDataProps): Promise<void> => {
+}: {
+  ws?: WebSocket; // Made optional for AI moves
+  data: WsMoveDataProps;
+}): Promise<void> => {
   const { gameId, cards, newSuit, activePenaltyCount } = data;
-
-  
 
   const gameState = gameStates.get(gameId);
 
   console.log('====cards=====', cards, gameState.currentTurn);
-  
+
   const from = gameState?.currentTurn;
   const to = Object.values(gameState.players).find((p) => p.uid !== from).uid;
 
   // Basic game state validations
   if (!gameState) {
-    ws.send(JSON.stringify({ type: 'ERROR', message: 'Game not found' }));
+    if (ws) {
+      ws.send(JSON.stringify({ type: 'ERROR', message: 'Game not found' }));
+    }
     return;
   }
 
   const isAiBot = gameState?.currentTurn?.match('ai_bot');
 
   if (!gameState.players[from]) {
-    ws.send(
-      JSON.stringify({ type: 'ERROR', message: 'Player not found in game' }),
-    );
+    if (ws) {
+      ws.send(
+        JSON.stringify({ type: 'ERROR', message: 'Player not found in game' }),
+      );
+    }
     return;
   }
 
@@ -113,14 +118,16 @@ export const handleMove = async ({
   );
 
   if (!validationResult.isValid) {
-    console.warn(validationResult.error || 'Invalid move');
+    console.error(validationResult.error || 'Invalid move');
 
-    ws.send(
-      JSON.stringify({
-        type: 'RESYNC',
-        message: validationResult.error || 'Invalid move',
-      }),
-    );
+    if (ws) {
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: validationResult.error || 'Invalid move',
+        }),
+      );
+    }
     return;
   }
 
@@ -147,12 +154,14 @@ export const handleMove = async ({
     const drawResult = drawCards(gameState, from, drawActions);
 
     if (!drawResult.success) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: 'Cheating Detected !!',
-        }),
-      );
+      if (ws) {
+        ws.send(
+          JSON.stringify({
+            type: 'ERROR',
+            message: 'Cheating Detected !!',
+          }),
+        );
+      }
       return;
     }
   }
@@ -191,6 +200,7 @@ export const handleMove = async ({
       cuttingCardPlayed = true;
     }
   }
+
   // STEP 4: Check for game end conditions using separated module
   const moveData = { from, to, cards, newSuit };
 
@@ -226,16 +236,17 @@ export const handleMove = async ({
 
   const { waitTimeout, ...cleanGameState } = gameState;
 
+  // Broadcast to all connected players (both human and AI)
   for (const player of Object.values(gameState.players)) {
-    const client = clients.get(player.uid); // each PlayerState.id matches the client ID
-    if (client?.ws?.readyState === 1) {
+    const client = clients.get(player.uid);
+    if (client?.ws?.readyState === 1 && !player.uid.match('ai_bot')) {
       client.ws.send(
         JSON.stringify({
           type: WebSocketMessageType.MOVE,
           data: {
             gameState: encryptJSON({ ...cleanGameState, activePenaltyCount }),
           },
-        })
+        }),
       );
     }
   }
@@ -244,11 +255,14 @@ export const handleMove = async ({
     console.error('Failed to persist game state:', err);
   });
 
-  if (gameState.currentTurn.match('ai_bot') && !gameEnded) {
-    await manageAIMove({ ws, data });
-  }
-
   if (gameState.status === 'RESHUFFLING') {
     gameState.status = 'PLAYING';
+  }
+
+  // Trigger AI move if next player is AI
+  if (to.match('ai_bot') && !gameEnded) {
+    setTimeout(async () => {
+      await manageAIMove({ data: { gameId } });
+    }, 100);
   }
 };
