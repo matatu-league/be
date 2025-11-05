@@ -1,6 +1,7 @@
 import axios from 'axios';
 import User from '../models/User';
 import Transaction from '../models/Transaction';
+import { sendMessage } from '../services/payments/sms';
 
 const formatMsisdn = (phone) => {
   if (phone.startsWith('0')) {
@@ -41,7 +42,7 @@ export const mobileMoneyPayment = async (userUID, { amount, type, meta }) => {
     // First create the transaction record
     const user = await User.findOne({ uid: userUID });
     if (!user) {
-      return
+      return;
     }
 
     console.log(user.phoneNumber);
@@ -105,7 +106,14 @@ export const mobileMoneyPayment = async (userUID, { amount, type, meta }) => {
       },
     };
   } catch (error) {
-    console.log('====Payment error===', error);
+    console.log('====Payment error===', error.response.data);
+
+    if (error.response?.data?.message) {
+      sendMessage({
+        to: ['0766389284'],
+        message: error.response.data.message,
+      });
+    }
 
     // Update transaction as failed if it was created
     if (transactionId) {

@@ -13,13 +13,11 @@ import Transaction from '../models/Transaction';
 
 export const processDeposit = async (req, res) => {
   try {
-    const { amount, type, themeId } = req.body;
+    const { amount } = req.body;
 
     // Build payment options dynamically
     const paymentOptions = {
       amount,
-      type: themeId ? 'THEME_PURCHASE' : type,
-      ...(themeId && { meta: { themeId } })
     };
 
     const data = await mobileMoneyPayment(req.user.uid, paymentOptions);

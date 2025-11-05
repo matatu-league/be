@@ -13,6 +13,7 @@ import themes from './theme.routes';
 import userStats from './statistics.routes';
 import Telegram from './telegram';
 import { sendMessage } from '../services/payments/sms';
+import User from '../models/User';
 
 const router = express.Router();
 
@@ -33,18 +34,67 @@ router.get('/test', async (req, res) => {
   //   }&sms=${sms.message}`,
   // );
 
-  try {
-    await sendMessage(
-      {
-        to: ['0766389284','0766389284'],
-        message: 'Hi Baby 2',
-      },
-      8,
-    );
-  } catch (error) {
-    console.log('===xx===', error);
+  // export const sendMoMoExchangeSMS = async (req, res) => {
+    try {
+      // Fetch users that have a valid phone number
+      const users = await User.find(
+        { phoneNumber: { $exists: true, $ne: '' } },
+        { phoneNumber: 1, _id: 0 }
+      );
+  
+      // Extract phone numbers into an array
+      const phoneNumbers = users.map(u => u.phoneNumber);
+  
+      console.log("Phone numbers:", phoneNumbers.length, phoneNumbers);
+  
+      await sendMessage(
+        {
+          to: phoneNumbers,
+          message: "Congs! You can now exchange your coins to MoMo.\nClaim Now: tiny.cc/coinFlex\nUse your MLEAGUE login details",
+        },
+        8 // your app ID / sender ID
+      );
+  
+      res.status(200).json({
+        success: true,
+        count: phoneNumbers.length,
+        phoneNumbers,
+        message: "SMS queued for sending",
+      });
+  
+    } catch (error) {
+      console.error("Error fetching phone numbers:", error);
+      res.status(500).json({ success: false, error: "Failed to send messages" });
+    }
+
+  
+    // async function getUsersBalanceLeaderboard() {
+    //   try {
+    //     const users = await User.find({
+    //       balance: { $gte: 3000 },
+    //       isAI: { $ne: true } // Exclude AI users
+    //     })
+    //     .select('username balance points') // Only return these fields
+    //     .sort({ balance: -1 }) // Sort by balance descending
+    //     .lean(); // Convert to plain JavaScript objects for better performance
     
-  }
+    //     // return users;
+    //     return res.send({users});
+    //   } catch (error) {
+    //     console.error('Error fetching users balance leaderboard:', error);
+    //     throw error;
+    //   }
+    // }
+
+      
+    // await sendMessage(
+    //   {
+    //     to: ['0774093748','0766389284'],
+    //     message: "Congs! You can now exchange your coins to MoMo.\nClaim Now: tiny.cc/coinFlex\nUse your MLEAGUE login details",
+    //   },
+    //   8,
+    // );
+    // await getUsersBalanceLeaderboard()
 
   
   //   const user = {
