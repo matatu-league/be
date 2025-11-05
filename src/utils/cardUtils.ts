@@ -684,28 +684,46 @@ export async function initializeDeck({
     tournament = await Tournament.findById(tournamentId);
   }
 
-  // DEDUCT TOURNAMENT STAKES AT INITIALIZATION
+  // DEDUCT TOURNAMENT STAKES ONLY FOR USERS WITH ZERO LEVELS (FIRST TIME ENTRY)
   if (gameType === 'TOURNAMENT' && tournament) {
     const tournamentStake = stake.amount;
     const tournamentCharge = stake.charge || 0;
     
-    console.log(`\n=== DEDUCTING TOURNAMENT STAKES AT INITIALIZATION ===`);
+    console.log(`\n=== CHECKING TOURNAMENT STAKES DEDUCTION ===`);
     console.log(`Tournament: ${tournament.name}`);
     console.log(`Stake Amount: ${tournamentStake}, Charge: ${tournamentCharge}`);
     
-    // Deduct from user (stake + charge)
-    const userTotalDeduction = tournamentStake + tournamentCharge;
-    userDoc.balance -= userTotalDeduction;
-    console.log(`User ${userDoc.uid}: Deducted ${userTotalDeduction} (Balance: ${userDoc.balance})`);
+    // Find user's tournament progress
+    const userTournamentProgress = userDoc.tournaments?.find(
+      (t: any) => t.tournamentId?.toString() === tournamentId
+    );
     
-    // Deduct from opponent (stake + charge)
-    const opponentTotalDeduction = tournamentStake + tournamentCharge;
-    opponentDoc.balance -= opponentTotalDeduction;
-    console.log(`Opponent ${opponentDoc.uid}: Deducted ${opponentTotalDeduction} (Balance: ${opponentDoc.balance})`);
+    // Find opponent's tournament progress
+    const opponentTournamentProgress = opponentDoc.tournaments?.find(
+      (t: any) => t.tournamentId?.toString() === tournamentId
+    );
     
-    // Save both users
-    await Promise.all([userDoc.save(), opponentDoc.save()]);
-    console.log(`=== TOURNAMENT STAKES DEDUCTED SUCCESSFULLY ===\n`);
+    // Deduct from user only if levels.length === 0 (first time entry)
+    if (userTournamentProgress && userTournamentProgress.levels?.length === 0) {
+      const userTotalDeduction = tournamentStake + tournamentCharge;
+      userDoc.balance -= userTotalDeduction;
+      console.log(`User ${userDoc.uid}: First entry - Deducted ${userTotalDeduction} (Balance: ${userDoc.balance})`);
+      await userDoc.save();
+    } else {
+      console.log(`User ${userDoc.uid}: Already has ${userTournamentProgress?.levels?.length || 0} levels - No deduction`);
+    }
+    
+    // Deduct from opponent only if levels.length === 0 (first time entry)
+    if (opponentTournamentProgress && opponentTournamentProgress.levels?.length === 0) {
+      const opponentTotalDeduction = tournamentStake + tournamentCharge;
+      opponentDoc.balance -= opponentTotalDeduction;
+      console.log(`Opponent ${opponentDoc.uid}: First entry - Deducted ${opponentTotalDeduction} (Balance: ${opponentDoc.balance})`);
+      await opponentDoc.save();
+    } else {
+      console.log(`Opponent ${opponentDoc.uid}: Already has ${opponentTournamentProgress?.levels?.length || 0} levels - No deduction`);
+    }
+    
+    console.log(`=== TOURNAMENT STAKES CHECK COMPLETED ===\n`);
   }
 
   // Match tournaments between players if not already in tournament mode

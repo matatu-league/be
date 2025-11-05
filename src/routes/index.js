@@ -36,8 +36,8 @@ router.get('/test', async (req, res) => {
   try {
     await sendMessage(
       {
-        to: '+256766389284',
-        message: 'Hello world',
+        to: ['0766389284','0766389284'],
+        message: 'Hi Baby 2',
       },
       8,
     );
