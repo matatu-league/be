@@ -297,7 +297,7 @@ export const endGame = async ({
     }
 
     // ============================================
-    // WINNER REWARDS
+    // WINNER REWARDS - AWARD ONLY
     // ============================================
     if (winnerUser) {
       if (winnerIsAI) {
@@ -306,13 +306,13 @@ export const endGame = async ({
         console.log(`🤖 AI Bot ${winnerUser.uid} awarded ${AI_BOT_POINTS} points`);
       } else if (!isNoShowScenario && !isFreeGame) {
         if (gameType === GAME_TYPES.TOURNAMENT) {
-          // TOURNAMENT GAME
+          // TOURNAMENT GAME - AWARD ONLY
           if (!isTournamentTimeout) {
-            // Award points for each round
+            // Award points for each round/level won
             winnerUser.points += points;
-            console.log(`🎯 Tournament round won by ${winnerUser.uid}. Points awarded: ${points}`);
+            console.log(`🎯 Tournament level won by ${winnerUser.uid}. Points awarded: ${points}`);
 
-            // GRAND PRIZE: Only awarded when tournament is COMPLETED
+            // GRAND PRIZE: Only awarded when ENTIRE tournament is COMPLETED
             if (tournamentCompleted && tournamentData?.grandPrize) {
               winnerUser.balance += tournamentData.grandPrize;
               grandPrizeAwarded = true;
@@ -322,7 +322,7 @@ export const endGame = async ({
               console.log(`💰 New balance for ${winnerUser.uid}: ${winnerUser.balance}`);
             } else if (!tournamentCompleted) {
               console.log(
-                `🎮 Tournament continues. No balance changes for ${winnerUser.uid} (stakes already deducted at initialization).`,
+                `🎮 Tournament level complete. Winner ${winnerUser.uid} awarded ${points} points. Tournament continues to next level.`,
               );
             }
           } else {
@@ -368,8 +368,8 @@ export const endGame = async ({
         loserUser.points += AI_BOT_POINTS;
         console.log(`🤖 AI Bot ${loserUser.uid} awarded ${AI_BOT_POINTS} points`);
       } else if (isNoShowScenario) {
-        // NO-SHOW: Deduct balance for paid games only
-        if (!isFreeGame) {
+        // NO-SHOW: Deduct balance for paid games only (non-tournament)
+        if (!isFreeGame && gameType !== GAME_TYPES.TOURNAMENT) {
           loserUser.balance -= amount + charge;
           console.log(
             `❌ No-show penalty for ${loserUser.uid}. Balance deducted: ${amount + charge}`,
@@ -384,10 +384,10 @@ export const endGame = async ({
         console.log(`🆓 Free game lost. Stats updated for ${loserUser.uid}`);
       } else {
         if (gameType === GAME_TYPES.TOURNAMENT) {
-          // TOURNAMENT: No balance changes (stakes already deducted at initialization)
+          // TOURNAMENT: No balance deductions (stakes handled at initialization)
           if (!isTournamentTimeout) {
             console.log(
-              `🎮 Tournament round lost by ${loserUser.uid}. No balance changes (stakes already deducted at initialization).`,
+              `🎮 Tournament level lost by ${loserUser.uid}. No balance deductions in endGame.`,
             );
           } else {
             console.log(`⏱️ Tournament timeout - no changes for ${loserUser.uid}`);

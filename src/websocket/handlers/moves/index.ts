@@ -84,8 +84,6 @@ export const handleMove = async ({
 
   const gameState = gameStates.get(gameId);
 
-  console.log('====cards=====', cards, gameState.currentTurn);
-
   const from = gameState?.currentTurn;
   const to = Object.values(gameState.players).find((p) => p.uid !== from).uid;
 
