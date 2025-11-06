@@ -29,7 +29,7 @@ export const handleGameRequestAccepted = async ({
   if (!request) {
     ws.send(
       JSON.stringify({
-        type: 'ERROR',
+        type: 'ERRO',
         message: 'Request expired or invalid',
       }),
     );
@@ -55,7 +55,7 @@ export const handleGameRequestAccepted = async ({
   if (!dbUser || !dbOpponent) {
     ws.send(
       JSON.stringify({
-        type: 'ERROR',
+        type: 'ERRO',
         message: 'User(s) not found in database',
       }),
     );
@@ -72,7 +72,7 @@ export const handleGameRequestAccepted = async ({
     const toPlayer = clients.get(opponent.uid);
 
     const errorResponse = {
-      type: 'ERROR',
+      type: 'ERRO',
       message: `Insufficient balance. Required: ${totalRequired}, Available: ${dbUser.balance}`,
       code: 'INSUFFICIENT_BALANCE_USER',
     };
@@ -83,8 +83,10 @@ export const handleGameRequestAccepted = async ({
     if (toPlayer) {
       toPlayer.ws.send(
         JSON.stringify({
-          type: 'ERROR',
-          message: `${dbUser.username || 'Opponent'} has insufficient balance to start the game`,
+          type: 'ERRO',
+          message: `${
+            dbUser.username || 'Opponent'
+          } has insufficient balance to start the game`,
           code: 'OPPONENT_INSUFFICIENT_BALANCE',
         }),
       );
@@ -103,7 +105,7 @@ export const handleGameRequestAccepted = async ({
     const toPlayer = clients.get(opponent.uid);
 
     const errorResponse = {
-      type: 'ERROR',
+      type: 'ERRO',
       message: `Insufficient balance. Required: ${totalRequired}, Available: ${dbOpponent.balance}`,
       code: 'INSUFFICIENT_BALANCE_OPPONENT',
     };
@@ -114,8 +116,10 @@ export const handleGameRequestAccepted = async ({
     if (fromPlayer) {
       fromPlayer.ws.send(
         JSON.stringify({
-          type: 'ERROR',
-          message: `${dbOpponent.username || 'Opponent'} has insufficient balance to start the game`,
+          type: 'ERRO',
+          message: `${
+            dbOpponent.username || 'Opponent'
+          } has insufficient balance to start the game`,
           code: 'OPPONENT_INSUFFICIENT_BALANCE',
         }),
       );
