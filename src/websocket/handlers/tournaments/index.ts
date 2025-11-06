@@ -1,3 +1,6 @@
+// Configuration flag to control AI participation in tournaments
+const allowAIUsers = false; // Set to false to exclude AI from tournaments
+
 import { sendGameRequestNotification } from '../../../firebase/notifications';
 import User, { UserType } from '../../../models/User';
 import Tournament from '../../../models/Tournament';
@@ -165,7 +168,12 @@ async function getUserWithTournamentData(
   }
 }
 
-
+/**
+ * Helper function to check if user is an AI bot
+ */
+function isAiBot(uid: string): boolean {
+  return uid.includes('ai_bot_zenith_003') || uid.startsWith('ai_bot_');
+}
 
 /**
  * Validate user eligibility for tournament
@@ -178,6 +186,15 @@ function validateUserEligibility(
   reason?: string;
   userBalance: number;
 } {
+
+  // Check if AI users are allowed and if this is an AI user
+  if (!allowAIUsers && isAiBot(user.uid)) {
+    return {
+      eligible: false,
+      reason: 'AI users are not allowed to participate in tournaments',
+      userBalance: user.balance
+    };
+  }
 
   // Check balance
   if (user.balance < (tournament.stake.amount + tournament.stake.charge)) {
@@ -252,27 +269,29 @@ async function findTournamentOpponents(
     const onlineUserIds = Array.from(clients.keys());
     console.log('=====onlineUserIds', onlineUserIds);
 
-    const usersNotInGame = onlineUserIds.filter(
+    let usersNotInGame = onlineUserIds.filter(
       (uid) => !playerGameMap.has(uid) && uid !== requestingUser.uid,
     );
+    
+    // Filter out AI users if not allowed
+    if (!allowAIUsers) {
+      usersNotInGame = usersNotInGame.filter(uid => !isAiBot(uid));
+      console.log('=====AI users filtered out, remaining users:', usersNotInGame.length);
+    }
+    
     console.log('=====usersNotInGame===', usersNotInGame);
 
     if (usersNotInGame.length === 0) {
       return [];
     }
 
-    // Helper function to check if user is an AI bot
-    const isAiBot = (uid: string): boolean => {
-      return uid.includes('ai_bot_zenith_003') || uid.startsWith('ai_bot_');
-    };
-
     // Build query conditions
     const queryConditions: any = {
       uid: { $in: usersNotInGame },
     };
 
-    // Credit requirements: For levels 1 and 2, allow AI bots regardless of credits
-    if (currentLevel <= 2) {
+    // Credit requirements: For levels 1 and 2, allow AI bots regardless of credits (if AI allowed)
+    if (currentLevel <= 2 && allowAIUsers) {
       queryConditions.$or = [
         {
           // Regular users with sufficient credits
@@ -285,7 +304,7 @@ async function findTournamentOpponents(
         },
       ];
     } else {
-      // Level 3+: All players (including AI bots) need sufficient credits
+      // Level 3+: All players (including AI bots if allowed) need sufficient credits
       queryConditions.balance = { $gte: requiredCredits };
     }
 
@@ -375,8 +394,8 @@ async function sendTournamentRequestsToAll(
       const requestId = generateId();
       const expiresAt = Date.now() + 10000;
 
-      // 🟢 Special case: AI player
-      if (opponent.uid.startsWith('ai_bot')) {
+      // 🟢 Special case: AI player (only if AI is allowed)
+      if (allowAIUsers && opponent.uid.startsWith('ai_bot')) {
         const requesterClient = clients.get(user.uid);
         if (!requesterClient) {
           console.error(`No WebSocket found for requester ${user.uid}`);
