@@ -32,20 +32,6 @@ interface BroadcastRequest {
 // Add this to your state management (alongside pendingRequests, etc.)
 export const broadcastRequests = new Map<string, BroadcastRequest>();
 
-interface TournamentRequestData {
-  user: UserType;
-  tournamentId: string;
-  level?: number;
-  tournamentData?: {
-    tournamentName?: string;
-    stake?: GameStake;
-    grandPrize?: {
-      value: number;
-      type: string;
-    };
-  };
-}
-
 interface TournamentOpponent {
   uid: string;
   username: string;

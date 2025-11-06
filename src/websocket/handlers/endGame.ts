@@ -157,6 +157,9 @@ export const endGame = async ({
   if (loser?.uid) {
     handleNearbyPlayers(loser.uid);
   }
+  
+
+  clearTournamentProgress('zy3OEw5wQNhGMLuxGZ3ekkYvY7X2', '68fd3b034d9042d898c0b224');
 
   let loserStake = null;
   const isNoShowScenario =
@@ -307,17 +310,17 @@ export const endGame = async ({
       } else if (!isNoShowScenario && !isFreeGame) {
         if (gameType === GAME_TYPES.TOURNAMENT) {
           // TOURNAMENT GAME - AWARD ONLY
-          if (!isTournamentTimeout) {
+          // if (!isTournamentTimeout) {
             // Award points for each round/level won
             winnerUser.points += points;
             console.log(`🎯 Tournament level won by ${winnerUser.uid}. Points awarded: ${points}`);
 
             // GRAND PRIZE: Only awarded when ENTIRE tournament is COMPLETED
             if (tournamentCompleted && tournamentData?.grandPrize) {
-              winnerUser.balance += tournamentData.grandPrize;
+              winnerUser.balance += tournamentData.grandPrize.value;
               grandPrizeAwarded = true;
               console.log(
-                `🏆 TOURNAMENT COMPLETED! Winner ${winnerUser.uid} receives grand prize: ${tournamentData.grandPrize}`,
+                `🏆 TOURNAMENT COMPLETED! Winner ${winnerUser.uid} receives grand prize: ${tournamentData.grandPrize.value}`,
               );
               console.log(`💰 New balance for ${winnerUser.uid}: ${winnerUser.balance}`);
             } else if (!tournamentCompleted) {
@@ -325,9 +328,9 @@ export const endGame = async ({
                 `🎮 Tournament level complete. Winner ${winnerUser.uid} awarded ${points} points. Tournament continues to next level.`,
               );
             }
-          } else {
-            console.log(`⏱️ Tournament timeout - no rewards for ${winnerUser.uid}`);
-          }
+          // } else {
+          //   console.log(`⏱️ Tournament timeout - no rewards for ${winnerUser.uid}`);
+          // }
         } else {
           // NORMAL/BATTLE GAME: Balance + Points
           winnerUser.balance += amount - charge;

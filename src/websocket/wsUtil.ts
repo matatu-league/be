@@ -167,7 +167,6 @@ export const startTimeout = (gameId: string) => {
 
     // Check if this timeout is still the active one
     if (!latestGameState || latestGameState.currentTimeoutId !== timeoutId) {
-      console.log(`Timeout ${timeoutId} cancelled - newer timeout exists`);
       return;
     }
 

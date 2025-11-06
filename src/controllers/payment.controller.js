@@ -24,7 +24,7 @@ export const processDeposit = async (req, res) => {
     
     return res.status(200).send({ status: 200, data });
   } catch (error) {
-    console.error('Payment processing error:', error);
+    console.warn('Payment processing error:', error.message);
 
     return res.status(422).send({ 
       status: 422, 

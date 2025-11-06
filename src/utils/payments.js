@@ -108,12 +108,12 @@ export const mobileMoneyPayment = async (userUID, { amount, type, meta }) => {
   } catch (error) {
     console.log('====Payment error===', error.response.data);
 
-    if (error.response?.data?.message) {
-      sendMessage({
-        to: ['0766389284'],
-        message: error.response.data.message,
-      });
-    }
+    // if (error.response?.data?.message) {
+    //   sendMessage({
+    //     to: ['0766389284'],
+    //     message: error.response.data.message,
+    //   });
+    // }
 
     // Update transaction as failed if it was created
     if (transactionId) {
@@ -124,8 +124,7 @@ export const mobileMoneyPayment = async (userUID, { amount, type, meta }) => {
         },
       );
     }
-
-    return;
+    throw new Error(error.response?.data?.message)
   }
 };
 
