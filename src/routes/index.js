@@ -35,68 +35,122 @@ router.get('/test', async (req, res) => {
   // );
 
   // export const sendMoMoExchangeSMS = async (req, res) => {
-    try {
-      // Fetch users that have a valid phone number
-      const users = await User.find(
-        { phoneNumber: { $exists: true, $ne: '' } },
-        { phoneNumber: 1, _id: 0 }
-      );
-  
-      // Extract phone numbers into an array
-      const phoneNumbers = users.map(u => u.phoneNumber);
-  
-      console.log("Phone numbers:", phoneNumbers.length, phoneNumbers);
-  
-      await sendMessage(
-        {
-          to: phoneNumbers,
-          message: "Congs! You can now exchange your coins to MoMo.\nClaim Now: tiny.cc/coinFlex\nUse your MLEAGUE login details",
+  try {
+    // Fetch users that have a valid phone number
+    const users = await User.find(
+      {
+        phoneNumber: {
+          $exists: true,
+          $ne: '',
+          $nin: ['+1234567893'],
         },
-        8 // your app ID / sender ID
-      );
-  
-      res.status(200).json({
-        success: true,
-        count: phoneNumbers.length,
-        phoneNumbers,
-        message: "SMS queued for sending",
-      });
-  
-    } catch (error) {
-      console.error("Error fetching phone numbers:", error);
-      res.status(500).json({ success: false, error: "Failed to send messages" });
-    }
-
-  
-    // async function getUsersBalanceLeaderboard() {
-    //   try {
-    //     const users = await User.find({
-    //       balance: { $gte: 3000 },
-    //       isAI: { $ne: true } // Exclude AI users
-    //     })
-    //     .select('username balance points') // Only return these fields
-    //     .sort({ balance: -1 }) // Sort by balance descending
-    //     .lean(); // Convert to plain JavaScript objects for better performance
+        gamesPlayed: { $gte: 5 },
+        balance: { $gt: 3000 },
+      },
+      {
+        username: 1,
+        phoneNumber: 1,
+        balance: 1,
+        _id: 0,
+      }
+    );
     
-    //     // return users;
-    //     return res.send({users});
+
+    // Extract phone numbers into an array
+    const phoneNumbers = [
+      ...users.map((u) => ({
+        username: u.username,
+        phone: u.phoneNumber,
+        bal: u.balance,
+      })),
+    ];
+
+    console.log('Phone numbers:', phoneNumbers.length, phoneNumbers);
+
+    // Split phone numbers into batches of 5
+    const batchSize = 50;
+    const batches = [];
+    // for (let i = 0; i < phoneNumbers.length; i += batchSize) {
+    //   batches.push(phoneNumbers.slice(i, i + batchSize));
+    // }
+
+    console.log(
+      `Sending ${batches.length} batches of up to ${batchSize} messages`,
+    );
+
+    // Send batches with 1 minute cooldown between each batch
+    // const results = [];
+    // for (let i = 0; i < batches.length; i++) {
+    //   const batch = batches[i];
+
+    //   console.log(
+    //     `Sending batch ${i + 1}/${batches.length} with ${
+    //       batch.length
+    //     } recipients`,
+    //   );
+
+    //   try {
+    //     const result = await sendMessage(
+    //       {
+    //         to: batch,
+    //         message:
+    //           'You’re now eligible to buy/sell coins via MoMo! 🎉\nLink: coinflex.up.railway.app\nLogin with your MATATU LEAGUE account Details.',
+    //       },
+    //       8, // your app ID / sender ID
+    //     );
+    //     results.push({ batch: i + 1, success: true, count: batch.length });
     //   } catch (error) {
-    //     console.error('Error fetching users balance leaderboard:', error);
-    //     throw error;
+    //     console.error(`Error sending batch ${i + 1}:`, error);
+    //     results.push({ batch: i + 1, success: false, error: error.message });
+    //   }
+
+    //   // Wait 60 seconds before sending next batch (except for the last batch)
+    //   if (i < batches.length - 1) {
+    //     console.log(`Waiting 60 seconds before next batch...`);
+    //     await new Promise((resolve) => setTimeout(resolve, 60000));
     //   }
     // }
 
-      
-    // await sendMessage(
-    //   {
-    //     to: ['0774093748','0766389284'],
-    //     message: "Congs! You can now exchange your coins to MoMo.\nClaim Now: tiny.cc/coinFlex\nUse your MLEAGUE login details",
-    //   },
-    //   8,
-    // );
-    // await getUsersBalanceLeaderboard()
+    return res.status(200).json({
+      success: true,
+      // totalRecipients: phoneNumbers.length,
+      // totalBatches: batches.length,
+      // batchSize: batchSize,
+      results: phoneNumbers,
+      message: 'SMS batches sent with cooldown',
+    });
+  } catch (error) {
+    console.error('Error fetching phone numbers:', error);
+    res.status(500).json({ success: false, error: 'Failed to send messages' });
+  }
 
-  
+  // async function getUsersBalanceLeaderboard() {
+  //   try {
+  //     const users = await User.find({
+  //       balance: { $gte: 3000 },
+  //       isAI: { $ne: true } // Exclude AI users
+  //     })
+  //     .select('username balance points') // Only return these fields
+  //     .sort({ balance: -1 }) // Sort by balance descending
+  //     .lean(); // Convert to plain JavaScript objects for better performance
+
+  //     // return users;
+  //     return res.send({users});
+  //   } catch (error) {
+  //     console.error('Error fetching users balance leaderboard:', error);
+  //     throw error;
+  //   }
+  // }
+
+  // await sendMessage(
+  //   {
+  //     to: ['0774093748','0766389284'],
+  //     message: "Congs! You can now exchange your coins to MoMo.\nClaim Now: tiny.cc/coinFlex\nUse your MLEAGUE login details",
+  //   },
+  //   8,
+  // );
+  // await getUsersBalanceLeaderboard()
+
   //   const user = {
   //     _id: '684245c0a3f6cfa741f9a41c',
   //     uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',

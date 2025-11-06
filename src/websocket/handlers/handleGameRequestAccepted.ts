@@ -44,23 +44,103 @@ export const handleGameRequestAccepted = async ({
 
   console.log('=====requestrequestrequest====', request);
 
+  // ==========================================
+  // CRITICAL: BALANCE CHECK - MUST BE FIRST
+  // ==========================================
+  const [dbUser, dbOpponent] = await Promise.all([
+    User.findOne({ uid: user.uid }).lean(),
+    User.findOne({ uid: opponent.uid }).lean(),
+  ]);
+
+  if (!dbUser || !dbOpponent) {
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: 'User(s) not found in database',
+      }),
+    );
+    pendingRequests.delete(requestId);
+    return;
+  }
+
+  // Calculate total required amount (stake + charge)
+  const totalRequired = (stake?.amount || 0) + (stake?.charge || 0);
+
+  // Validate user balance
+  if (dbUser.balance < totalRequired) {
+    const fromPlayer = clients.get(user.uid);
+    const toPlayer = clients.get(opponent.uid);
+
+    const errorResponse = {
+      type: 'ERROR',
+      message: `Insufficient balance. Required: ${totalRequired}, Available: ${dbUser.balance}`,
+      code: 'INSUFFICIENT_BALANCE_USER',
+    };
+
+    if (fromPlayer) {
+      fromPlayer.ws.send(JSON.stringify(errorResponse));
+    }
+    if (toPlayer) {
+      toPlayer.ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: `${dbUser.username || 'Opponent'} has insufficient balance to start the game`,
+          code: 'OPPONENT_INSUFFICIENT_BALANCE',
+        }),
+      );
+    }
+
+    pendingRequests.delete(requestId);
+    console.log(
+      `Game rejected: User ${dbUser.uid} insufficient balance (${dbUser.balance} < ${totalRequired})`,
+    );
+    return;
+  }
+
+  // Validate opponent balance
+  if (dbOpponent.balance < totalRequired) {
+    const fromPlayer = clients.get(user.uid);
+    const toPlayer = clients.get(opponent.uid);
+
+    const errorResponse = {
+      type: 'ERROR',
+      message: `Insufficient balance. Required: ${totalRequired}, Available: ${dbOpponent.balance}`,
+      code: 'INSUFFICIENT_BALANCE_OPPONENT',
+    };
+
+    if (toPlayer) {
+      toPlayer.ws.send(JSON.stringify(errorResponse));
+    }
+    if (fromPlayer) {
+      fromPlayer.ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: `${dbOpponent.username || 'Opponent'} has insufficient balance to start the game`,
+          code: 'OPPONENT_INSUFFICIENT_BALANCE',
+        }),
+      );
+    }
+
+    pendingRequests.delete(requestId);
+    console.log(
+      `Game rejected: Opponent ${dbOpponent.uid} insufficient balance (${dbOpponent.balance} < ${totalRequired})`,
+    );
+    return;
+  }
+
+  console.log(
+    `Balance check passed - User: ${dbUser.balance}, Opponent: ${dbOpponent.balance}, Required: ${totalRequired}`,
+  );
+  // ==========================================
+  // END BALANCE CHECK
+  // ==========================================
+
   const userCurrentGameId = playerGameMap.get(user.uid);
   const opponentCurrentGameId = playerGameMap.get(opponent.uid);
 
   if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
     if (userCurrentGameId) {
       const currentGameState = gameStates.get(userCurrentGameId);
-
-      // if (currentGameState && currentGameState.tournamentId) {
-      //   ws.send(
-      //     JSON.stringify({
-      //       type: 'ERROR',
-      //       message:
-      //         'Cannot book tournament game - player is already in a tournament game',
-      //     }),
-      //   );
-      //   return;
-      // }
 
       if (currentGameState) {
         currentGameState.pendingRequestId = requestId;
@@ -82,7 +162,6 @@ export const handleGameRequestAccepted = async ({
           const response = {
             type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
             data: {
-              // gameState: encryptJSON(currentGameState),
               pending: true,
               pendingRequestId: requestId,
               message: 'Tournament request queued - finish current game first',
@@ -95,9 +174,8 @@ export const handleGameRequestAccepted = async ({
 
         if (request.timeout) {
           clearTimeout(request.timeout);
-          request.timeout = null
+          request.timeout = null;
         }
-        
 
         pendingRequests.set(requestId, request);
 
@@ -110,17 +188,6 @@ export const handleGameRequestAccepted = async ({
 
     if (opponentCurrentGameId) {
       const currentGameState = gameStates.get(opponentCurrentGameId);
-
-      // if (currentGameState && currentGameState.tournamentId) {
-      //   ws.send(
-      //     JSON.stringify({
-      //       type: 'ERROR',
-      //       message:
-      //         'Cannot book tournament game - opponent is already in a tournament game',
-      //     }),
-      //   );
-      //   return;
-      // }
 
       if (currentGameState) {
         currentGameState.pendingRequestId = requestId;
@@ -178,22 +245,6 @@ export const handleGameRequestAccepted = async ({
       JSON.stringify({
         type: 'ERROR',
         message: 'One or both players disconnected',
-      }),
-    );
-    pendingRequests.delete(requestId);
-    return;
-  }
-
-  const [dbUser, dbOpponent] = await Promise.all([
-    User.findOne({ uid: user.uid }).lean(),
-    User.findOne({ uid: opponent.uid }).lean(),
-  ]);
-
-  if (!dbUser || !dbOpponent) {
-    ws.send(
-      JSON.stringify({
-        type: 'ERROR',
-        message: 'User(s) not found in database',
       }),
     );
     pendingRequests.delete(requestId);
@@ -275,8 +326,6 @@ export const handleGameRequestAccepted = async ({
     default:
       break;
   }
-
-  // pendingRequests.delete(requestId);
 
   console.log(`${gameType} game started (Game ID: ${gameState.gameId})`);
 };
