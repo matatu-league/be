@@ -1,6 +1,6 @@
 
 const chargeRates = [
-  { min: 3000, max: 5000, fee: 300 },
+  { min: 1000, max: 5000, fee: 300 },
   { min: 5001, max: 25000, fee: 800 },
   { min: 25001, max: 50000, fee: 1000 },
   { min: 50001, max: Infinity, fee: 1500 }
@@ -467,18 +467,19 @@ exports.payNow = async (req, res) => {
       port,
     );
 
+    
+    
+
     // 10. Deduct total amount (amount + service charge) from user balance
     user.balance -= totalAmount;
     await user.save();
 
+    console.log('======Done=====',totalAmount, resp2);
+
     // 11. Update transaction to success
     transaction.status = 'SUCCESS';
-    transaction.meta = {
-      ...transaction.meta,
-      paymentResponse: resp2,
-      completedAt: new Date().toISOString(),
-      newUserBalance: user.balance,
-    };
+
+
     await transaction.save();
 
     return res.status(201).json({

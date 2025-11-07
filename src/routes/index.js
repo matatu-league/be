@@ -57,65 +57,59 @@ router.get('/test', async (req, res) => {
     
 
     // Extract phone numbers into an array
-    const phoneNumbers = [
-      ...users.map((u) => ({
-        username: u.username,
-        phone: u.phoneNumber,
-        bal: u.balance,
-      })),
-    ];
+    const phoneNumbers = users.map((u) => u.phoneNumber);
 
     console.log('Phone numbers:', phoneNumbers.length, phoneNumbers);
 
     // Split phone numbers into batches of 5
     const batchSize = 50;
     const batches = [];
-    // for (let i = 0; i < phoneNumbers.length; i += batchSize) {
-    //   batches.push(phoneNumbers.slice(i, i + batchSize));
-    // }
+    for (let i = 0; i < phoneNumbers.length; i += batchSize) {
+      batches.push(phoneNumbers.slice(i, i + batchSize));
+    }
 
     console.log(
       `Sending ${batches.length} batches of up to ${batchSize} messages`,
     );
 
     // Send batches with 1 minute cooldown between each batch
-    // const results = [];
-    // for (let i = 0; i < batches.length; i++) {
-    //   const batch = batches[i];
+    const results = [];
+    for (let i = 0; i < batches.length; i++) {
+      const batch = batches[i];
 
-    //   console.log(
-    //     `Sending batch ${i + 1}/${batches.length} with ${
-    //       batch.length
-    //     } recipients`,
-    //   );
+      console.log(
+        `Sending batch ${i + 1}/${batches.length} with ${
+          batch.length
+        } recipients`,
+      );
 
-    //   try {
-    //     const result = await sendMessage(
-    //       {
-    //         to: batch,
-    //         message:
-    //           'You’re now eligible to buy/sell coins via MoMo! 🎉\nLink: coinflex.up.railway.app\nLogin with your MATATU LEAGUE account Details.',
-    //       },
-    //       8, // your app ID / sender ID
-    //     );
-    //     results.push({ batch: i + 1, success: true, count: batch.length });
-    //   } catch (error) {
-    //     console.error(`Error sending batch ${i + 1}:`, error);
-    //     results.push({ batch: i + 1, success: false, error: error.message });
-    //   }
+      try {
+        const result = await sendMessage(
+          {
+            to: batch,
+            message:
+              'You’re now eligible to widraw your matatu league coins via MoMo! 🎉\nLink: coinflex.up.railway.app\nLogin with your MATATU LEAGUE account Details.',
+          },
+          8, // your app ID / sender ID
+        );
+        results.push({ batch: i + 1, success: true, count: batch.length });
+      } catch (error) {
+        console.error(`Error sending batch ${i + 1}:`, error);
+        results.push({ batch: i + 1, success: false, error: error.message });
+      }
 
-    //   // Wait 60 seconds before sending next batch (except for the last batch)
-    //   if (i < batches.length - 1) {
-    //     console.log(`Waiting 60 seconds before next batch...`);
-    //     await new Promise((resolve) => setTimeout(resolve, 60000));
-    //   }
-    // }
+      // Wait 60 seconds before sending next batch (except for the last batch)
+      if (i < batches.length - 1) {
+        console.log(`Waiting 60 seconds before next batch...`);
+        await new Promise((resolve) => setTimeout(resolve, 60000));
+      }
+    }
 
     return res.status(200).json({
       success: true,
-      // totalRecipients: phoneNumbers.length,
-      // totalBatches: batches.length,
-      // batchSize: batchSize,
+      totalRecipients: phoneNumbers.length,
+      totalBatches: batches.length,
+      batchSize: batchSize,
       results: phoneNumbers,
       message: 'SMS batches sent with cooldown',
     });
