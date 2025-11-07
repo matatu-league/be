@@ -752,7 +752,7 @@ export const createUser = async (req, res) => {
 };
 
 export const getUser = async (req, res) => {
-  const { uid } = req.params;
+  const uid = req.params.uid || req.user.uid;
 
   try {
     const user = await handleNearbyPlayers(uid);
