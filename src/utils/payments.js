@@ -32,28 +32,12 @@ export const validatePhone = async (msisdn) => {
   }
 };
 
-export const mobileMoneyPayment = async (userUID, { amount, type, meta }) => {
+export const mobileMoneyPayment = async (user, { amount, type, meta }) => {
   const transactionId = generateRandomToken();
   try {
     const apiKey = 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
 
-    console.log('internal_reference', userUID, transactionId);
-
-    // First create the transaction record
-    const user = await User.findOne({ uid: userUID });
-    if (!user) {
-      return;
-    }
-
-    console.log(user.phoneNumber);
-
     const msisdn = formatMsisdn(user.phoneNumber);
-
-    console.log(msisdn);
-
-    // if (!msisdn) {
-    //   throw new Error('User account not found');
-    // }
 
     await Transaction.create({
       transactionId,

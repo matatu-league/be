@@ -71,7 +71,7 @@ export const decodeToken = async (req, res, next) => {
       throw new Error('Invalid token format');
     }
 
-    const user = await User.find({ uid: decoded.user_id });
+    const user = await User.findOne({ uid: decoded.user_id });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     req.user = user;

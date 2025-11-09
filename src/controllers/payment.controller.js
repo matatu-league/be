@@ -20,15 +20,15 @@ export const processDeposit = async (req, res) => {
       amount,
     };
 
-    const data = await mobileMoneyPayment(req.user.uid, paymentOptions);
-    
+    const data = await mobileMoneyPayment(req.user, paymentOptions);
+
     return res.status(200).send({ status: 200, data });
   } catch (error) {
     console.warn('Payment processing error:', error.message);
 
-    return res.status(422).send({ 
-      status: 422, 
-      error: 'Unable to process your transaction' 
+    return res.status(422).send({
+      status: 422,
+      error: 'Unable to process your transaction',
     });
   }
 };
@@ -75,7 +75,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
   try {
     if (status.toLowerCase() === 'success') {
-      
       const depositResult = await depositApi({
         amount,
         infoMessage: message,
