@@ -49,3 +49,37 @@ export const verifyToken = async (req, res, next) => {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }
 };
+
+export const decodeToken = async (req, res, next) => {
+  const authHeader = req.headers['authorization'];
+
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Authorization token is required' });
+  }
+
+  const token = authHeader.split(' ')[1];
+
+  if (!token) {
+    throw new Error('Token is required');
+  }
+
+  try {
+    // Decode without verification - just extract the payload
+    const decoded = jwt.decode(token);
+
+    if (!decoded || typeof decoded === 'string') {
+      throw new Error('Invalid token format');
+    }
+
+    const user = await User.find({ uid: decoded.user_id });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    req.user = user;
+    return next();
+  } catch (error) {
+    const errorMessage =
+      error instanceof Error ? error.message : 'Unknown error';
+    console.error('Error decoding token:', errorMessage);
+    throw new Error('Failed to decode token');
+  }
+};

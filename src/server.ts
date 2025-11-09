@@ -37,6 +37,8 @@ const allowedOrigins = [
   /\.railway\.app$/,
   /\.onrender\.com$/,
   /\.ngrok-free\.app$/,
+  /^http:\/\/localhost(:\d+)?$/,
+  /^http:\/\/127\.0\.0\.1(:\d+)?$/,
 ];
 
 app.use(cors({
