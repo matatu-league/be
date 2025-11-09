@@ -72,6 +72,48 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const { user, opponent, gameType, tournamentId, stake } = data;
 
+  // FIRST CHECK: Validate balances before anything else
+  let requiredAmount = stake.amount;
+  
+  if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
+    requiredAmount = await getTournamentStakeRequirement(
+      tournamentId,
+      stake.amount,
+    );
+  }
+
+  console.log('========requiredAmount======', requiredAmount);
+
+  const userHasInsufficientBalance = user.balance < requiredAmount;
+  const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
+
+  if (userHasInsufficientBalance) {
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: "You don't have enough coins to join this game",
+        data: {
+          required: requiredAmount,
+          current: user.balance,
+        },
+      }),
+    );
+    return;
+  }
+
+  if (opponentHasInsufficientBalance) {
+    ws.send(
+      JSON.stringify({
+        type: 'ERROR',
+        message: "Your opponent doesn't have enough coins to join this game",
+        data: {
+          required: requiredAmount,
+        },
+      }),
+    );
+    return;
+  }
+
   // Check for existing games and clean up expired ones
   const userGameId = playerGameMap.get(user.uid);
   const opponentGameId = playerGameMap.get(opponent.uid);
@@ -181,20 +223,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         console.log(`Cleaning up expired game ${opponentGameId} for opponent ${opponent.uid}: ${reason}`);
         cleanupGame(opponentGameId, reason);
       } else {
-        console.log('====opponentGameId====', {
-          requestId,
-          tournamentId,
-          user,
-          opponent,
-          stake,
-          gameType,
-          expiresAt: Date.now() + 10000,
-          pending: true,
-        });
         // For tournament games with opponent busy
         if (gameType === GAME_TYPES.TOURNAMENT) {
-          console.log('====opponentGameId====');
-          
           ws.send(
             JSON.stringify({
               type: 'ERROR',
@@ -254,7 +284,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       clearTimeout(existingRequest.timeout);
     }
 
-    
     await handleGameRequestAccepted({
       ws,
       data: {
@@ -264,47 +293,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
     pendingRequests.delete(existingRequest.id);
 
-
     console.log(`Auto-accepted mutual request (ID: ${existingRequest.id})`);
-    return;
-  }
-
-  // Calculate required amount for tournament games
-  console.log('========requiredAmount======', stake);
-
-  let requiredAmount = stake.amount;
-  
-  console.log('========requiredAmount======', requiredAmount);
-  
-  if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
-    requiredAmount = await getTournamentStakeRequirement(
-      tournamentId,
-      stake.amount,
-    );
-  }
-
-  // Validate balances
-  const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
-
-  if (opponentHasInsufficientBalance) {
-    ws.send(
-      JSON.stringify({
-        type: 'ERROR',
-        message: "Your opponent couldn't join this round",
-      }),
-    );
-    return;
-  }
-
-  const userHasInsufficientBalance = user.balance < requiredAmount;
-
-  if (userHasInsufficientBalance) {
-    ws.send(
-      JSON.stringify({
-        type: 'ERROR',
-        message: "You don't have enough coins to join this game",
-      }),
-    );
     return;
   }
 

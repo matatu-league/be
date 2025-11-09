@@ -204,6 +204,17 @@ export interface GameState {
   lastActionAt?: number;
   tournamentId?: string;
   pendingRequestId?: string;
+  tournament?: {
+    id: string;
+    name: string;
+    type: string;
+    currentLevel: number | null;
+    stake: GameStake;
+    matchFormat: number;
+    grandPrize: number;
+    status: string;
+    levelNames: string[];
+  };
   status:
     | 'ACTIVE'
     | 'PLAYING'

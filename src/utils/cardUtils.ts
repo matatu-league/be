@@ -697,6 +697,27 @@ export async function initializeDeck({
     tournament = await Tournament.findById(tournamentId);
   }
 
+  // ============================================
+  // ADDED: Get user's current tournament progress
+  // ============================================
+  let userCurrentTournamentProgress = null;
+  
+  if (gameType === 'TOURNAMENT' && tournamentId) {
+    const userTournaments = await getUserTournaments(userDoc);
+    userCurrentTournamentProgress = userTournaments.find(
+      (t: any) => t.tournamentId === tournamentId
+    );
+    
+    console.log(`\n=== USER TOURNAMENT PROGRESS ===`);
+    console.log(`User: ${user.uid}`);
+    console.log(`Tournament: ${tournamentId}`);
+    console.log(`Progress:`, userCurrentTournamentProgress);
+    console.log(`=================================\n`);
+  }
+  // ============================================
+  // END ADDED
+  // ============================================
+
   // IMPROVED TOURNAMENT STAKES DEDUCTION - Using getUserTournaments
   if (gameType === 'TOURNAMENT' && tournament && tournamentId) {
     const tournamentStake = stake.amount;
@@ -820,6 +841,13 @@ export async function initializeDeck({
     actions: [],
     activeTheme: gameActiveTheme,
     tournamentMatch: tournamentMatchResult,
+    // ============================================
+    // ADDED: Attach user's current tournament progress to game state
+    // ============================================
+    userTournamentProgress: userCurrentTournamentProgress,
+    // ============================================
+    // END ADDED
+    // ============================================
   };
 
   console.log('Tournament Match Result:', tournamentMatchResult);
