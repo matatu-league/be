@@ -37,7 +37,20 @@ export const mobileMoneyPayment = async (user, { amount, type, meta }) => {
   try {
     const apiKey = 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
 
+    console.log('internal_referenceXXXXXXX', user, transactionId);
+
+    // First create the transaction record
+    // const ÷
+
+    console.log(user.phoneNumber);
+
     const msisdn = formatMsisdn(user.phoneNumber);
+
+    console.log(msisdn);
+
+    // if (!msisdn) {
+    //   throw new Error('User account not found');
+    // }
 
     await Transaction.create({
       transactionId,

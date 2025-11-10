@@ -28,6 +28,7 @@ const GAME_TYPES = {
 } as const;
 
 const FREE_GAME_AMOUNT = 25;
+const AI_POINTS_REWARD = 0.25; // Points awarded to AI bots
 
 // ============================================
 // TYPES
@@ -76,8 +77,8 @@ const getRequiredWins = (matchFormat: number): number => {
   return Math.floor(matchFormat / 2) + 1;
 };
 
-const isAIBot = (playerId: string, gameState: any): boolean => {
-  return gameState.players?.[playerId]?.isAI === true;
+const isAIUser = (uid: string): boolean => {
+  return uid.includes('ai_bot');
 };
 
 const isFreeGame = (amount: number): boolean => {
@@ -229,14 +230,14 @@ const processTournamentProgress = async (
 // ============================================
 // REWARD CALCULATION
 // ============================================
-const calculateWinnerRewards = (
-  winnerUser: any,
+const calculatePlayerRewards = (
+  user: any,
+  isWinner: boolean,
   gameType: string,
   tournamentPhase: TournamentPhase | null,
   tournamentData: any,
   stake: GameStake,
   isNoShow: boolean,
-  isWinnerAI: boolean,
   isTimeout: boolean,
 ) => {
   const { charge = 0, amount = 0, points = 0 } = stake || {};
@@ -248,139 +249,110 @@ const calculateWinnerRewards = (
   let gamesWonInc = 0;
   let grandPrizeAwarded = false;
 
-  // AI bots: NO balance changes, NO points changes
-  if (isWinnerAI) {
-    console.log(`🤖 AI Bot ${winnerUser.uid} - no balance or points changes`);
+  // AI users: NO balance changes, ALWAYS get 0.25 points (winner or loser)
+  if (isAIUser(user.uid)) {
+    pointsChange = AI_POINTS_REWARD;
+    console.log(`🤖 AI User ${user.uid} - awarded ${AI_POINTS_REWARD} points, no balance change`);
     return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
   }
 
-  // No-show or free games
-  if (isNoShow || freeGame) {
-    if (!isNoShow) {
-      // Free game won: NO balance changes, but stats update
+  // WINNER LOGIC
+  if (isWinner) {
+    // No-show scenarios
+    if (isNoShow) {
+      return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
+    }
+
+    // Free game won: NO balance changes, but stats update + POINTS AWARDED
+    if (freeGame) {
+      pointsChange = points;
       gamesPlayedInc = 1;
       gamesWonInc = 1;
-      console.log(`🆓 Free game won. NO balance change. Stats updated for ${winnerUser.uid}`);
+      console.log(`🆓 Free game won. Points awarded: ${points}. Stats updated for ${user.uid}`);
+      return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
     }
-    return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
-  }
 
-  // Tournament games
-  if (gameType === GAME_TYPES.TOURNAMENT && tournamentPhase) {
-    switch (tournamentPhase) {
-      case TournamentPhase.TIMEOUT:
-        // No rewards on timeout
-        console.log(`⏱️ Tournament timeout - no rewards for ${winnerUser.uid}`);
-        break;
+    // Tournament games
+    if (gameType === GAME_TYPES.TOURNAMENT && tournamentPhase) {
+      switch (tournamentPhase) {
+        case TournamentPhase.TIMEOUT:
+          console.log(`⏱️ Tournament timeout - no rewards for ${user.uid}`);
+          break;
 
-      case TournamentPhase.ROUND_COMPLETE:
-        // Round won: award points only
-        pointsChange = points;
-        gamesPlayedInc = 1;
-        gamesWonInc = 1;
-        console.log(
-          `🎯 Round complete. Winner ${winnerUser.uid} awarded ${points} points`,
-        );
-        break;
+        case TournamentPhase.ROUND_COMPLETE:
+          pointsChange = points;
+          gamesPlayedInc = 1;
+          gamesWonInc = 1;
+          console.log(`🎯 Round complete. Winner ${user.uid} awarded ${points} points`);
+          break;
 
-      case TournamentPhase.LEVEL_COMPLETE:
-        // Level won: award points only
-        pointsChange = points;
-        gamesPlayedInc = 1;
-        gamesWonInc = 1;
-        console.log(
-          `🎊 Level complete. Winner ${winnerUser.uid} awarded ${points} points`,
-        );
-        break;
+        case TournamentPhase.LEVEL_COMPLETE:
+          pointsChange = points;
+          gamesPlayedInc = 1;
+          gamesWonInc = 1;
+          console.log(`🎊 Level complete. Winner ${user.uid} awarded ${points} points`);
+          break;
 
-      case TournamentPhase.TOURNAMENT_COMPLETE:
-        // ENTIRE TOURNAMENT COMPLETE: Award grand prize + points
-        pointsChange = points;
-        gamesPlayedInc = 1;
-        gamesWonInc = 1;
-        
-        if (tournamentData?.grandPrize?.value) {
-          balanceChange = tournamentData.grandPrize.value;
-          grandPrizeAwarded = true;
-          console.log(
-            `🏆 TOURNAMENT COMPLETE! Winner ${winnerUser.uid} receives grand prize: ${tournamentData.grandPrize.value}`,
-          );
-        }
-        break;
+        case TournamentPhase.TOURNAMENT_COMPLETE:
+          pointsChange = points;
+          gamesPlayedInc = 1;
+          gamesWonInc = 1;
+          
+          if (tournamentData?.grandPrize?.value) {
+            balanceChange = tournamentData.grandPrize.value;
+            grandPrizeAwarded = true;
+            console.log(
+              `🏆 TOURNAMENT COMPLETE! Winner ${user.uid} receives grand prize: ${tournamentData.grandPrize.value}`,
+            );
+          }
+          break;
+      }
+    } else {
+      // Normal/Battle games: full rewards
+      balanceChange = amount - charge;
+      pointsChange = points;
+      gamesPlayedInc = 1;
+      gamesWonInc = 1;
+      console.log(`💵 Normal game won. Balance: +${balanceChange}, Points: +${points}`);
     }
-  } else {
-    // Normal/Battle games: full rewards
-    balanceChange = amount - charge;
-    pointsChange = points;
-    gamesPlayedInc = 1;
-    gamesWonInc = 1;
-    console.log(
-      `💵 Normal game won. Balance: +${balanceChange}, Points: +${points}`,
-    );
+  } 
+  // LOSER LOGIC
+  else {
+    // No-show scenarios
+    if (isNoShow) {
+      if (gameType !== GAME_TYPES.TOURNAMENT) {
+        balanceChange = -(amount + charge);
+        console.log(`❌ No-show penalty for ${user.uid}. Balance deducted: ${amount + charge}`);
+      }
+      return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
+    }
+
+    // Tournament games - no deductions (stakes handled at start)
+    if (gameType === GAME_TYPES.TOURNAMENT) {
+      if (tournamentPhase !== TournamentPhase.TIMEOUT) {
+        pointsChange = points;
+        gamesPlayedInc = 1;
+        console.log(`🎮 Tournament lost. Points awarded: ${points} for ${user.uid}`);
+      }
+    } else {
+      // Normal/Battle games: ALWAYS deduct balance (even if amount is 25)
+      balanceChange = -(amount + charge);
+      pointsChange = points;
+      gamesPlayedInc = 1;
+      
+      if (freeGame) {
+        console.log(
+          `🆓 Free game lost. Balance deducted: ${amount + charge}, Points awarded: ${points}, Stats updated for ${user.uid}`,
+        );
+      } else {
+        console.log(
+          `💸 Normal game lost. Balance deducted: ${amount + charge}, Points awarded: ${points} for ${user.uid}`,
+        );
+      }
+    }
   }
 
   return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
-};
-
-const calculateLoserPenalties = (
-  loserUser: any,
-  gameType: string,
-  tournamentPhase: TournamentPhase | null,
-  stake: GameStake,
-  isNoShow: boolean,
-  isLoserAI: boolean,
-) => {
-  const { charge = 0, amount = 0, points = 0 } = stake || {};
-  const freeGame = isFreeGame(amount);
-
-  let balanceChange = 0;
-  let pointsChange = 0;
-  let gamesPlayedInc = 0;
-
-  // AI bots: NO balance changes, NO points changes
-  if (isLoserAI) {
-    console.log(`🤖 AI Bot ${loserUser.uid} - no balance or points changes`);
-    return { balanceChange, pointsChange, gamesPlayedInc };
-  }
-
-  // No-show scenarios
-  if (isNoShow) {
-    if (gameType !== GAME_TYPES.TOURNAMENT) {
-      balanceChange = -(amount + charge);
-      console.log(
-        `❌ No-show penalty for ${loserUser.uid}. Balance deducted: ${amount + charge}`,
-      );
-    }
-    return { balanceChange, pointsChange, gamesPlayedInc };
-  }
-
-  // Tournament games - no deductions (stakes handled at start)
-  if (gameType === GAME_TYPES.TOURNAMENT) {
-    if (tournamentPhase !== TournamentPhase.TIMEOUT) {
-      pointsChange = points;
-      gamesPlayedInc = 1;
-      console.log(
-        `🎮 Tournament lost. Points awarded: ${points} for ${loserUser.uid}`,
-      );
-    }
-  } else {
-    // Normal/Battle games: ALWAYS deduct balance (even if amount is 25)
-    balanceChange = -(amount + charge);
-    pointsChange = points;
-    gamesPlayedInc = 1;
-    
-    if (freeGame) {
-      console.log(
-        `🆓 Free game lost. Balance deducted: ${amount + charge}, Stats updated for ${loserUser.uid}`,
-      );
-    } else {
-      console.log(
-        `💸 Normal game lost. Balance deducted: ${amount + charge} for ${loserUser.uid}`,
-      );
-    }
-  }
-
-  return { balanceChange, pointsChange, gamesPlayedInc };
 };
 
 // ============================================
@@ -437,9 +409,6 @@ export const endGame = async ({
     if (!winnerUser) throw new Error(`Winner user not found: ${winner}`);
     if (loser?.uid && !loserUser) throw new Error(`Loser user not found: ${loser.uid}`);
 
-    const winnerIsAI = isAIBot(winner, gameState);
-    const loserIsAI = loser?.uid ? isAIBot(loser.uid, gameState) : false;
-
     // ============================================
     // TOURNAMENT PROCESSING
     // ============================================
@@ -475,14 +444,14 @@ export const endGame = async ({
     // ============================================
     // WINNER REWARDS
     // ============================================
-    const winnerRewards = calculateWinnerRewards(
+    const winnerRewards = calculatePlayerRewards(
       winnerUser,
+      true, // isWinner
       gameType,
       tournamentPhase,
       tournamentData,
       stake,
       isNoShow,
-      winnerIsAI,
       isTimeout,
     );
 
@@ -504,20 +473,22 @@ export const endGame = async ({
     // LOSER PENALTIES
     // ============================================
     if (loserUser) {
-      const loserPenalties = calculateLoserPenalties(
+      const loserRewards = calculatePlayerRewards(
         loserUser,
+        false, // isWinner
         gameType,
         tournamentPhase,
+        tournamentData,
         stake,
         isNoShow,
-        loserIsAI,
+        isTimeout,
       );
 
-      loserUser.balance += loserPenalties.balanceChange;
-      loserUser.points += loserPenalties.pointsChange;
-      loserUser.gamesPlayed += loserPenalties.gamesPlayedInc;
+      loserUser.balance += loserRewards.balanceChange;
+      loserUser.points += loserRewards.pointsChange;
+      loserUser.gamesPlayed += loserRewards.gamesPlayedInc;
       
-      if (loserPenalties.gamesPlayedInc > 0) {
+      if (loserRewards.gamesPlayedInc > 0) {
         loserUser.winRate = Math.round(
           (loserUser.gamesWon / loserUser.gamesPlayed) * 100,
         );
