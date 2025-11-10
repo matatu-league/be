@@ -265,18 +265,29 @@ export function matchTournamentStakes(
 ): TournamentMatchResult {
   // CRITICAL: Prevent AI bots from being tournament requesters
   const userIsAI =
-    userDoc.uid?.startsWith('ai_bot_') ||
+    userDoc.uid?.includes('ai_bot') ||
     userDoc.isAI === true;
   const opponentIsAI =
-    opponentDoc.uid?.startsWith('ai_bot_') ||
+    opponentDoc.uid?.includes('ai_bot') ||
     opponentDoc.isAI === true;
 
-  console.log('User is AI:', userIsAI);
-  console.log('Opponent is AI:', opponentIsAI);
+  console.log('User is AI:', userIsAI, '(uid:', userDoc.uid, ')');
+  console.log('Opponent is AI:', opponentIsAI, '(uid:', opponentDoc.uid, ')');
 
   // If both are AI (shouldn't happen), no tournament
   if (userIsAI && opponentIsAI) {
     console.log('Both players are AI - no tournament matching allowed');
+    return {
+      shouldRequestTournament: false,
+      requestingPlayer: null,
+      targetPlayer: null,
+      matchedTournament: null,
+    };
+  }
+
+  // If user is AI, they cannot participate in tournaments at all
+  if (userIsAI) {
+    console.log('User is AI - cannot participate in tournaments');
     return {
       shouldRequestTournament: false,
       requestingPlayer: null,
@@ -361,79 +372,37 @@ export function matchTournamentStakes(
   let targetPlayer: string | null = null;
   let matchedTournament: any | null = null;
 
-  // Prioritize based on who has a valid tournament they can afford
-  // CRITICAL: Only allow human players to be requesters
-  if (userMatchStake > 0 && opponentMatchStake > 0) {
-    // Both players have eligible tournaments
-
-    if (userCanAffordOwn && opponentCanAffordOwn) {
-      // Both can afford their tournaments - choose the higher stake
-      // BUT: Only allow human to be requester
-      if (userMatchStake >= opponentMatchStake) {
-        // Check if opponent can also afford user's tournament (stake + charge)
-        if (
-          hasEnoughBalance(
-            opponentDoc.balance,
-            userMatchStake,
-            userMatchCharge,
-          ) &&
-          !userIsAI
-        ) {
-          requestingPlayer = userDoc.uid;
-          targetPlayer = opponentDoc.uid;
-          matchedTournament = userBestMatch;
-          console.log(
-            'Both can afford - User tournament selected (higher/equal stake)',
-          );
-        } else if (userIsAI) {
-          console.log(
-            'User is AI - cannot be tournament requester, checking opponent',
-          );
-          // Fallback to opponent if they're human and user can afford their tournament
-          if (
-            !opponentIsAI &&
-            hasEnoughBalance(
-              userDoc.balance,
-              opponentMatchStake,
-              opponentMatchCharge,
-            )
-          ) {
-            requestingPlayer = opponentDoc.uid;
-            targetPlayer = userDoc.uid;
-            matchedTournament = opponentBestMatch;
-            console.log('Opponent tournament selected (user is AI)');
-          } else {
-            console.log('No valid human requester - no match');
-          }
-        } else {
-          console.log(
-            'Opponent cannot afford user tournament (stake + charge) - no match',
-          );
-        }
+  // CRITICAL: Only human players (non-AI) can request tournaments
+  // If opponent is AI, only user can request (and user is already verified as human above)
+  if (opponentIsAI) {
+    console.log('Opponent is AI - only user can request tournament');
+    if (userMatchStake > 0 && userCanAffordOwn) {
+      // User can afford their tournament and opponent can afford it too
+      if (
+        hasEnoughBalance(opponentDoc.balance, userMatchStake, userMatchCharge)
+      ) {
+        requestingPlayer = userDoc.uid;
+        targetPlayer = opponentDoc.uid;
+        matchedTournament = userBestMatch;
+        console.log('User tournament selected (opponent is AI)');
       } else {
-        // Opponent has higher stake - check if user can afford it (stake + charge)
-        // BUT: Only allow human to be requester
-        if (
-          hasEnoughBalance(
-            userDoc.balance,
-            opponentMatchStake,
-            opponentMatchCharge,
-          ) &&
-          !opponentIsAI
-        ) {
-          requestingPlayer = opponentDoc.uid;
-          targetPlayer = userDoc.uid;
-          matchedTournament = opponentBestMatch;
-          console.log(
-            'Both can afford - Opponent tournament selected (higher stake)',
-          );
-        } else if (opponentIsAI) {
-          console.log(
-            'Opponent is AI - cannot be tournament requester, checking user',
-          );
-          // Fallback to user if they're human and opponent can afford their tournament
+        console.log(
+          'AI opponent cannot afford user tournament (stake + charge) - no match',
+        );
+      }
+    } else {
+      console.log('User has no affordable tournament - no match');
+    }
+  } else {
+    // Both players are human - use original matching logic
+    if (userMatchStake > 0 && opponentMatchStake > 0) {
+      // Both players have eligible tournaments
+
+      if (userCanAffordOwn && opponentCanAffordOwn) {
+        // Both can afford their tournaments - choose the higher stake
+        if (userMatchStake >= opponentMatchStake) {
+          // Check if opponent can also afford user's tournament (stake + charge)
           if (
-            !userIsAI &&
             hasEnoughBalance(
               opponentDoc.balance,
               userMatchStake,
@@ -443,34 +412,90 @@ export function matchTournamentStakes(
             requestingPlayer = userDoc.uid;
             targetPlayer = opponentDoc.uid;
             matchedTournament = userBestMatch;
-            console.log('User tournament selected (opponent is AI)');
+            console.log(
+              'Both can afford - User tournament selected (higher/equal stake)',
+            );
           } else {
-            console.log('No valid human requester - no match');
+            console.log(
+              'Opponent cannot afford user tournament (stake + charge) - no match',
+            );
           }
+        } else {
+          // Opponent has higher stake - check if user can afford it (stake + charge)
+          if (
+            hasEnoughBalance(
+              userDoc.balance,
+              opponentMatchStake,
+              opponentMatchCharge,
+            )
+          ) {
+            requestingPlayer = opponentDoc.uid;
+            targetPlayer = userDoc.uid;
+            matchedTournament = opponentBestMatch;
+            console.log(
+              'Both can afford - Opponent tournament selected (higher stake)',
+            );
+          } else {
+            console.log(
+              'User cannot afford opponent tournament (stake + charge) - no match',
+            );
+          }
+        }
+      } else if (userCanAffordOwn) {
+        // Only user can afford their tournament
+        if (
+          hasEnoughBalance(opponentDoc.balance, userMatchStake, userMatchCharge)
+        ) {
+          requestingPlayer = userDoc.uid;
+          targetPlayer = opponentDoc.uid;
+          matchedTournament = userBestMatch;
+          console.log(
+            'Only user can afford their tournament - User tournament selected',
+          );
+        } else {
+          console.log(
+            'Opponent cannot afford user tournament (stake + charge) - no match',
+          );
+        }
+      } else if (opponentCanAffordOwn) {
+        // Only opponent can afford their tournament
+        if (
+          hasEnoughBalance(
+            userDoc.balance,
+            opponentMatchStake,
+            opponentMatchCharge,
+          )
+        ) {
+          requestingPlayer = opponentDoc.uid;
+          targetPlayer = userDoc.uid;
+          matchedTournament = opponentBestMatch;
+          console.log(
+            'Only opponent can afford their tournament - Opponent tournament selected',
+          );
         } else {
           console.log(
             'User cannot afford opponent tournament (stake + charge) - no match',
           );
         }
+      } else {
+        console.log('Neither player can afford their tournament - no match');
       }
-    } else if (userCanAffordOwn && !userIsAI) {
-      // Only user can afford their tournament AND user is human
+    } else if (userMatchStake > 0 && userCanAffordOwn) {
+      // Only user has a tournament and can afford it
       if (
         hasEnoughBalance(opponentDoc.balance, userMatchStake, userMatchCharge)
       ) {
         requestingPlayer = userDoc.uid;
         targetPlayer = opponentDoc.uid;
         matchedTournament = userBestMatch;
-        console.log(
-          'Only user can afford their tournament - User tournament selected',
-        );
+        console.log('Only user has tournament - User tournament selected');
       } else {
         console.log(
           'Opponent cannot afford user tournament (stake + charge) - no match',
         );
       }
-    } else if (opponentCanAffordOwn && !opponentIsAI) {
-      // Only opponent can afford their tournament AND opponent is human
+    } else if (opponentMatchStake > 0 && opponentCanAffordOwn) {
+      // Only opponent has a tournament and can afford it
       if (
         hasEnoughBalance(
           userDoc.balance,
@@ -482,56 +507,18 @@ export function matchTournamentStakes(
         targetPlayer = userDoc.uid;
         matchedTournament = opponentBestMatch;
         console.log(
-          'Only opponent can afford their tournament - Opponent tournament selected',
+          'Only opponent has tournament - Opponent tournament selected',
         );
       } else {
         console.log(
           'User cannot afford opponent tournament (stake + charge) - no match',
         );
       }
-    } else {
-      console.log(
-        'No valid human player with affordable tournament - no match',
-      );
-    }
-  } else if (userMatchStake > 0 && userCanAffordOwn && !userIsAI) {
-    // Only user has a tournament and can afford it AND is human
-    if (
-      hasEnoughBalance(opponentDoc.balance, userMatchStake, userMatchCharge)
-    ) {
-      requestingPlayer = userDoc.uid;
-      targetPlayer = opponentDoc.uid;
-      matchedTournament = userBestMatch;
-      console.log('Only user has tournament - User tournament selected');
-    } else {
-      console.log(
-        'Opponent cannot afford user tournament (stake + charge) - no match',
-      );
-    }
-  } else if (opponentMatchStake > 0 && opponentCanAffordOwn && !opponentIsAI) {
-    // Only opponent has a tournament and can afford it AND is human
-    if (
-      hasEnoughBalance(userDoc.balance, opponentMatchStake, opponentMatchCharge)
-    ) {
-      requestingPlayer = opponentDoc.uid;
-      targetPlayer = userDoc.uid;
-      matchedTournament = opponentBestMatch;
-      console.log(
-        'Only opponent has tournament - Opponent tournament selected',
-      );
-    } else {
-      console.log(
-        'User cannot afford opponent tournament (stake + charge) - no match',
-      );
     }
   }
 
   // FINAL VALIDATION: Ensure requesting player is never an AI
-  if (
-    requestingPlayer &&
-    (requestingPlayer.startsWith('ai_bot_') ||
-      requestingPlayer.includes('ai_bot_cipher'))
-  ) {
+  if (requestingPlayer && requestingPlayer.includes('ai_bot')) {
     console.error(
       'SECURITY VIOLATION: AI player set as tournament requester - blocking tournament',
     );
