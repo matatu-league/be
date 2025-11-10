@@ -28,7 +28,7 @@ const GAME_TYPES = {
 } as const;
 
 const FREE_GAME_AMOUNT = 25;
-const AI_POINTS_REWARD = 0.25; // Points awarded to AI bots
+const AI_POINTS_REWARD = 0.2; // Points awarded to AI bots
 
 // ============================================
 // TYPES

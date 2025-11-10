@@ -612,48 +612,58 @@ export const getUserTournaments = async (user) => {
 
 const handleNearbyPlayers = async (uid) => {
   try {
+    // Helper function to round points
+    const roundPoints = (points) => {
+      const decimal = points % 1;
+      const integer = Math.floor(points);
+      
+      // 0 - 0.5 stays as integer (rounds down)
+      // 0.5 - 1 rounds up
+      return decimal < 0.5 ? integer : integer + 1;
+    };
+
     // Fetch user
     const user = await User.findOne({ uid });
     if (!user) {
       return { type: 'ERROR', message: 'User not found' };
     }
-
+    
     // Clean up invalid tournament progress and ensure user has default tournament progress
     const userWithTournament = await ensureUserTournamentProgress(user);
-
+    
     // Fetch top players sorted by points
     const users = await User.find()
       .sort({ points: -1 })
       .select('id uid username points')
       .exec();
-
+    
     const currentIndex = users.findIndex(
       (u) => u.id.toString() === userWithTournament.id.toString(),
     );
-
+    
     if (currentIndex === -1) {
       return { type: 'ERROR', message: 'User not found in leaderboard' };
     }
-
+    
     const position = currentIndex + 1;
     const nearby = [];
-
+    
     // Special handling for first position player - show 2 extra players below
     if (position === 1) {
       nearby.push({
         userId: userWithTournament.id,
         username: userWithTournament.username,
-        points: userWithTournament.points,
+        points: roundPoints(userWithTournament.points),
         position: 1,
         active: true,
       });
-
+      
       for (let i = 1; i <= 2 && currentIndex + i < users.length; i++) {
         const nextPlayer = users[currentIndex + i];
         nearby.push({
           userId: nextPlayer.id,
           username: nextPlayer.username,
-          points: nextPlayer.points,
+          points: roundPoints(nextPlayer.points),
           position: currentIndex + i + 1,
           active: false,
         });
@@ -665,35 +675,35 @@ const handleNearbyPlayers = async (uid) => {
         nearby.push({
           userId: prev.id,
           username: prev.username,
-          points: prev.points,
+          points: roundPoints(prev.points),
           position: currentIndex,
           active: false,
         });
       }
-
+      
       nearby.push({
         userId: userWithTournament.id,
         username: userWithTournament.username,
-        points: userWithTournament.points,
+        points: roundPoints(userWithTournament.points),
         position: position,
         active: true,
       });
-
+      
       if (currentIndex < users.length - 1) {
         const next = users[currentIndex + 1];
         nearby.push({
           userId: next.id,
           username: next.username,
-          points: next.points,
+          points: roundPoints(next.points),
           position: currentIndex + 2,
           active: false,
         });
       }
     }
-
+    
     // Get all tournaments for the user (this will be cleaned up)
     const tournaments = await getUserTournaments(userWithTournament);
-
+    
     // Update user with rank and return with tournament data, excluding tournamentProgress
     const updated = await User.findOneAndUpdate(
       { uid: userWithTournament.uid },
@@ -704,14 +714,15 @@ const handleNearbyPlayers = async (uid) => {
         },
       },
       { new: true },
-    ).select('-password -tournamentProgress'); // Exclude both password and tournamentProgress
-
-    // Add tournaments to the response
+    ).select('-password -tournamentProgress');
+    
+    // Add tournaments to the response with rounded points
     const userResponse = {
       ...updated.toObject(),
+      points: roundPoints(updated.points), // Round the main user points too
       tournaments: tournaments,
     };
-
+    
     return userResponse;
   } catch (error) {
     console.error('❌ Error in handleNearbyPlayersWithTournament:', error);
