@@ -511,19 +511,26 @@ export const endGame = async ({
     }
 
     // ============================================
-    // TOURNAMENT CONTINUATION
+    // TOURNAMENT CONTINUATION LOGIC
     // ============================================
-    const shouldContinue =
+    // MODIFIED: Only continue if it's ROUND_COMPLETE (not level/tournament complete)
+    const shouldContinueTournament =
       tournamentPhase === TournamentPhase.ROUND_COMPLETE &&
       gameType === GAME_TYPES.TOURNAMENT &&
       tournamentData &&
       loser?.uid &&
       winnerUser &&
-      loserUser &&
-      !pendingRequests.has(pendingRequestId);
+      loserUser;
 
-    if (shouldContinue) {
+    if (shouldContinueTournament) {
       console.log('🔄 Continuing tournament to next round...');
+      
+      // MODIFIED: Clean up pendingRequestId from pendingRequests before continuing
+      if (pendingRequestId) {
+        console.log(`🧹 Cleaning up pendingRequestId: ${pendingRequestId} before continuation`);
+        pendingRequests.delete(pendingRequestId);
+      }
+      
       setTimeout(async () => {
         await handleTournamentContinuation(
           gameState,
@@ -533,20 +540,32 @@ export const endGame = async ({
           gameType,
         );
       }, 1000);
-    } else if (pendingRequests.has(pendingRequestId)) {
-      console.log(`📋 Processing pending request ${pendingRequestId}`);
-      setTimeout(async () => {
-        await handleTournamentContinuation(
-          { ...gameState, pendingRequestId },
-          winnerUser,
-          loserUser,
-          tournamentData,
-          gameType,
-        );
-      }, 1000);
     }
+    // MODIFIED: Handle cleanup for level complete, tournament complete, and timeout
+    else if (
+      tournamentPhase === TournamentPhase.LEVEL_COMPLETE ||
+      tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE ||
+      tournamentPhase === TournamentPhase.TIMEOUT
+    ) {
+      if (pendingRequestId) {
+        console.log(`🧹 Cleaning up pendingRequestId: ${pendingRequestId} on ${tournamentPhase}`);
+        pendingRequests.delete(pendingRequestId);
+      }
+    }
+    // MODIFIED: Also clean up for non-tournament games
+    else if (gameType !== GAME_TYPES.TOURNAMENT && pendingRequestId) {
+      console.log(`🧹 Cleaning up pendingRequestId: ${pendingRequestId} for non-tournament game`);
+      pendingRequests.delete(pendingRequestId);
+    }
+
   } catch (err) {
     console.error('❌ Failed to process endGame:', err);
+    
+    // MODIFIED: Ensure cleanup even on error
+    if (pendingRequestId) {
+      console.log(`🧹 Emergency cleanup of pendingRequestId: ${pendingRequestId} due to error`);
+      pendingRequests.delete(pendingRequestId);
+    }
   }
 
   // ============================================
@@ -578,7 +597,16 @@ export const endGame = async ({
   };
 
   const allPlayers = Object.keys(gameState.players);
+  
+  // MODIFIED: Remove pendingRequestId from gameState before sending
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;
+  
+  // MODIFIED: Final cleanup before deleting gameState
+  if (pendingRequestId) {
+    console.log(`🧹 Final cleanup of pendingRequestId: ${pendingRequestId} before gameState deletion`);
+    pendingRequests.delete(pendingRequestId);
+  }
+  
   gameStates.delete(gameId);
 
   allPlayers.forEach((playerId) => {

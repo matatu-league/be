@@ -14,6 +14,7 @@ import userStats from './statistics.routes';
 import Telegram from './telegram';
 import { sendMessage } from '../services/payments/sms';
 import User from '../models/User';
+import Referal from './referral.routes';
 
 const router = express.Router();
 
@@ -26,6 +27,7 @@ router.use('/battles', battleRoutes);
 router.use('/app_v', Versions);
 router.use('/themes', themes);
 router.use('/stats', userStats);
+router.use('/referrals', Referal);
 router.use('/telegram', Telegram);
 router.get('/test', async (req, res) => {
   // const res = await axios.post(
