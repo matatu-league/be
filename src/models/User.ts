@@ -124,20 +124,6 @@ export function determineStartingPlayer(
 
   const startingPlayer =
     userLastStart <= opponentLastStart ? user.uid : opponent.uid;
-
-  console.log(`🎮 Turn decision:`, {
-    user: user.username,
-    userLastStart: userLastStart
-      ? new Date(userLastStart).toLocaleString()
-      : 'Never',
-    opponent: opponent.username,
-    opponentLastStart: opponentLastStart
-      ? new Date(opponentLastStart).toLocaleString()
-      : 'Never',
-    startingPlayer:
-      startingPlayer === user.uid ? user.username : opponent.username,
-  });
-
   return startingPlayer;
 }
 

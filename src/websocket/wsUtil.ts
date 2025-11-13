@@ -192,9 +192,7 @@ export const startTimeout = (gameId: string) => {
       uid,
       stake: stake,
     });
-
-    // End the game
-    console.log('======LOST FROM waitTimeout', timeoutId);
+ 
     endGame({
       gameId,
       winner: opponentId,

@@ -82,7 +82,7 @@ const isAIUser = (uid: string): boolean => {
 };
 
 const isFreeGame = (amount: number): boolean => {
-  return amount === FREE_GAME_AMOUNT || amount === 0;
+  return amount === FREE_GAME_AMOUNT;
 };
 
 const clearTournamentProgress = async (

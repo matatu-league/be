@@ -75,7 +75,6 @@ export const checkNoCardsWin = (
     }
 
     const { uid: loserUid, stake: loserStake } = players[opponentId];
-    console.log('======LOST FROM Player no cards')
     endGame({
       gameId,
       winner: playerId,

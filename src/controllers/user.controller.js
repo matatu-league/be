@@ -437,7 +437,7 @@ export const ensurePublicTournament = async () => {
       });
       console.log('✅ Created public tournament:', publicTournament._id);
     } else {
-      console.log('✅ Active public tournament found:', publicTournament._id);
+      // console.log('✅ Active public tournament found:', publicTournament._id);
     }
 
     return publicTournament;
