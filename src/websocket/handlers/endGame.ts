@@ -274,6 +274,7 @@ const calculatePlayerRewards = (
       pointsChange = points;
       gamesPlayedInc = 1;
       gamesWonInc = 1;
+      balanceChange = 0
       console.log(`🎮 Zero stake game won. Points awarded: ${points}. Stats updated for ${user.uid}`);
       return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
     }
@@ -336,6 +337,7 @@ const calculatePlayerRewards = (
     if (zeroStake) {
       pointsChange = points;
       gamesPlayedInc = 1;
+      balanceChange = 0
       console.log(`🎮 Zero stake game lost. Points awarded: ${points}. Stats updated for ${user.uid}`);
       return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
     }
@@ -346,14 +348,6 @@ const calculatePlayerRewards = (
         balanceChange = -(amount + charge);
         console.log(`❌ No-show penalty for ${user.uid}. Balance deducted: ${amount + charge}`);
       }
-      return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
-    }
-
-    // FIXED: Zero stake game lost - NO balance changes, only points and stats
-    if (zeroStake) {
-      pointsChange = points;
-      gamesPlayedInc = 1;
-      console.log(`🎮 Zero stake game lost. Points awarded: ${points}. Stats updated for ${user.uid}`);
       return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
     }
 
