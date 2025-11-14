@@ -333,6 +333,13 @@ const calculatePlayerRewards = (
   } 
   // LOSER LOGIC
   else {
+    if (zeroStake) {
+      pointsChange = points;
+      gamesPlayedInc = 1;
+      console.log(`🎮 Zero stake game lost. Points awarded: ${points}. Stats updated for ${user.uid}`);
+      return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
+    }
+
     // No-show scenarios
     if (isNoShow) {
       if (gameType !== GAME_TYPES.TOURNAMENT) {

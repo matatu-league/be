@@ -275,7 +275,7 @@ export function matchTournamentStakes(
   console.log('Opponent is AI:', opponentIsAI, '(uid:', opponentDoc.uid, ')');
 
   // If both are AI (shouldn't happen), no tournament
-  if (userIsAI && opponentIsAI) {
+  if (userIsAI || opponentIsAI) {
     console.log('Both players are AI - no tournament matching allowed');
     return {
       shouldRequestTournament: false,
