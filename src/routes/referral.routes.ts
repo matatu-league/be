@@ -1,14 +1,40 @@
-import express from 'express';
+import express, { Router } from 'express';
 import {
-  applyReferral,
-  verifyReferral,
+  getPlayerReferrals,
+  sendReferralRequest,
+  createReferral,
+  updateReferralStatus,
   getReferralStats,
+  deleteReferral,
+  checkFraudulentPatterns,
+  getReferralAnalyticsData,
 } from '../controllers/referral.controller';
+import { decodeToken } from '../middleware/auth';
 
-const router = express.Router();
+const router: Router = express.Router();
 
-router.post('/apply', applyReferral);
-router.post('/verify', verifyReferral);
-router.get('/stats/:accountId', getReferralStats);
+// Get player referrals with stats
+router.get('/', decodeToken, getPlayerReferrals);
+
+// Send referral request via SMS
+router.post('/send', decodeToken, sendReferralRequest);
+
+// Create a new referral manually
+router.post('/:accountId/create', createReferral);
+
+// Get referral stats for dashboard
+router.get('/:accountId/stats', getReferralStats);
+
+// Get referral analytics (IP, Device, Source breakdown)
+router.get('/:accountId/analytics', getReferralAnalyticsData);
+
+// Check for fraudulent referral patterns
+router.get('/:accountId/fraud-check', checkFraudulentPatterns);
+
+// Update referral status
+router.put('/:referralId/status', updateReferralStatus);
+
+// Delete a referral
+router.delete('/:referralId', deleteReferral);
 
 export default router;

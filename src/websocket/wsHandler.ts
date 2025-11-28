@@ -128,6 +128,8 @@ const messageHandlers: Record<string, MessageHandler> = {
   
   [WebSocketMessageType.PLAYER_READY]: async ({ ws, data }) => {
     try {
+      console.log('=====data=====', data);
+      
       await handlePlayerReady({ ws, data });
     } catch (error) {
       console.warn('Error in PLAYER_READY handler:', error);
@@ -155,6 +157,7 @@ const messageHandlers: Record<string, MessageHandler> = {
   
   [WebSocketMessageType.ONLINE_USERS]: async ({ ws }) => {
     try {
+      console.log('===ONLINE_USER===')
       await handleOnlineUsersRequest(ws);
     } catch (error) {
       console.warn('Error in ONLINE_USERS handler:', error);

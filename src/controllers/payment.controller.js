@@ -6,9 +6,9 @@ import {
 import { depositApi, depositFailed } from '../utils/depositApi';
 import { WebSocketMessageType } from '../types/messageTypes';
 import User from '../models/User';
+import Referral from '../models/Referral';
 import { sendTransactionNotification } from '../firebase/notifications';
 import axios from 'axios';
-import { log } from 'console';
 import Transaction from '../models/Transaction';
 
 export const processDeposit = async (req, res) => {
@@ -63,6 +63,13 @@ export const checkBalance = async (req, res) => {
   }
 };
 
+// Reward configuration
+const REWARD_CONFIG = {
+  minDeposit: 500, // Minimum deposit amount to trigger referral reward
+  referrerReward: 1000, // Amount referrer receives
+  refereeBonus: 200, // Bonus amount for the new user (referee)
+};
+
 export const handlePaymentWebhook = async (req, res) => {
   const {
     status,
@@ -108,6 +115,95 @@ export const handlePaymentWebhook = async (req, res) => {
             message: `You have added UGX ${amount.toLocaleString()} to your Matatu Wallet`,
             title: `You've got money!`,
           });
+
+          // ✅ NEW: Check for referral and process reward if applicable
+          try {
+            const user = await User.findOne({ uid: depositResult.userUID });
+            
+            if (user) {
+              console.log(`💰 Checking referral reward for user: ${user.username}`);
+
+              // Find any referral where this user is the registered user and status is waiting_for_deposit
+              const referral = await Referral.findOne({
+                registeredUserId: user._id,
+                status: 'waiting_for_deposit',
+                registered: true
+              }).populate('referrerId');
+
+              if (referral && amount >= REWARD_CONFIG.minDeposit) {
+                console.log(`🎉 Processing referral reward! Deposit: ${amount}, Min required: ${REWARD_CONFIG.minDeposit}`);
+
+                // Update referral status to rewarded
+                referral.status = 'rewarded';
+                referral.addedCredit = amount;
+                referral.rewardAmount = REWARD_CONFIG.referrerReward;
+                referral.rewardedAt = new Date();
+                await referral.save();
+
+                // Reward the referrer
+                const referrer = await User.findByIdAndUpdate(
+                  referral.referrerId,
+                  { $inc: { balance: REWARD_CONFIG.referrerReward } },
+                  { new: true }
+                );
+
+                // Give bonus to the new user (referee)
+                // await User.findByIdAndUpdate(
+                //   user._id,
+                //   { $inc: { balance: REWARD_CONFIG.refereeBonus } },
+                //   { new: true }
+                // );
+
+                console.log(
+                  `✅ Referral rewarded successfully!\n` +
+                  `   Referrer (${referral.referrerAccountId}): +${REWARD_CONFIG.referrerReward}\n` +
+                  `   Referee (${user.accountId}): +${REWARD_CONFIG.refereeBonus}\n` +
+                  `   First deposit: ${amount}`
+                );
+
+                // Send notification to referrer
+                if (referrer) {
+                  await sendTransactionNotification(referrer.uid, {
+                    type: WebSocketMessageType.REFERRAL_REWARDED,
+                    accountId: referrer.accountId,
+                    amount: REWARD_CONFIG.referrerReward,
+                    timestamp: new Date().toISOString(),
+                    message: `You earned ${REWARD_CONFIG.referrerReward} coins from referring ${user.username}!`,
+                    title: 'Referral Reward!',
+                    data: {
+                      type: 'referral',
+                      referredUser: user.username,
+                      rewardAmount: REWARD_CONFIG.referrerReward,
+                    },
+                  });
+                }
+
+                // Send notification to referee about bonus
+                await sendTransactionNotification(depositResult.userUID, {
+                  type: WebSocketMessageType.REFERRAL_BONUS,
+                  accountId: user.accountId,
+                  amount: REWARD_CONFIG.refereeBonus,
+                  timestamp: new Date().toISOString(),
+                  message: `Welcome bonus! You received ${REWARD_CONFIG.refereeBonus} coins for being referred!`,
+                  title: 'Welcome Bonus!',
+                  data: {
+                    type: 'referral_bonus',
+                    bonusAmount: REWARD_CONFIG.refereeBonus,
+                  },
+                });
+
+              } else if (referral && amount < REWARD_CONFIG.minDeposit) {
+                console.log(
+                  `ℹ️ Deposit amount ${amount} is below minimum ${REWARD_CONFIG.minDeposit} for referral reward`
+                );
+              } else {
+                console.log(`ℹ️ No pending referral found for user ${user.username}`);
+              }
+            }
+          } catch (referralError) {
+            console.error('❌ Error processing referral reward:', referralError);
+            // Don't fail the webhook if referral processing fails
+          }
         }
       }
     } else {
@@ -150,99 +246,5 @@ export const handlePaymentWebhook = async (req, res) => {
     }
 
     res.status(500).send('Internal Server Error');
-  }
-};
-/**
- * @desc Initiate mobile money transfer via Flutterwave
- * @route POST /api/transfers
- */
-export const createTransfer = async (req, res) => {
-  try {
-    const { amount, email, msisdn } = req.body;
-
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res
-        .status(404)
-        .json({ status: 'error', message: 'User not found' });
-    }
-
-    const token = await getAccessToken();
-
-    const payload = {
-      action: 'instant',
-      payment_instruction: {
-        source_currency: 'NGN',
-        amount: {
-          applies_to: 'destination_currency',
-          value: amount,
-        },
-        recipient: {
-          name: {
-            first: user.username,
-            last: user.username,
-          },
-          mobile_money: {
-            network: 'MPS',
-            msisdn,
-          },
-        },
-        destination_currency: 'UGX',
-      },
-      type: 'mobile_money',
-      narration: 'UGX MOMO TRANSFER',
-      reference: `REF-${Date.now()}`,
-    };
-
-    const traceId = `trace-${Date.now()}`;
-    const idempotencyKey = `idem-${Date.now()}`;
-
-    // Make API request
-    const response = await axios.post(
-      `${process.env.FLW_BASE_URL}/direct-transfers`,
-      payload,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          'X-Trace-Id': traceId,
-          'X-Idempotency-Key': idempotencyKey,
-        },
-      },
-    );
-
-    const flutterwaveData = response.data?.data;
-
-    // Create transaction record
-    const transaction = new Transaction({
-      transactionId: flutterwaveData?.id,
-      userUID: user._id.toString(),
-      msisdn,
-      amount,
-      currency: flutterwaveData?.destination_currency || 'UGX',
-      provider: flutterwaveData?.recipient?.mobile_money?.network || 'MPS',
-      status:
-        flutterwaveData?.status === 'NEW' ? 'PENDING' : flutterwaveData?.status,
-      type: 'TRANSFER',
-      description: payload.narration,
-      user: user._id,
-    });
-
-    await transaction.save();
-
-    return res.status(200).json({
-      status: 'success',
-      message: 'Transfer initiated',
-      data: flutterwaveData,
-      transaction,
-    });
-  } catch (error) {
-    console.error('Transfer Error:', error?.response?.data || error.message);
-
-    return res.status(error?.response?.status || 500).json({
-      status: 'error',
-      message: error?.response?.data?.message || 'Something went wrong',
-      error: error?.response?.data,
-    });
   }
 };

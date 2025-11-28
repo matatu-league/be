@@ -1,6 +1,12 @@
 import User from '../models/User';
 import AccountCounter from '../models/AccountCounter';
 import Tournament from '../models/Tournament';
+import Referral from '../models/Referral';
+import { 
+  convertToLocalFormat, 
+  processNewUserReferral,
+  detectFraudulentReferrals 
+} from '../utils/referral.util';
 
 export const getNewUsersPerDay = async (req, res) => {
   try {
@@ -141,7 +147,7 @@ export const getTotalUsersStats = async (req, res) => {
         real: realUsers,
         ai: aiUsers,
         active: activeUsers,
-        withoutAvatar: usersWithoutAvatar, // ✅ Added
+        withoutAvatar: usersWithoutAvatar,
         newToday: usersToday,
         newThisWeek: usersThisWeek,
         newThisMonth: usersThisMonth
@@ -206,6 +212,7 @@ export const getUsersWithoutAvatar = async (req, res) => {
     });
   }
 };
+
 // Get users sorted by balance (richest users)
 export const getUsersByBalance = async (req, res) => {
   try {
@@ -298,7 +305,6 @@ async function getTotalStatsData() {
   today.setHours(0, 0, 0, 0);
   const usersToday = await User.countDocuments({ createdAt: { $gte: today } });
 
-  // ✅ Count users without avatar
   const usersWithoutAvatar = await User.countDocuments({
     $or: [
       { avatar: { $exists: false } },
@@ -331,7 +337,7 @@ async function getTotalStatsData() {
     realUsers: totalUsers - aiUsers,
     aiUsers,
     activeUsers,
-    withoutAvatar: usersWithoutAvatar, // ✅ Added
+    withoutAvatar: usersWithoutAvatar,
     newToday: usersToday,
     avgBalance: balanceStats[0]?.avgBalance || 0,
     totalBalance: balanceStats[0]?.totalBalance || 0,
@@ -372,7 +378,7 @@ export const userStatistics = {
   getNewUsersPerDay,
   getTotalUsersStats,
   getUsersByBalance,
-  getUsersWithoutAvatar, // ✅ Added
+  getUsersWithoutAvatar,
   getDashboardStats
 };
 
@@ -436,8 +442,6 @@ export const ensurePublicTournament = async () => {
         },
       });
       console.log('✅ Created public tournament:', publicTournament._id);
-    } else {
-      // console.log('✅ Active public tournament found:', publicTournament._id);
     }
 
     return publicTournament;
@@ -610,7 +614,7 @@ export const getUserTournaments = async (user) => {
   }
 };
 
-const handleNearbyPlayers = async (uid) => {
+const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
   try {
     // Helper function to round points
     const roundPoints = (points) => {
@@ -625,7 +629,26 @@ const handleNearbyPlayers = async (uid) => {
     // Fetch user
     const user = await User.findOne({ uid });
     if (!user) {
-      return { type: 'ERROR', message: 'User not found' };
+      throw new Error('User not found');
+    }
+    
+    // Prepare update object for device info
+    const deviceUpdate = {};
+    if (deviceId) {
+      deviceUpdate.deviceId = deviceId;
+    }
+    if (fcmToken) {
+      deviceUpdate.fcmToken = fcmToken;
+      deviceUpdate.fcmTokenUpdatedAt = new Date();
+    }
+    
+    // Update device info if provided
+    if (Object.keys(deviceUpdate).length > 0) {
+      await User.findOneAndUpdate(
+        { uid },
+        { $set: deviceUpdate },
+        { new: true }
+      );
     }
     
     // Clean up invalid tournament progress and ensure user has default tournament progress
@@ -642,7 +665,7 @@ const handleNearbyPlayers = async (uid) => {
     );
     
     if (currentIndex === -1) {
-      return { type: 'ERROR', message: 'User not found in leaderboard' };
+      throw new Error('User not found in leaderboard');
     }
     
     const position = currentIndex + 1;
@@ -730,11 +753,149 @@ const handleNearbyPlayers = async (uid) => {
   }
 };
 
+// Helper function to validate and process referrals
+const validateAndProcessReferral = async (phoneNumber, userId, deviceId) => {
+  try {
+    if (!phoneNumber) {
+      console.log('⚠️ No phone number provided for referral validation');
+      return { success: false, reason: 'No phone number' };
+    }
+
+    // Convert phone number to local format for matching
+    const localFormat = convertToLocalFormat(phoneNumber);
+    
+    console.log(`🔍 Checking referral for phone: ${localFormat}`);
+
+    // Find pending referral for this phone number
+    const referral = await Referral.findOne({
+      phoneNumber: localFormat,
+      registered: false,
+      status: 'pending'
+    }).populate('referrerId');
+
+    if (!referral) {
+      console.log(`ℹ️ No pending referral found for ${localFormat}`);
+      return { success: false, reason: 'No pending referral found' };
+    }
+
+    console.log(`✅ Found pending referral from user ${referral.referrerAccountId}`);
+
+    // Check for fraud - if same device as referrer
+    if (deviceId && referral.deviceId === deviceId) {
+      console.log(`⚠️ FRAUD DETECTED: Same device used for referral and registration`);
+      
+      await Referral.findByIdAndUpdate(referral._id, {
+        status: 'rejected',
+        rejectionReason: 'Same device used for referral and registration - potential self-referral',
+        registered: false,
+        registeredUserId: userId,
+        registeredAt: new Date()
+      });
+
+      return { 
+        success: false, 
+        reason: 'Fraud detected - same device',
+        fraudDetected: true 
+      };
+    }
+
+    // Perform additional fraud checks
+    if (referral.referrerId) {
+      const fraudCheck = await detectFraudulentReferrals(
+        referral.referrerId._id,
+        deviceId
+      );
+
+      if (fraudCheck.isSuspicious) {
+        console.log(`⚠️ Suspicious referral pattern detected:`, fraudCheck.reasons);
+        
+        await Referral.findByIdAndUpdate(referral._id, {
+          status: 'rejected',
+          rejectionReason: `Suspicious activity: ${fraudCheck.reasons.join('; ')}`,
+          registered: true,
+          registeredUserId: userId,
+          registeredAt: new Date()
+        });
+
+        return { 
+          success: false, 
+          reason: 'Suspicious activity detected',
+          fraudDetected: true,
+          details: fraudCheck.reasons
+        };
+      }
+    }
+
+    // All checks passed - mark as registered and waiting for deposit
+    await Referral.findByIdAndUpdate(referral._id, {
+      registered: true,
+      registeredUserId: userId,
+      registeredAt: new Date(),
+      status: 'waiting_for_deposit',
+      deviceId: deviceId || referral.deviceId
+    });
+
+    console.log(`✅ Referral marked as registered - waiting for first deposit`);
+
+    return { 
+      success: true, 
+      referral,
+      message: 'Referral validated and marked as registered'
+    };
+
+  } catch (error) {
+    console.error('❌ Error validating referral:', error);
+    return { 
+      success: false, 
+      reason: 'Validation error',
+      error: error.message 
+    };
+  }
+};
+
 export const createUser = async (req, res) => {
-  const { uid, username, email, photoURL } = req.body;
+  const { uid, username, email, photoURL, phoneNumber } = req.body;
+  
   try {
     const existing = await User.findOne({ uid });
-    if (existing) return res.status(200).json(existing);
+    if (existing) {
+      console.log(`ℹ️ User ${uid} already exists, returning existing user`);
+      return res.status(200).json(existing);
+    }
+
+    // Check if phone number already exists for a different user
+    if (phoneNumber) {
+      const existingUserWithPhone = await User.findOne({ 
+        phoneNumber: phoneNumber,
+        uid: { $ne: uid }
+      });
+
+      if (existingUserWithPhone) {
+        console.log(`⚠️ Phone number ${phoneNumber} already belongs to user ${existingUserWithPhone.uid}`);
+        return res.status(400).json({
+          success: false,
+          message: 'This phone number is already registered to another account',
+          error: 'PHONE_NUMBER_EXISTS'
+        });
+      }
+    }
+
+    // Check if email already exists for a different user
+    if (email) {
+      const existingUserWithEmail = await User.findOne({ 
+        email: email,
+        uid: { $ne: uid }
+      });
+
+      if (existingUserWithEmail) {
+        console.log(`⚠️ Email ${email} already belongs to user ${existingUserWithEmail.uid}`);
+        return res.status(400).json({
+          success: false,
+          message: 'This email is already registered to another account',
+          error: 'EMAIL_EXISTS'
+        });
+      }
+    }
 
     let counter = await AccountCounter.findOne();
     if (!counter) {
@@ -745,6 +906,9 @@ export const createUser = async (req, res) => {
     counter.lastAccountId = accountId;
     await counter.save();
 
+    // Extract device ID from headers
+    const deviceId = req.headers['x-device-id'] || req.body.deviceId || null;
+
     const newUser = await User.create({
       uid,
       balance: 500,
@@ -752,10 +916,42 @@ export const createUser = async (req, res) => {
       username,
       email,
       photoURL,
+      phoneNumber: phoneNumber || null,
+      deviceId
     });
+
+    console.log(`✅ Created new user: ${username} (${accountId})`);
+
+    // Validate and process referral if phone number exists
+    if (phoneNumber) {
+      const referralResult = await validateAndProcessReferral(
+        phoneNumber, 
+        newUser._id, 
+        deviceId
+      );
+
+      if (referralResult.success) {
+        console.log(`✅ Referral processed successfully for new user ${username}`);
+      } else if (referralResult.fraudDetected) {
+        console.log(`⚠️ Fraud detected during user creation for ${username}`);
+      }
+    }
 
     res.status(201).json(newUser);
   } catch (err) {
+    console.error('❌ Error creating user:', err);
+    
+    // Handle MongoDB duplicate key errors
+    if (err.code === 11000) {
+      const field = Object.keys(err.keyPattern)[0];
+      return res.status(400).json({
+        success: false,
+        message: `This ${field} is already registered to another account`,
+        error: 'DUPLICATE_KEY',
+        field: field
+      });
+    }
+    
     return res
       .status(500)
       .json({ message: 'Error creating user', error: err.message });
@@ -766,13 +962,18 @@ export const getUser = async (req, res) => {
   const uid = req.params.uid || req.user.uid;
 
   try {
-    const user = await handleNearbyPlayers(uid);
+    // Extract device ID and FCM token from headers
+    const deviceId = req.headers['x-device-id'] || null;
+    const fcmToken = req.headers['x-fcm-token'] || null;
+
+    const user = await handleNearbyPlayers(uid, deviceId, fcmToken);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     res.json(user);
   } catch (err) {
+    console.error('❌ Error fetching user:', err);
     return res
-      .status(500)
+      .status(404)
       .json({ message: 'Error fetching user', error: err.message });
   }
 };
@@ -788,6 +989,7 @@ export const deleteUser = async (req, res) => {
       return res.json({ success: true, message: 'User account deleted' });
     }
   } catch (err) {
+    console.error('❌ Error deleting user:', err);
     return res
       .status(500)
       .json({ message: 'Error deleting user', error: err.message });
@@ -868,6 +1070,43 @@ export const updateUser = async (req, res) => {
   try {
     console.log('Updating user with data:', updateData);
 
+    // Extract device ID from headers or body
+    const deviceId = req.headers['x-device-id'] || updateData.deviceId || null;
+
+    // Check if phone number is being updated and if it belongs to another user
+    if (updateData.phoneNumber) {
+      const existingUserWithPhone = await User.findOne({ 
+        phoneNumber: updateData.phoneNumber,
+        uid: { $ne: uid } // Different UID
+      });
+
+      if (existingUserWithPhone) {
+        console.log(`⚠️ Phone number ${updateData.phoneNumber} already belongs to user ${existingUserWithPhone.uid}`);
+        return res.status(400).json({
+          success: false,
+          message: 'This phone number is already registered to another account',
+          error: 'PHONE_NUMBER_EXISTS'
+        });
+      }
+    }
+
+    // Check if email is being updated and if it belongs to another user
+    if (updateData.email) {
+      const existingUserWithEmail = await User.findOne({ 
+        email: updateData.email,
+        uid: { $ne: uid } // Different UID
+      });
+
+      if (existingUserWithEmail) {
+        console.log(`⚠️ Email ${updateData.email} already belongs to user ${existingUserWithEmail.uid}`);
+        return res.status(400).json({
+          success: false,
+          message: 'This email is already registered to another account',
+          error: 'EMAIL_EXISTS'
+        });
+      }
+    }
+
     // Try to update user first
     let user = await User.findOneAndUpdate({ uid }, updateData, { new: true });
 
@@ -890,13 +1129,62 @@ export const updateUser = async (req, res) => {
         uid,
         accountId,
         balance: 500,
+        deviceId,
         ...updateData,
       });
+
+      console.log(`✅ Created new user via update: ${user.username} (${accountId})`);
+
+      // Validate and process referral for newly created user
+      if (updateData.phoneNumber) {
+        const referralResult = await validateAndProcessReferral(
+          updateData.phoneNumber, 
+          user._id, 
+          deviceId
+        );
+
+        if (referralResult.success) {
+          console.log(`✅ Referral processed successfully for new user ${user.username}`);
+        } else if (referralResult.fraudDetected) {
+          console.log(`⚠️ Fraud detected during user update/creation for ${user.username}`);
+        }
+      }
+    } else {
+      console.log(`✅ Updated existing user: ${user.username}`);
+
+      // Check if this is a new phone number being added or changed
+      if (updateData.phoneNumber && updateData.phoneNumber !== user.phoneNumber) {
+        console.log(`📱 Phone number updated, checking for referral`);
+        
+        const referralResult = await validateAndProcessReferral(
+          updateData.phoneNumber, 
+          user._id, 
+          deviceId
+        );
+
+        if (referralResult.success) {
+          console.log(`✅ Referral processed successfully for updated user ${user.username}`);
+        } else if (referralResult.fraudDetected) {
+          console.log(`⚠️ Fraud detected during phone number update for ${user.username}`);
+        }
+      }
     }
 
     res.json({ success: true, user });
   } catch (err) {
     console.error('Error updating/creating user:', err);
+    
+    // Handle MongoDB duplicate key errors
+    if (err.code === 11000) {
+      const field = Object.keys(err.keyPattern)[0];
+      return res.status(400).json({
+        success: false,
+        message: `This ${field} is already registered to another account`,
+        error: 'DUPLICATE_KEY',
+        field: field
+      });
+    }
+    
     res.status(500).json({
       message: 'Error updating or creating user',
       error: err.message,

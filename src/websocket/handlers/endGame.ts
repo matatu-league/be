@@ -27,7 +27,7 @@ const GAME_TYPES = {
   BATTLE: 'BATTLE',
 } as const;
 
-const SPECIAL_GAME_AMOUNT = 25;
+const SPECIAL_GAME_AMOUNT = 50;
 const AI_POINTS_REWARD = 1; // Points awarded to AI bots
 
 // ============================================

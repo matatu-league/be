@@ -1,392 +1,616 @@
 import { Request, Response } from 'express';
-import User from '../models/User';
+import mongoose from 'mongoose';
 import Referral from '../models/Referral';
+import User from '../models/User';
+import { sendMessage } from '../services/payments/sms';
+import { 
+  validateReferralCreation, 
+  detectFraudulentReferrals, 
+  getReferralAnalytics, 
+  convertToMSISDN,
+  convertToLocalFormat,
+  validatePhoneNumber
+} from '../utils/referral.util';
 
-/**
- * POST /api/referral/apply
- * @desc Apply a referral code (referrer's accountId) - Auto-reject suspicious referrals
- */
-export const applyReferral = async (req: Request, res: Response) => {
+
+
+// Get player referrals by accountId with stats
+export const getPlayerReferrals = async (req: Request, res: Response) => {
   try {
-    const { referredAccountId, referrerAccountId, deviceId } = req.body;
-    const ipAddress = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    const { accountId } = req.user;
 
-    // 1️⃣ Ensure both exist
-    const referrer = await User.findOne({ accountId: referrerAccountId });
-    const referred = await User.findOne({ accountId: referredAccountId });
-
-    if (!referrer || !referred) {
-      return res.status(400).json({ message: 'Invalid accounts provided.' });
-    }
-
-    // 2️⃣ Prevent self-referral
-    if (referrer.accountId === referred.accountId) {
-      return res.status(400).json({ message: 'You cannot refer yourself.' });
-    }
-
-    // 3️⃣ Check if referred user was already referred
-    const existingReferral = await Referral.findOne({
-      referredAccountId: referred.accountId,
-    });
-    if (existingReferral) {
-      return res.status(400).json({ message: 'Referral already applied.' });
-    }
-
-    // 4️⃣ Check for suspicious activity - Auto-reject if detected
-    const countSameIP = await Referral.countDocuments({
-      referrerAccountId,
-      ipAddress,
-    });
-    const countSameDevice = await Referral.countDocuments({
-      referrerAccountId,
-      deviceId,
-    });
-
-    let status = 'pending';
-    let autoRejected = false;
-
-    // Auto-reject if too many referrals from same IP or device
-    if (countSameIP > 3 || countSameDevice > 1) {
-      status = 'rejected';
-      autoRejected = true;
-    }
-
-    // 5️⃣ Create referral (will be rejected if suspicious)
-    const referral = await Referral.create({
-      referrerAccountId,
-      referredAccountId,
-      ipAddress: ipAddress?.toString() || '',
-      deviceId: deviceId || '',
-      status,
-    });
-
-    if (autoRejected) {
-      return res.status(201).json({
-        message: 'Referral automatically rejected due to suspicious activity.',
-        referral,
-        autoRejected: true,
+    // Find the user
+    const user = await User.findOne({ accountId: Number(accountId) });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found',
       });
     }
 
-    res.status(201).json({
-      message: 'Referral applied successfully and pending verification.',
-      referral,
-      autoRejected: false,
+    // Get all referrals for this user
+    const referrals = await Referral.find({ referrerId: user._id })
+      .populate('registeredUserId', 'username accountId photoURL')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    // Calculate stats
+    const stats = {
+      totalReferrals: referrals.length,
+      approved: referrals.filter((r) => r.status === 'rewarded').length,
+      pending: referrals.filter((r) => r.status === 'pending').length,
+      waitingForDeposit: referrals.filter(
+        (r) => r.status === 'waiting_for_deposit'
+      ).length,
+      rejected: referrals.filter((r) => r.status === 'rejected').length,
+      totalEarnings: referrals.reduce((sum, r) => sum + (r.rewardAmount || 0), 0),
+      registered: referrals.filter((r) => r.registered).length,
+    };
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        referrals,
+        stats,
+      },
     });
-  } catch (err) {
-    console.error('Referral error:', err);
-    res.status(500).json({ message: 'Server error applying referral.' });
+  } catch (error) {
+    console.error('Error fetching player referrals:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to fetch referrals',
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
   }
 };
 
-/**
- * POST /api/referral/verify
- * @desc Verify and reward referrals (e.g., after certain condition)
- */
-export const verifyReferral = async (req: Request, res: Response) => {
+// Send referral request via SMS
+export const sendReferralRequest = async (req: Request, res: Response) => {
   try {
-    const { referredAccountId } = req.body;
+    const { accountId } = req.user;
+    const { phoneNumbers } = req.body;
 
-    const referral = await Referral.findOne({
-      referredAccountId,
-      status: 'pending',
+    // Validate input
+    if (!phoneNumbers || !Array.isArray(phoneNumbers) || phoneNumbers.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone numbers array is required',
+      });
+    }
+
+    // Find the referrer
+    const referrer = await User.findOne({ accountId: Number(accountId) });
+    if (!referrer) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found',
+      });
+    }
+
+    // Capture device ID
+    const deviceId = req.headers['x-device-id'] || req.body.deviceId || '';
+
+    // Create referral message with username
+    const referralMessage = `Hey! ${referrer.username || 'Your friend'} invited you to join Matatu League and get bonus coins! Use code: ${referrer.accountId}. Download: [APP_LINK]`;
+
+    // Step 1: Convert all phone numbers to local format and check for duplicates
+    const normalizedPhones = phoneNumbers.map((phone: string) => {
+      const msisdn = convertToMSISDN(phone);
+      const localFormat = convertToLocalFormat(msisdn);
+      return {
+        original: phone,
+        msisdn,
+        localFormat,
+      };
     });
+
+    // Check for existing referrals for this referrer with these phone numbers
+    const localFormats = normalizedPhones.map((p) => p.localFormat);
+    const existingReferrals = await Referral.find({
+      referrerId: referrer._id,
+      phoneNumber: { $in: localFormats },
+    }).select('phoneNumber');
+
+    const existingPhoneSet = new Set(existingReferrals.map((r) => r.phoneNumber));
+
+    // Process each phone number: validate and create referral
+    const referralPromises = normalizedPhones.map(async (phoneData) => {
+      try {
+        const { original, msisdn, localFormat } = phoneData;
+
+        // Check if this phone number already exists for this referrer
+        if (existingPhoneSet.has(localFormat)) {
+          return {
+            phoneNumber: original,
+            localFormat,
+            success: false,
+            status: 'duplicate',
+            rejectionReason: 'Phone number already referred by this user',
+            message: 'Duplicate referral - already exists',
+            smsSent: false,
+          };
+        }
+
+        // Step 2: Validate phone number with API
+        let phoneValidationError = null;
+        try {
+          await validatePhoneNumber(msisdn);
+        } catch (validationError) {
+          phoneValidationError = validationError instanceof Error 
+            ? validationError.message 
+            : 'Phone validation failed';
+        }
+
+        // Step 3: Check business logic validation (limits, etc.)
+        let businessValidationError = null;
+        let businessValidation = { isValid: true, reasons: [] };
+        
+        try {
+          businessValidation = await validateReferralCreation(
+            referrer._id,
+            localFormat,
+            deviceId as string
+          );
+          
+          if (!businessValidation.isValid) {
+            businessValidationError = businessValidation.reasons.join(', ');
+          }
+        } catch (error) {
+          businessValidationError = error instanceof Error 
+            ? error.message 
+            : 'Business validation failed';
+        }
+
+        // Determine overall status and rejection reason
+        let status: 'pending' | 'rejected' = 'pending';
+        let rejectionReason: string | undefined = undefined;
+
+        if (phoneValidationError || businessValidationError) {
+          status = 'rejected';
+          const reasons = [phoneValidationError, businessValidationError]
+            .filter(Boolean)
+            .join('; ');
+          rejectionReason = reasons;
+        }
+
+        // Step 4: Create referral record (even if validation failed)
+        const referral = await Referral.create({
+          referrerId: referrer._id,
+          referrerAccountId: referrer.accountId,
+          phoneNumber: localFormat, // Store in DB with 0...
+          sourceOfReference: 'sms',
+          status,
+          rejectionReason,
+          deviceId,
+          smsSent: false,
+          smsError: null,
+        });
+
+        // Step 5: Send SMS if status is pending
+        let smsSent = false;
+        let smsError = null;
+
+        if (status === 'pending') {
+          try {
+            await sendMessage({
+              to: original, // Send to original format
+              message: referralMessage,
+            });
+            smsSent = true;
+            
+            // Update referral with SMS success
+            await Referral.findByIdAndUpdate(referral._id, {
+              smsSent: true,
+            });
+          } catch (smsErr) {
+            console.error(`SMS sending error for ${original}:`, smsErr);
+            smsError = smsErr instanceof Error ? smsErr.message : 'SMS sending failed';
+            
+            // Update referral with SMS failure
+            await Referral.findByIdAndUpdate(referral._id, {
+              smsSent: false,
+              smsError: smsError,
+            });
+          }
+        }
+
+        return {
+          phoneNumber: original,
+          localFormat,
+          success: status === 'pending',
+          status,
+          rejectionReason,
+          referralId: referral._id,
+          smsSent,
+          smsError,
+          message: status === 'pending' 
+            ? (smsSent ? 'Referral created and SMS sent successfully' : `Referral created but SMS failed: ${smsError}`)
+            : `Referral rejected: ${rejectionReason}`,
+        };
+      } catch (error) {
+        // Check if it's a duplicate key error from MongoDB
+        if (error.code === 11000 || error.message?.includes('duplicate')) {
+          console.log('===vv====', error.message);
+    
+          return {
+            phoneNumber: phoneData.original,
+            localFormat: phoneData.localFormat,
+            success: false,
+            status: 'duplicate',
+            rejectionReason: 'Phone number already referred by this user',
+            message: 'Duplicate referral - already exists',
+            smsSent: false,
+          };
+        }
+
+        // If we fail to create the referral record itself, try one more time with rejected status
+        try {
+          const fallbackReason = error instanceof Error 
+            ? error.message 
+            : 'Failed to create referral';
+
+          const referral = await Referral.create({
+            referrerId: referrer._id,
+            referrerAccountId: referrer.accountId,
+            phoneNumber: phoneData.localFormat,
+            sourceOfReference: 'sms',
+            status: 'rejected',
+            rejectionReason: fallbackReason,
+            deviceId,
+            smsSent: false,
+            smsError: null,
+          });
+
+          return {
+            phoneNumber: phoneData.original,
+            localFormat: phoneData.localFormat,
+            success: false,
+            status: 'rejected',
+            rejectionReason: fallbackReason,
+            referralId: referral._id,
+            smsSent: false,
+            message: `Referral rejected: ${fallbackReason}`,
+          };
+        } catch (finalError) {
+          // Check again for duplicate error
+          if (finalError.code === 11000 || finalError.message?.includes('duplicate')) {
+            console.log('=======', finalError.message);
+            
+            return {
+              phoneNumber: phoneData.original,
+              localFormat: phoneData.localFormat,
+              success: false,
+              status: 'duplicate',
+              rejectionReason: 'Phone number already referred by this user',
+              message: 'Duplicate referral - already exists',
+              smsSent: false,
+            };
+          }
+
+          // Absolute last resort - couldn't even create a rejected record
+          return {
+            phoneNumber: phoneData.original,
+            success: false,
+            status: 'failed',
+            message: finalError instanceof Error 
+              ? finalError.message 
+              : 'Critical error: could not create referral record',
+            smsSent: false,
+          };
+        }
+      }
+    });
+
+    const referralResults = await Promise.all(referralPromises);
+
+    // Categorize results
+    const successCount = referralResults.filter((r) => r.status === 'pending').length;
+    const rejectedCount = referralResults.filter((r) => r.status === 'rejected').length;
+    const duplicateCount = referralResults.filter((r) => r.status === 'duplicate').length;
+    const failedCount = referralResults.filter((r) => r.status === 'failed').length;
+    const smsSentCount = referralResults.filter((r) => r.smsSent).length;
+    const smsFailedCount = referralResults.filter((r) => r.status === 'pending' && !r.smsSent).length;
+
+    return res.status(200).json({
+      success: true,
+      message: 'Referral requests processed',
+      data: {
+        totalRequested: phoneNumbers.length,
+        successful: successCount,
+        rejected: rejectedCount,
+        duplicates: duplicateCount,
+        failed: failedCount,
+        smsSent: smsSentCount,
+        smsFailed: smsFailedCount,
+        referralResults,
+      },
+    });
+  } catch (error) {
+    console.error('Error sending referral request:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to send referral requests',
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+// Create a new referral manually
+export const createReferral = async (req: Request, res: Response) => {
+  try {
+    const { accountId } = req.params;
+    const { phoneNumber, sourceOfReference = 'direct' } = req.body;
+
+    if (!phoneNumber) {
+      return res.status(400).json({
+        success: false,
+        message: 'Phone number is required',
+      });
+    }
+
+    const referrer = await User.findOne({ accountId: Number(accountId) });
+    if (!referrer) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found',
+      });
+    }
+
+    // Check if referral already exists
+    const existingReferral = await Referral.findOne({
+      referrerId: referrer._id,
+      phoneNumber,
+    });
+
+    if (existingReferral) {
+      return res.status(400).json({
+        success: false,
+        message: 'Referral already exists for this phone number',
+      });
+    }
+
+    // Capture device ID (IP address validation removed)
+    const deviceId = req.headers['x-device-id'] || req.body.deviceId || '';
+
+    const referral = await Referral.create({
+      referrerId: referrer._id,
+      referrerAccountId: referrer.accountId,
+      phoneNumber,
+      sourceOfReference,
+      deviceId,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Referral created successfully',
+      data: referral,
+    });
+  } catch (error) {
+    console.error('Error creating referral:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to create referral',
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+// Update referral status
+export const updateReferralStatus = async (req: Request, res: Response) => {
+  try {
+    const { referralId } = req.params;
+    const { status, rejectionReason, rewardAmount, addedCredit } = req.body;
+
+    const referral = await Referral.findById(referralId);
     if (!referral) {
-      return res.status(404).json({ message: 'Referral not found or already processed.' });
+      return res.status(404).json({
+        success: false,
+        message: 'Referral not found',
+      });
     }
 
-    const referrer = await User.findOne({ accountId: referral.referrerAccountId });
-    const referred = await User.findOne({ accountId: referral.referredAccountId });
+    // Update referral
+    referral.status = status || referral.status;
+    if (rejectionReason) referral.rejectionReason = rejectionReason;
+    if (addedCredit !== undefined) referral.addedCredit = addedCredit;
+    if (rewardAmount !== undefined) referral.rewardAmount = rewardAmount;
 
-    if (!referrer || !referred) {
-      return res.status(400).json({ message: 'Invalid referral users.' });
+    // Set rewarded date if status is rewarded
+    if (status === 'rewarded' && !referral.rewardedAt) {
+      referral.rewardedAt = new Date();
+
+      // Update referrer's balance
+      if (rewardAmount > 0) {
+        await User.findByIdAndUpdate(referral.referrerId, {
+          $inc: { balance: rewardAmount },
+        });
+      }
     }
 
-    // Reward logic
-    const referrerReward = 1000;
-    const referredReward = 50;
-
-    referrer.balance += referrerReward;
-    referred.balance += referredReward;
-
-    await referrer.save();
-    await referred.save();
-
-    referral.status = 'approved';
-    referral.rewardGiven = true;
     await referral.save();
 
-    res.status(200).json({ 
-      message: 'Referral verified and rewards added.',
-      referrerReward,
-      referredReward,
-      referral,
+    return res.status(200).json({
+      success: true,
+      message: 'Referral updated successfully',
+      data: referral,
     });
-  } catch (err) {
-    console.error('Verify referral error:', err);
-    res.status(500).json({ message: 'Server error verifying referral.' });
+  } catch (error) {
+    console.error('Error updating referral:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update referral',
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
   }
 };
 
-/**
- * POST /api/referral/reject
- * @desc Manually reject a referral
- */
-export const rejectReferral = async (req: Request, res: Response) => {
+// Mark referral as registered (called when referred user signs up)
+export const markReferralRegistered = async (
+  phoneNumber: string,
+  userId: mongoose.Types.ObjectId
+) => {
   try {
-    const { referredAccountId, reason } = req.body;
-
     const referral = await Referral.findOne({
-      referredAccountId,
-      status: 'pending',
+      phoneNumber,
+      registered: false,
     });
 
-    if (!referral) {
-      return res.status(404).json({ message: 'Referral not found or already processed.' });
+    if (referral) {
+      referral.registered = true;
+      referral.registeredUserId = userId;
+      referral.registeredAt = new Date();
+      referral.status = 'waiting_for_deposit';
+      await referral.save();
+
+      return referral;
     }
 
-    referral.status = 'rejected';
-    await referral.save();
-
-    res.status(200).json({ 
-      message: 'Referral rejected.',
-      reason: reason || 'Failed verification requirements',
-      referral,
-    });
-  } catch (err) {
-    console.error('Reject referral error:', err);
-    res.status(500).json({ message: 'Server error rejecting referral.' });
+    return null;
+  } catch (error) {
+    console.error('Error marking referral as registered:', error);
+    return null;
   }
 };
 
-/**
- * GET /api/referral/stats/:accountId
- * @desc Fetch comprehensive referral statistics with full referral list
- */
+// Get referral stats for dashboard
 export const getReferralStats = async (req: Request, res: Response) => {
   try {
     const { accountId } = req.params;
 
-    // Validate accountId
-    const accountIdNum = parseInt(accountId);
-    if (isNaN(accountIdNum)) {
-      return res.status(400).json({ message: 'Invalid account ID.' });
-    }
-
-    // Fetch all referrals for this user
-    const referrals = await Referral.find({ referrerAccountId: accountIdNum })
-      .sort({ createdAt: -1 });
-
-    // Get referred users details
-    const referredAccountIds = referrals.map(r => r.referredAccountId);
-    const referredUsers = await User.find({ 
-      accountId: { $in: referredAccountIds } 
-    }).select('accountId username');
-
-    // Create a map for quick lookup
-    const userMap = new Map();
-    referredUsers.forEach(user => {
-      userMap.set(user.accountId, user.username);
-    });
-
-    // Calculate totals
-    const totalReferrals = referrals.length;
-    const approvedReferrals = referrals.filter(r => r.status === 'approved');
-    const rejectedReferrals = referrals.filter(r => r.status === 'rejected');
-    const pendingReferrals = referrals.filter(r => r.status === 'pending');
-
-    // Calculate total revenue (1000 per approved referral)
-    const REFERRER_REWARD = 1000;
-    const totalRevenue = approvedReferrals.filter(r => r.rewardGiven).length * REFERRER_REWARD;
-
-    // Build detailed referral list with username, status, and amount earned
-    const referralList = referrals.map(referral => {
-      const username = userMap.get(referral.referredAccountId) || 'Unknown User';
-      const amountEarned = (referral.status === 'approved' && referral.rewardGiven) ? REFERRER_REWARD : 0;
-      
-      return {
-        id: referral._id,
-        username,
-        status: referral.status,
-        amountEarned,
-        createdAt: referral.createdAt,
-      };
-    });
-
-    res.status(200).json({
-      success: true,
-      stats: {
-        totalReferrals,
-        approvedCount: approvedReferrals.length,
-        rejectedCount: rejectedReferrals.length,
-        pendingCount: pendingReferrals.length,
-        totalRevenue,
-      },
-      referrals: referralList,
-    });
-  } catch (err) {
-    console.error('Referral stats error:', err);
-    res.status(500).json({ 
-      success: false,
-      message: 'Server error fetching referral stats.' 
-    });
-  }
-};
-
-/**
- * GET /api/referral/my-referrals/:accountId
- * @desc Get simplified list of user's referrals with optional status filter
- */
-export const getMyReferrals = async (req: Request, res: Response) => {
-  try {
-    const { accountId } = req.params;
-    const { status } = req.query;
-
-    const accountIdNum = parseInt(accountId);
-    if (isNaN(accountIdNum)) {
-      return res.status(400).json({ message: 'Invalid account ID.' });
-    }
-
-    const query: any = { referrerAccountId: accountIdNum };
-    if (status && ['pending', 'approved', 'rejected'].includes(status as string)) {
-      query.status = status;
-    }
-
-    const referrals = await Referral.find(query)
-      .sort({ createdAt: -1 })
-      .limit(100);
-
-    const referredAccountIds = referrals.map(r => r.referredAccountId);
-    const referredUsers = await User.find({ 
-      accountId: { $in: referredAccountIds } 
-    }).select('accountId username');
-
-    const userMap = new Map();
-    referredUsers.forEach(user => {
-      userMap.set(user.accountId, user.username);
-    });
-
-    const REFERRER_REWARD = 1000;
-    const referralsList = referrals.map(referral => ({
-      id: referral._id,
-      username: userMap.get(referral.referredAccountId) || 'Unknown User',
-      status: referral.status,
-      amountEarned: (referral.status === 'approved' && referral.rewardGiven) ? REFERRER_REWARD : 0,
-      createdAt: referral.createdAt,
-    }));
-
-    res.status(200).json({
-      success: true,
-      count: referrals.length,
-      referrals: referralsList,
-    });
-  } catch (err) {
-    console.error('Get referrals error:', err);
-    res.status(500).json({ 
-      success: false,
-      message: 'Server error fetching referrals.' 
-    });
-  }
-};
-
-/**
- * GET /api/referral/revenue/:accountId
- * @desc Get detailed revenue breakdown from referrals
- */
-export const getReferralRevenue = async (req: Request, res: Response) => {
-  try {
-    const { accountId } = req.params;
-
-    const accountIdNum = parseInt(accountId);
-    if (isNaN(accountIdNum)) {
-      return res.status(400).json({ message: 'Invalid account ID.' });
-    }
-
-    const approvedReferrals = await Referral.find({ 
-      referrerAccountId: accountIdNum,
-      status: 'approved',
-    }).sort({ createdAt: 1 });
-
-    const REFERRER_REWARD = 1000;
-    const paidReferrals = approvedReferrals.filter(r => r.rewardGiven);
-    const unpaidReferrals = approvedReferrals.filter(r => !r.rewardGiven);
-
-    const totalRevenue = paidReferrals.length * REFERRER_REWARD;
-    const pendingRevenue = unpaidReferrals.length * REFERRER_REWARD;
-
-    // Revenue by month
-    const revenueByMonth = paidReferrals.reduce((acc: any, referral) => {
-      const month = new Date(referral.createdAt).toISOString().slice(0, 7);
-      if (!acc[month]) {
-        acc[month] = { revenue: 0, count: 0 };
-      }
-      acc[month].revenue += REFERRER_REWARD;
-      acc[month].count += 1;
-      return acc;
-    }, {});
-
-    res.status(200).json({
-      success: true,
-      summary: {
-        totalRevenue,
-        pendingRevenue,
-        totalPotential: totalRevenue + pendingRevenue,
-        totalApprovedReferrals: approvedReferrals.length,
-        paidReferrals: paidReferrals.length,
-        unpaidReferrals: unpaidReferrals.length,
-        averageRewardPerReferral: REFERRER_REWARD,
-      },
-      breakdown: {
-        byMonth: revenueByMonth,
-      },
-      recentPayouts: paidReferrals.slice(-10).reverse().map(r => ({
-        id: r._id,
-        referredAccountId: r.referredAccountId,
-        reward: REFERRER_REWARD,
-        paidAt: r.updatedAt,
-      })),
-    });
-  } catch (err) {
-    console.error('Revenue stats error:', err);
-    res.status(500).json({ 
-      success: false,
-      message: 'Server error fetching revenue stats.' 
-    });
-  }
-};
-
-/**
- * GET /api/referral/code/:accountId
- * @desc Get user's referral code/link
- */
-export const getReferralCode = async (req: Request, res: Response) => {
-  try {
-    const { accountId } = req.params;
-
-    const accountIdNum = parseInt(accountId);
-    if (isNaN(accountIdNum)) {
-      return res.status(400).json({ message: 'Invalid account ID.' });
-    }
-
-    const user = await User.findOne({ accountId: accountIdNum });
+    const user = await User.findOne({ accountId: Number(accountId) });
     if (!user) {
-      return res.status(404).json({ message: 'User not found.' });
+      return res.status(404).json({
+        success: false,
+        message: 'User not found',
+      });
     }
 
-    const referralCode = accountIdNum.toString();
-    const referralLink = `${req.protocol}://${req.get('host')}/signup?ref=${referralCode}`;
+    const stats = await Referral.aggregate([
+      { $match: { referrerId: user._id } },
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 },
+          totalEarnings: { $sum: '$rewardAmount' },
+        },
+      },
+    ]);
 
-    res.status(200).json({
-      success: true,
-      referralCode,
-      referralLink,
-      accountId: accountIdNum,
+    const formattedStats = {
+      total: 0,
+      pending: 0,
+      waiting_for_deposit: 0,
+      rejected: 0,
+      rewarded: 0,
+      totalEarnings: 0,
+    };
+
+    stats.forEach((stat) => {
+      formattedStats.total += stat.count;
+      formattedStats[stat._id as keyof typeof formattedStats] = stat.count;
+      formattedStats.totalEarnings += stat.totalEarnings || 0;
     });
-  } catch (err) {
-    console.error('Get referral code error:', err);
-    res.status(500).json({ 
+
+    return res.status(200).json({
+      success: true,
+      data: formattedStats,
+    });
+  } catch (error) {
+    console.error('Error fetching referral stats:', error);
+    return res.status(500).json({
       success: false,
-      message: 'Server error fetching referral code.' 
+      message: 'Failed to fetch referral stats',
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+// Delete a referral
+export const deleteReferral = async (req: Request, res: Response) => {
+  try {
+    const { referralId } = req.params;
+
+    const referral = await Referral.findByIdAndDelete(referralId);
+    if (!referral) {
+      return res.status(404).json({
+        success: false,
+        message: 'Referral not found',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Referral deleted successfully',
+    });
+  } catch (error) {
+    console.error('Error deleting referral:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to delete referral',
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+// Check for fraudulent referral patterns (IP validation removed)
+export const checkFraudulentPatterns = async (req: Request, res: Response) => {
+  try {
+    const { accountId } = req.params;
+
+    const user = await User.findOne({ accountId: Number(accountId) });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found',
+      });
+    }
+
+    // Get current user's device ID only (no IP)
+    const currentUserDeviceId = req.headers['x-device-id'] || '';
+
+    const fraudCheck = await detectFraudulentReferrals(
+      user._id,
+      currentUserDeviceId as string
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: fraudCheck,
+    });
+  } catch (error) {
+    console.error('Error checking fraudulent patterns:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to check fraudulent patterns',
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+// Get referral analytics (IP, Device, Source breakdown)
+export const getReferralAnalyticsData = async (req: Request, res: Response) => {
+  try {
+    const { accountId } = req.params;
+
+    const user = await User.findOne({ accountId: Number(accountId) });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found',
+      });
+    }
+
+    const analytics = await getReferralAnalytics(user._id);
+
+    return res.status(200).json({
+      success: true,
+      data: analytics,
+    });
+  } catch (error) {
+    console.error('Error getting referral analytics:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to get referral analytics',
+      error: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 };

@@ -69,8 +69,67 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
   gameStates.delete(gameId);
 };
 
+// Helper to clean up stale pending requests for a player
+const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
+  const now = Date.now();
+  const REQUEST_EXPIRATION_TIME = 10000; // 10 seconds
+  let cleanedCount = 0;
+
+  for (const [reqId, request] of pendingRequests.entries()) {
+    const isInvolvedInRequest = 
+      request.user.uid === userId || 
+      request.opponent.uid === userId;
+    
+    if (isInvolvedInRequest) {
+      const requestAge = now - request.timestamp;
+      
+      // Clean up if expired or if explicitly requested
+      if (requestAge > REQUEST_EXPIRATION_TIME || reason === 'force') {
+        if (request.timeout) {
+          clearTimeout(request.timeout);
+        }
+        pendingRequests.delete(reqId);
+        cleanedCount++;
+        console.log(`Cleaned up stale request ${reqId} for user ${userId}: ${reason}`);
+      }
+    }
+  }
+
+  if (cleanedCount > 0) {
+    console.log(`Total stale requests cleaned for ${userId}: ${cleanedCount}`);
+  }
+
+  return cleanedCount;
+};
+
+// Helper to clean up all requests between two players
+const cleanupRequestsBetweenPlayers = (userId: string, opponentId: string) => {
+  let cleanedCount = 0;
+
+  for (const [reqId, request] of pendingRequests.entries()) {
+    const isRequestBetweenPlayers = 
+      (request.user.uid === userId && request.opponent.uid === opponentId) ||
+      (request.user.uid === opponentId && request.opponent.uid === userId);
+    
+    if (isRequestBetweenPlayers) {
+      if (request.timeout) {
+        clearTimeout(request.timeout);
+      }
+      pendingRequests.delete(reqId);
+      cleanedCount++;
+      console.log(`Cleaned up request ${reqId} between ${userId} and ${opponentId}`);
+    }
+  }
+
+  return cleanedCount;
+};
+
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const { user, opponent, gameType, tournamentId, stake } = data;
+
+  // Clean up any stale requests for both players first
+  cleanupStaleRequests(user.uid);
+  cleanupStaleRequests(opponent.uid);
 
   // FIRST CHECK: Validate balances before anything else
   let requiredAmount = stake.amount;
@@ -284,14 +343,17 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       clearTimeout(existingRequest.timeout);
     }
 
+    // Clean up ALL pending requests between these two players before accepting
+    // This ensures no stale requests remain
+    const cleanedCount = cleanupRequestsBetweenPlayers(user.uid, opponent.uid);
+    console.log(`Cleaned up ${cleanedCount} pending requests between players before auto-accept`);
+
     await handleGameRequestAccepted({
       ws,
       data: {
         requestId: existingRequest.id,
       },
     });
-
-    pendingRequests.delete(existingRequest.id);
 
     console.log(`Auto-accepted mutual request (ID: ${existingRequest.id})`);
     return;
@@ -302,6 +364,14 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   // Create pending request for non-battle games
   if (gameType !== GAME_TYPES.BATTLE) {
+    const expiryTimeout = setTimeout(() => {
+      const request = pendingRequests.get(requestId);
+      if (request) {
+        pendingRequests.delete(requestId);
+        console.log(`Request ${requestId} expired and was cleaned up`);
+      }
+    }, 10000);
+
     pendingRequests.set(requestId, {
       user,
       opponent,
@@ -309,7 +379,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       tournamentId,
       gameType,
       timestamp: Date.now(),
-      timeout: null,
+      timeout: expiryTimeout,
     });
   }
 

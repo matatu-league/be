@@ -33,7 +33,7 @@ const AI_USERS_CONFIG = [
     avatar: 2,
     phoneNumber: '+1234567894',
     balance: 1000,
-    stakeAmount: 25,
+    stakeAmount: 50,
   },
 ];
 
@@ -67,7 +67,7 @@ const fetchPrizeLevels = async (): Promise<any[]> => {
       // Fallback to basic stakes if no prize data exists
       cachedPrizeLevels = [
         { amount: 0, charge: 0, points: 0, name: 'Free Stakes' },
-        { amount: 25, charge: 0, points: 0, name: 'Basic Stakes' },
+        { amount: 50, charge: 0, points: 0, name: 'Basic Stakes' },
       ];
       return cachedPrizeLevels;
     }
@@ -76,7 +76,7 @@ const fetchPrizeLevels = async (): Promise<any[]> => {
     // Return fallback stakes on error
     return [
       { amount: 0, charge: 0, points: 0, name: 'Free Stakes' },
-      { amount: 25, charge: 0, points: 0, name: 'Basic Stakes' },
+      { amount: 50, charge: 0, points: 0, name: 'Basic Stakes' },
     ];
   }
 };

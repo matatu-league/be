@@ -3,7 +3,7 @@ import axios from 'axios';
 export const sendMessage = async (sms) => {
   const recipientsArray = Array.isArray(sms.to) ? sms.to : [sms.to];
 
-  const { port7, port8 } = recipientsArray.reduce(
+  const { port5, port8 } = recipientsArray.reduce(
     (acc, num) => {
       console.log('====num===', num);
       let clean = num?.trim();
@@ -11,21 +11,21 @@ export const sendMessage = async (sms) => {
       else if (clean.startsWith('256')) clean = '0' + clean.slice(3);
 
       if (clean.match(/^(075|070|074|020)/)) acc.port8.push(clean);
-      else acc.port7.push(clean);
+      else acc.port5.push(clean);
 
       return acc;
     },
-    { port7: [], port8: [] },
+    { port5: [], port8: [] },
   );
 
   const requests = [];
 
-  if (port7.length > 0) {
+  if (port5.length > 0) {
     requests.push(
       axios.post(
-        `${process.env.SMS_URL}&recipients=${port7.join(
+        `${process.env.SMS_URL}&recipients=${port5.join(
           ',',
-        )}&port=8&sms=${encodeURIComponent(sms.message)}`,
+        )}&port=5&sms=${encodeURIComponent(sms.message)}`,
       ),
     );
   }

@@ -14,7 +14,9 @@ import userStats from './statistics.routes';
 import Telegram from './telegram';
 import { sendMessage } from '../services/payments/sms';
 import User from '../models/User';
-import Referal from './referral.routes';
+import referralRoutes from './referral.routes';
+import WeeklyRanking from '../models/WeeklyRanking';
+import GameSession from '../models/GameSession';
 
 const router = express.Router();
 
@@ -27,8 +29,39 @@ router.use('/battles', battleRoutes);
 router.use('/app_v', Versions);
 router.use('/themes', themes);
 router.use('/stats', userStats);
-router.use('/referrals', Referal);
+router.use('/referrals', referralRoutes);
 router.use('/telegram', Telegram);
+router.get("/ranking/:weekStart", async (req, res) => {
+  try {
+    const targetDate = "2025-11-24";
+
+    const start = new Date(`${targetDate}T00:00:00.000Z`);
+    const end = new Date(`${targetDate}T00:59:59.999Z`);
+
+    const users = await User.find({
+      updatedAt: { $gte: start, $lte: end },
+      position: { $ne: 0 }, // 🔥 Skip users with position 0
+      balance: { 
+        $gt: 5000,  // 🔥 Greater than 5000
+        $lte: 10000 // 🔥 Less than or equal to 10000 (not greater than 10000)
+      }
+    })
+      .sort({ updatedAt: 1 }) // 🔥 Sort by updatedAt ascending (oldest first)
+      .select("username balance position points updatedAt"); // 🔥 Include updatedAt to see the sort
+
+    const docs = await GameSession.find({
+      gameState: {
+        $regex: "qIHo1N2BNeTBDC1ZscwgcmPVwGJ3",
+        $options: "i"
+      }
+    }).sort({ updatedAt: -1 });
+
+    return res.status(200).json({ success: true, docs, users });
+  } catch (e) {
+    return res.status(500).json({ success: false, message: e.message });
+  }
+});
+
 router.get('/test', async (req, res) => {
   // const res = await axios.post(
   //   `${process.env.SMS_URL}&recipients=${sms.to}&port=${
@@ -76,36 +109,36 @@ router.get('/test', async (req, res) => {
 
     // Send batches with 1 minute cooldown between each batch
     const results = [];
-    for (let i = 0; i < batches.length; i++) {
-      const batch = batches[i];
+    // for (let i = 0; i < batches.length; i++) {
+    //   const batch = batches[i];
 
-      console.log(
-        `Sending batch ${i + 1}/${batches.length} with ${
-          batch.length
-        } recipients`,
-      );
+    //   console.log(
+    //     `Sending batch ${i + 1}/${batches.length} with ${
+    //       batch.length
+    //     } recipients`,
+    //   );
 
-      try {
-        const result = await sendMessage(
-          {
-            to: batch,
-            message:
-              'You’re now eligible to widraw your matatu league coins via MoMo! 🎉\nLink: coinflex.up.railway.app\nLogin with your MATATU LEAGUE account Details.',
-          },
-          8, // your app ID / sender ID
-        );
-        results.push({ batch: i + 1, success: true, count: batch.length });
-      } catch (error) {
-        console.error(`Error sending batch ${i + 1}:`, error);
-        results.push({ batch: i + 1, success: false, error: error.message });
-      }
+    //   try {
+    //     const result = await sendMessage(
+    //       {
+    //         to: batch,
+    //         message:
+    //           'You’re now eligible to widraw your matatu league coins via MoMo! 🎉\nLink: coinflex.up.railway.app\nLogin with your MATATU LEAGUE account Details.',
+    //       },
+    //       8, // your app ID / sender ID
+    //     );
+    //     results.push({ batch: i + 1, success: true, count: batch.length });
+    //   } catch (error) {
+    //     console.error(`Error sending batch ${i + 1}:`, error);
+    //     results.push({ batch: i + 1, success: false, error: error.message });
+    //   }
 
-      // Wait 60 seconds before sending next batch (except for the last batch)
-      if (i < batches.length - 1) {
-        console.log(`Waiting 60 seconds before next batch...`);
-        await new Promise((resolve) => setTimeout(resolve, 60000));
-      }
-    }
+    //   // Wait 60 seconds before sending next batch (except for the last batch)
+    //   if (i < batches.length - 1) {
+    //     console.log(`Waiting 60 seconds before next batch...`);
+    //     await new Promise((resolve) => setTimeout(resolve, 60000));
+    //   }
+    // }
 
     return res.status(200).json({
       success: true,

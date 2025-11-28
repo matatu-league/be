@@ -36,8 +36,9 @@ export const handleGameRequestAccepted = async ({
     return;
   }
 
-  if (request.timeout) {
+  if (request) {
     clearTimeout(request.timeout);
+    pendingRequests.delete(requestId);
   }
 
   const { user, opponent, gameType, stake } = request;
