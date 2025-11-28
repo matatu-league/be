@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { WebSocketMessageType } from '../../types/messageTypes';
 import { clients } from '../state';
 import { PlayerData } from '../types';

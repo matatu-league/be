@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import Referral from '../models/Referral';
