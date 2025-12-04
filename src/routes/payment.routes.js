@@ -6,14 +6,29 @@ import {
   createTransfer,
 } from '../controllers/payment.controller';
 import { decodeToken, verifyToken } from '../middleware/auth';
-// import { payNow } from '../services/payments/api';
 
 const router = express.Router();
 
-// router.post('/transfer', createTransfer);
-router.post('/deposit', decodeToken, processDeposit);
+export const transactionTypeMiddleware = (req, res, next) => {
+  switch (req.body.type?.toLowerCase()) {
+    case 'deposit':
+      req.controller = processDeposit;
+      break;
+    case 'withdraw':
+      req.controller = withdrawMoney;
+      break;
+    default:
+      return res.status(400).json({ message: 'Invalid type' });
+  }
+  next();
+};
+
+router.post('/', decodeToken, transactionTypeMiddleware, (req, res, next) => {
+  req.controller(req, res, next);
+});
+
+
 router.post('/balance', verifyToken, processDeposit);
-router.post('/withdraw', decodeToken, withdrawMoney);
 router.post('/webhook', handlePaymentWebhook);
 
 export default router;

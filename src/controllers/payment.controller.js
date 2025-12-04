@@ -3,13 +3,14 @@ import {
   mobileMoneyPayment,
   sendPayment,
 } from '../utils/payments';
-import { depositApi, depositFailed } from '../utils/depositApi';
 import { WebSocketMessageType } from '../types/messageTypes';
 import User from '../models/User';
 import Referral from '../models/Referral';
 import { sendTransactionNotification } from '../firebase/notifications';
 import axios from 'axios';
 import Transaction from '../models/Transaction';
+import { depositApi, depositFailed, withdrawalApi, withdrawalFailed } from '../utils/transactionHooks';
+import { sendToClient, clients } from '../websocket/wsUtil';
 
 export const processDeposit = async (req, res) => {
   try {
@@ -70,6 +71,7 @@ const REWARD_CONFIG = {
   refereeBonus: 200, // Bonus amount for the new user (referee)
 };
 
+
 export const handlePaymentWebhook = async (req, res) => {
   const {
     status,
@@ -81,140 +83,178 @@ export const handlePaymentWebhook = async (req, res) => {
   } = req.body;
 
   try {
+    // First, determine transaction type by checking the transaction record
+    const transaction = await Transaction.findOne({ 
+      transactionId: customer_reference 
+    });
+
+    if (!transaction) {
+      console.error('Transaction not found:', customer_reference);
+      return res.status(404).send('Transaction not found');
+    }
+
+    const transactionType = transaction.type; // 'DEPOSIT' or 'WITHDRAW'
+    const userUID = transaction.userUID;
+
     if (status.toLowerCase() === 'success') {
-      const depositResult = await depositApi({
-        amount,
-        infoMessage: message,
-        provider,
-        transactionId: customer_reference,
-      });
+      let result;
+      let wsMessage;
+      let fbMessage;
 
-      if (depositResult?.userUID) {
-        // Check if this is a theme purchase
-        const isThemePurchase = depositResult.type === 'THEME_PURCHASE';
+      // Handle based on transaction type
+      if (transactionType === 'WITHDRAW') {
+        // Process withdrawal
+        result = await withdrawalApi({
+          amount,
+          provider,
+          transactionId: customer_reference,
+        });
 
-        if (isThemePurchase) {
-          // Send theme purchase notification
-          await sendTransactionNotification(depositResult.userUID, {
-            type: WebSocketMessageType.TRANSACTION_COMPLETED,
-            accountId: depositResult.userUID,
-            amount,
+        // WebSocket message for withdrawal success
+        wsMessage = {
+          type: WebSocketMessageType.TRANSACTION_COMPLETED,
+          accountId: userUID,
+          transactionType: 'WITHDRAW',
+          amount,
+          transactionId: customer_reference,
+          timestamp: new Date().toISOString(),
+          message: `Withdrawal of UGX ${amount.toLocaleString()} completed successfully`,
+          title: 'Withdrawal Successful',
+          data: {
+            type: 'withdrawal',
             transactionId: customer_reference,
-            timestamp: new Date().toISOString(),
-            message: `Theme purchased successfully for UGX ${amount.toLocaleString()}`,
-            title: 'Theme Unlocked!',
-          });
-        } else {
-          // Send regular deposit notification
-          await sendTransactionNotification(depositResult.userUID, {
-            type: WebSocketMessageType.TRANSACTION_COMPLETED,
-            accountId: depositResult.userUID,
-            amount,
+            newBalance: result.newBalance,
+          },
+        };
+
+        // Firebase notification for withdrawal
+        fbMessage = {
+          type: WebSocketMessageType.TRANSACTION_COMPLETED,
+          accountId: userUID,
+          amount,
+          transactionId: customer_reference,
+          timestamp: new Date().toISOString(),
+          message: `Your withdrawal of UGX ${amount.toLocaleString()} was successful`,
+          title: 'Money Sent!',
+        };
+
+      } else {
+        // Process deposit (default)
+        result = await depositApi({
+          amount,
+          infoMessage: message,
+          provider,
+          transactionId: customer_reference,
+        });
+
+        // WebSocket message for deposit success
+        wsMessage = {
+          type: WebSocketMessageType.TRANSACTION_COMPLETED,
+          accountId: userUID,
+          transactionType: 'DEPOSIT',
+          amount,
+          transactionId: customer_reference,
+          timestamp: new Date().toISOString(),
+          message: `You have added UGX ${amount.toLocaleString()} to your Matatu Wallet`,
+          title: "You've got money!",
+          data: {
+            type: 'deposit',
             transactionId: customer_reference,
-            timestamp: new Date().toISOString(),
-            message: `You have added UGX ${amount.toLocaleString()} to your Matatu Wallet`,
-            title: `You've got money!`,
-          });
+            newBalance: result.newBalance,
+            pointsEarned: result.pointsEarned,
+          },
+        };
 
-          // ✅ NEW: Check for referral and process reward if applicable
-          try {
-            const user = await User.findOne({ uid: depositResult.userUID });
-            
-            if (user) {
-              console.log(`💰 Checking referral reward for user: ${user.username}`);
-
-              // Find any referral where this user is the registered user and status is waiting_for_deposit
-              const referral = await Referral.findOne({
-                registeredUserId: user._id,
-                status: 'waiting_for_deposit',
-                registered: true
-              }).populate('referrerId');
-
-              if (referral && amount >= REWARD_CONFIG.minDeposit) {
-                console.log(`🎉 Processing referral reward! Deposit: ${amount}, Min required: ${REWARD_CONFIG.minDeposit}`);
-
-                // Update referral status to rewarded
-                referral.status = 'rewarded';
-                referral.addedCredit = amount;
-                referral.rewardAmount = REWARD_CONFIG.referrerReward;
-                referral.rewardedAt = new Date();
-                await referral.save();
-
-                // Reward the referrer
-                const referrer = await User.findByIdAndUpdate(
-                  referral.referrerId,
-                  { $inc: { balance: REWARD_CONFIG.referrerReward } },
-                  { new: true }
-                );
-
-                // Give bonus to the new user (referee)
-                // await User.findByIdAndUpdate(
-                //   user._id,
-                //   { $inc: { balance: REWARD_CONFIG.refereeBonus } },
-                //   { new: true }
-                // );
-
-                console.log(
-                  `✅ Referral rewarded successfully!\n` +
-                  `   Referrer (${referral.referrerAccountId}): +${REWARD_CONFIG.referrerReward}\n` +
-                  `   Referee (${user.accountId}): +${REWARD_CONFIG.refereeBonus}\n` +
-                  `   First deposit: ${amount}`
-                );
-
-                // Send notification to referrer
-                if (referrer) {
-                  await sendTransactionNotification(referrer.uid, {
-                    type: WebSocketMessageType.REFERRAL_REWARDED,
-                    accountId: referrer.accountId,
-                    amount: REWARD_CONFIG.referrerReward,
-                    timestamp: new Date().toISOString(),
-                    message: `You earned ${REWARD_CONFIG.referrerReward} coins from referring ${user.username}!`,
-                    title: 'Referral Reward!',
-                    data: {
-                      type: 'referral',
-                      referredUser: user.username,
-                      rewardAmount: REWARD_CONFIG.referrerReward,
-                    },
-                  });
-                }
-
-                // Send notification to referee about bonus
-                await sendTransactionNotification(depositResult.userUID, {
-                  type: WebSocketMessageType.REFERRAL_BONUS,
-                  accountId: user.accountId,
-                  amount: REWARD_CONFIG.refereeBonus,
-                  timestamp: new Date().toISOString(),
-                  message: `Welcome bonus! You received ${REWARD_CONFIG.refereeBonus} coins for being referred!`,
-                  title: 'Welcome Bonus!',
-                  data: {
-                    type: 'referral_bonus',
-                    bonusAmount: REWARD_CONFIG.refereeBonus,
-                  },
-                });
-
-              } else if (referral && amount < REWARD_CONFIG.minDeposit) {
-                console.log(
-                  `ℹ️ Deposit amount ${amount} is below minimum ${REWARD_CONFIG.minDeposit} for referral reward`
-                );
-              } else {
-                console.log(`ℹ️ No pending referral found for user ${user.username}`);
-              }
-            }
-          } catch (referralError) {
-            console.error('❌ Error processing referral reward:', referralError);
-            // Don't fail the webhook if referral processing fails
-          }
-        }
+        // Firebase notification for deposit
+        fbMessage = {
+          type: WebSocketMessageType.TRANSACTION_COMPLETED,
+          accountId: userUID,
+          amount,
+          transactionId: customer_reference,
+          timestamp: new Date().toISOString(),
+          message: `You have added UGX ${amount.toLocaleString()} to your Matatu Wallet`,
+          title: "You've got money!",
+        };
       }
-    } else {
-      const failureResult = await depositFailed({
-        transactionId: customer_reference,
-        message,
-        provider,
+
+      // Always send Firebase notification (for push notifications)
+      await sendTransactionNotification(userUID, fbMessage);
+
+      console.log(`Transaction ${customer_reference} completed successfully`, {
+        type: transactionType,
+        wsSent,
+        userUID,
       });
 
-      if (failureResult?.userUID) {
-        await sendTransactionNotification(failureResult.userUID, {
+    } else {
+      // Handle failed transactions
+      let failureResult;
+      let wsMessage;
+      let fbMessage;
+
+      if (transactionType === 'WITHDRAW') {
+        failureResult = await withdrawalFailed({
+          transactionId: customer_reference,
+          message,
+          provider,
+        });
+
+        // WebSocket message for withdrawal failure
+        wsMessage = {
+          type: WebSocketMessageType.TRANSACTION_FAILED,
+          transactionType: 'WITHDRAW',
+          transactionId: customer_reference,
+          reason: message,
+          timestamp: new Date().toISOString(),
+          message: 'Your withdrawal could not be completed. Please try again.',
+          title: 'Withdrawal Failed',
+          data: {
+            type: 'withdrawal',
+            transactionId: customer_reference,
+            reason: message,
+          },
+        };
+
+        // Firebase notification for withdrawal failure
+        fbMessage = {
+          type: WebSocketMessageType.TRANSACTION_FAILED,
+          transactionId: customer_reference,
+          reason: message,
+          timestamp: new Date().toISOString(),
+          message: 'Your withdrawal could not be completed. Please try again.',
+          title: 'Withdrawal Failed',
+          data: {
+            type: 'withdrawal',
+            transactionId: customer_reference,
+            reason: message,
+          },
+        };
+
+      } else {
+        failureResult = await depositFailed({
+          transactionId: customer_reference,
+          message,
+          provider,
+        });
+
+        // WebSocket message for deposit failure
+        wsMessage = {
+          type: WebSocketMessageType.TRANSACTION_FAILED,
+          transactionType: 'DEPOSIT',
+          transactionId: customer_reference,
+          reason: message,
+          timestamp: new Date().toISOString(),
+          message: 'Your payment didnt go through. Try again.',
+          title: 'Deposit Failed!',
+          data: {
+            type: 'deposit',
+            transactionId: customer_reference,
+            reason: message,
+          },
+        };
+
+        // Firebase notification for deposit failure
+        fbMessage = {
           type: WebSocketMessageType.TRANSACTION_FAILED,
           transactionId: customer_reference,
           reason: message,
@@ -226,8 +266,18 @@ export const handlePaymentWebhook = async (req, res) => {
             transactionId: customer_reference,
             reason: message,
           },
-        });
+        };
       }
+
+      // Always send Firebase notification
+      await sendTransactionNotification(userUID, fbMessage);
+
+      console.log(`Transaction ${customer_reference} failed`, {
+        type: transactionType,
+        reason: message,
+        wsSent,
+        userUID,
+      });
     }
 
     res.status(200).send('OK');
@@ -235,14 +285,27 @@ export const handlePaymentWebhook = async (req, res) => {
     console.error('Error processing webhook:', error);
 
     if (customer_reference) {
-      await sendTransactionNotification(customer_reference, {
+      const errorMessage = {
         type: WebSocketMessageType.TRANSACTION_FAILED,
         transactionId: customer_reference,
         reason: 'Internal server error processing transaction',
         timestamp: new Date().toISOString(),
         message: 'Internal server error processing your transaction',
         title: 'Transaction Error',
-      });
+      };
+
+      // Try to send WebSocket notification for error
+      try {
+        const transaction = await Transaction.findOne({ 
+          transactionId: customer_reference 
+        });
+        
+        if (transaction?.userUID) {
+          await sendTransactionNotification(transaction.userUID, errorMessage);
+        }
+      } catch (notificationError) {
+        console.error('Error sending error notification:', notificationError);
+      }
     }
 
     res.status(500).send('Internal Server Error');

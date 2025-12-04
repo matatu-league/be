@@ -2,10 +2,10 @@ import User from '../models/User';
 import AccountCounter from '../models/AccountCounter';
 import Tournament from '../models/Tournament';
 import Referral from '../models/Referral';
-import { 
-  convertToLocalFormat, 
+import {
+  convertToLocalFormat,
   processNewUserReferral,
-  detectFraudulentReferrals 
+  detectFraudulentReferrals,
 } from '../utils/referral.util';
 
 export const getNewUsersPerDay = async (req, res) => {
@@ -20,13 +20,13 @@ export const getNewUsersPerDay = async (req, res) => {
     const newUsersData = await User.aggregate([
       {
         $match: {
-          createdAt: { $gte: startDate }
-        }
+          createdAt: { $gte: startDate },
+        },
       },
       {
         $group: {
           _id: {
-            $dateToString: { format: '%Y-%m-%d', date: '$createdAt' }
+            $dateToString: { format: '%Y-%m-%d', date: '$createdAt' },
           },
           count: { $sum: 1 },
           users: {
@@ -34,22 +34,22 @@ export const getNewUsersPerDay = async (req, res) => {
               username: '$username',
               email: '$email',
               accountId: '$accountId',
-              avatar: '$avatar'
-            }
-          }
-        }
+              avatar: '$avatar',
+            },
+          },
+        },
       },
       {
-        $sort: { _id: 1 }
+        $sort: { _id: 1 },
       },
       {
         $project: {
           date: '$_id',
           count: 1,
           users: 1,
-          _id: 0
-        }
-      }
+          _id: 0,
+        },
+      },
     ]);
 
     // Fill in missing dates with 0 users
@@ -60,12 +60,12 @@ export const getNewUsersPerDay = async (req, res) => {
 
     while (currentDate <= today) {
       const dateStr = currentDate.toISOString().split('T')[0];
-      const dayData = newUsersData.find(d => d.date === dateStr);
-      
+      const dayData = newUsersData.find((d) => d.date === dateStr);
+
       result.push({
         date: dateStr,
         count: dayData ? dayData.count : 0,
-        users: dayData ? dayData.users : []
+        users: dayData ? dayData.users : [],
       });
 
       currentDate.setDate(currentDate.getDate() + 1);
@@ -77,13 +77,13 @@ export const getNewUsersPerDay = async (req, res) => {
       success: true,
       period: `Last ${days} days`,
       totalNewUsers,
-      data: result
+      data: result,
     });
   } catch (err) {
     console.error('❌ Error fetching new users per day:', err);
     res.status(500).json({
       message: 'Error fetching new users statistics',
-      error: err.message
+      error: err.message,
     });
   }
 };
@@ -100,7 +100,7 @@ export const getTotalUsersStats = async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const usersToday = await User.countDocuments({
-      createdAt: { $gte: today }
+      createdAt: { $gte: today },
     });
 
     // Get users registered this week
@@ -108,7 +108,7 @@ export const getTotalUsersStats = async (req, res) => {
     weekAgo.setDate(weekAgo.getDate() - 7);
     weekAgo.setHours(0, 0, 0, 0);
     const usersThisWeek = await User.countDocuments({
-      createdAt: { $gte: weekAgo }
+      createdAt: { $gte: weekAgo },
     });
 
     // Get users registered this month
@@ -116,15 +116,12 @@ export const getTotalUsersStats = async (req, res) => {
     monthAgo.setMonth(monthAgo.getMonth() - 1);
     monthAgo.setHours(0, 0, 0, 0);
     const usersThisMonth = await User.countDocuments({
-      createdAt: { $gte: monthAgo }
+      createdAt: { $gte: monthAgo },
     });
 
     // ✅ Count users without avatar
     const usersWithoutAvatar = await User.countDocuments({
-      $or: [
-        { avatar: { $exists: false } },
-        { avatar: null }
-      ]
+      $or: [{ avatar: { $exists: false } }, { avatar: null }],
     });
 
     // Average balance
@@ -135,9 +132,9 @@ export const getTotalUsersStats = async (req, res) => {
           avgBalance: { $avg: '$balance' },
           totalBalance: { $sum: '$balance' },
           maxBalance: { $max: '$balance' },
-          minBalance: { $min: '$balance' }
-        }
-      }
+          minBalance: { $min: '$balance' },
+        },
+      },
     ]);
 
     res.json({
@@ -150,20 +147,20 @@ export const getTotalUsersStats = async (req, res) => {
         withoutAvatar: usersWithoutAvatar,
         newToday: usersToday,
         newThisWeek: usersThisWeek,
-        newThisMonth: usersThisMonth
+        newThisMonth: usersThisMonth,
       },
       balance: balanceStats[0] || {
         avgBalance: 0,
         totalBalance: 0,
         maxBalance: 0,
-        minBalance: 0
-      }
+        minBalance: 0,
+      },
     });
   } catch (err) {
     console.error('❌ Error fetching total users stats:', err);
     res.status(500).json({
       message: 'Error fetching total users statistics',
-      error: err.message
+      error: err.message,
     });
   }
 };
@@ -177,9 +174,21 @@ export const getUsersWithoutAvatar = async (req, res) => {
 
     const filter = {
       $and: [
-        { $or: [{ avatar: { $exists: false } }, { avatar: null }, { avatar: '' }] },
-        { $or: [{ phoneNumber: { $exists: false } }, { phoneNumber: null }, { phoneNumber: '' }] }
-      ]
+        {
+          $or: [
+            { avatar: { $exists: false } },
+            { avatar: null },
+            { avatar: '' },
+          ],
+        },
+        {
+          $or: [
+            { phoneNumber: { $exists: false } },
+            { phoneNumber: null },
+            { phoneNumber: '' },
+          ],
+        },
+      ],
     };
 
     const users = await User.find(filter)
@@ -202,13 +211,13 @@ export const getUsersWithoutAvatar = async (req, res) => {
         hasNextPage: page < totalPages,
         hasPrevPage: page > 1,
       },
-      data: users
+      data: users,
     });
   } catch (err) {
     console.error('❌ Error fetching users:', err);
     res.status(500).json({
       message: 'Error fetching users',
-      error: err.message
+      error: err.message,
     });
   }
 };
@@ -222,7 +231,9 @@ export const getUsersByBalance = async (req, res) => {
 
     // Get users sorted by balance
     const users = await User.find()
-      .select('uid accountId username email balance points gamesPlayed gamesWon winRate lastPlayed createdAt isAI avatar')
+      .select(
+        'uid accountId username email balance points gamesPlayed gamesWon winRate lastPlayed createdAt isAI avatar',
+      )
       .sort({ balance: -1 })
       .skip(skip)
       .limit(limit)
@@ -235,7 +246,7 @@ export const getUsersByBalance = async (req, res) => {
     // Add rank/position to each user
     const usersWithRank = users.map((user, index) => ({
       ...user,
-      rank: skip + index + 1
+      rank: skip + index + 1,
     }));
 
     res.json({
@@ -246,15 +257,15 @@ export const getUsersByBalance = async (req, res) => {
         totalUsers,
         usersPerPage: limit,
         hasNextPage: page < totalPages,
-        hasPrevPage: page > 1
+        hasPrevPage: page > 1,
       },
-      data: usersWithRank
+      data: usersWithRank,
     });
   } catch (err) {
     console.error('❌ Error fetching users by balance:', err);
     res.status(500).json({
       message: 'Error fetching users by balance',
-      error: err.message
+      error: err.message,
     });
   }
 };
@@ -265,16 +276,16 @@ export const getDashboardStats = async (req, res) => {
     const [totalStats, recentActivity, topUsers] = await Promise.all([
       // Total statistics
       getTotalStatsData(),
-      
+
       // Recent 7 days activity
       getRecentActivityData(7),
-      
+
       // Top 10 richest users
       User.find()
         .select('username balance points gamesPlayed gamesWon avatar')
         .sort({ balance: -1 })
         .limit(10)
-        .lean()
+        .lean(),
     ]);
 
     res.json({
@@ -283,14 +294,14 @@ export const getDashboardStats = async (req, res) => {
       recentActivity,
       topUsers: topUsers.map((user, index) => ({
         ...user,
-        rank: index + 1
-      }))
+        rank: index + 1,
+      })),
     });
   } catch (err) {
     console.error('❌ Error fetching dashboard stats:', err);
     res.status(500).json({
       message: 'Error fetching dashboard statistics',
-      error: err.message
+      error: err.message,
     });
   }
 };
@@ -306,10 +317,7 @@ async function getTotalStatsData() {
   const usersToday = await User.countDocuments({ createdAt: { $gte: today } });
 
   const usersWithoutAvatar = await User.countDocuments({
-    $or: [
-      { avatar: { $exists: false } },
-      { avatar: null }
-    ]
+    $or: [{ avatar: { $exists: false } }, { avatar: null }],
   });
 
   const balanceStats = await User.aggregate([
@@ -317,9 +325,9 @@ async function getTotalStatsData() {
       $group: {
         _id: null,
         avgBalance: { $avg: '$balance' },
-        totalBalance: { $sum: '$balance' }
-      }
-    }
+        totalBalance: { $sum: '$balance' },
+      },
+    },
   ]);
 
   const gameStats = await User.aggregate([
@@ -327,9 +335,9 @@ async function getTotalStatsData() {
       $group: {
         _id: null,
         totalGames: { $sum: '$gamesPlayed' },
-        totalWins: { $sum: '$gamesWon' }
-      }
-    }
+        totalWins: { $sum: '$gamesWon' },
+      },
+    },
   ]);
 
   return {
@@ -342,7 +350,7 @@ async function getTotalStatsData() {
     avgBalance: balanceStats[0]?.avgBalance || 0,
     totalBalance: balanceStats[0]?.totalBalance || 0,
     totalGames: gameStats[0]?.totalGames || 0,
-    totalWins: gameStats[0]?.totalWins || 0
+    totalWins: gameStats[0]?.totalWins || 0,
   };
 }
 
@@ -354,22 +362,22 @@ async function getRecentActivityData(days) {
 
   const dailyUsers = await User.aggregate([
     {
-      $match: { createdAt: { $gte: startDate } }
+      $match: { createdAt: { $gte: startDate } },
     },
     {
       $group: {
         _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-        count: { $sum: 1 }
-      }
+        count: { $sum: 1 },
+      },
     },
     {
-      $sort: { _id: 1 }
-    }
+      $sort: { _id: 1 },
+    },
   ]);
 
-  return dailyUsers.map(d => ({
+  return dailyUsers.map((d) => ({
     date: d._id,
-    newUsers: d.count
+    newUsers: d.count,
   }));
 }
 
@@ -379,7 +387,7 @@ export const userStatistics = {
   getTotalUsersStats,
   getUsersByBalance,
   getUsersWithoutAvatar,
-  getDashboardStats
+  getDashboardStats,
 };
 
 // Function to ensure trial battle exists
@@ -614,13 +622,13 @@ export const getUserTournaments = async (user) => {
   }
 };
 
-const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
+const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null, country = null) => {
   try {
     // Helper function to round points
     const roundPoints = (points) => {
       const decimal = points % 1;
       const integer = Math.floor(points);
-      
+
       // 0 - 0.5 stays as integer (rounds down)
       // 0.5 - 1 rounds up
       return decimal < 0.5 ? integer : integer + 1;
@@ -631,7 +639,7 @@ const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
     if (!user) {
       throw new Error('User not found');
     }
-    
+
     // Prepare update object for device info
     const deviceUpdate = {};
     if (deviceId) {
@@ -641,36 +649,36 @@ const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
       deviceUpdate.fcmToken = fcmToken;
       deviceUpdate.fcmTokenUpdatedAt = new Date();
     }
-    
+
     // Update device info if provided
     if (Object.keys(deviceUpdate).length > 0) {
       await User.findOneAndUpdate(
         { uid },
         { $set: deviceUpdate },
-        { new: true }
+        { new: true },
       );
     }
-    
+
     // Clean up invalid tournament progress and ensure user has default tournament progress
     const userWithTournament = await ensureUserTournamentProgress(user);
-    
+
     // Fetch top players sorted by points
     const users = await User.find()
       .sort({ points: -1 })
       .select('id uid username points')
       .exec();
-    
+
     const currentIndex = users.findIndex(
       (u) => u.id.toString() === userWithTournament.id.toString(),
     );
-    
+
     if (currentIndex === -1) {
       throw new Error('User not found in leaderboard');
     }
-    
+
     const position = currentIndex + 1;
     const nearby = [];
-    
+
     // Special handling for first position player - show 2 extra players below
     if (position === 1) {
       nearby.push({
@@ -680,7 +688,7 @@ const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
         position: 1,
         active: true,
       });
-      
+
       for (let i = 1; i <= 2 && currentIndex + i < users.length; i++) {
         const nextPlayer = users[currentIndex + i];
         nearby.push({
@@ -703,7 +711,7 @@ const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
           active: false,
         });
       }
-      
+
       nearby.push({
         userId: userWithTournament.id,
         username: userWithTournament.username,
@@ -711,7 +719,7 @@ const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
         position: position,
         active: true,
       });
-      
+
       if (currentIndex < users.length - 1) {
         const next = users[currentIndex + 1];
         nearby.push({
@@ -723,10 +731,10 @@ const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
         });
       }
     }
-    
+
     // Get all tournaments for the user (this will be cleaned up)
     const tournaments = await getUserTournaments(userWithTournament);
-    
+
     // Update user with rank and return with tournament data, excluding tournamentProgress
     const updated = await User.findOneAndUpdate(
       { uid: userWithTournament.uid },
@@ -738,17 +746,23 @@ const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null) => {
       },
       { new: true },
     ).select('-password -tournamentProgress');
-    
-    // Add tournaments to the response with rounded points
+
+    // Logic for permissions based on country
+    const permissions = (country === 'UG') 
+      ? ['DEPOSIT', 'WITHDRAW'] 
+      : ['DEPOSIT'] ;
+
+    // Add tournaments and permissions to the response with rounded points
     const userResponse = {
       ...updated.toObject(),
       points: roundPoints(updated.points), // Round the main user points too
       tournaments: tournaments,
+      payments: permissions,
     };
-    
+
     return userResponse;
   } catch (error) {
-    console.error('❌ Error in handleNearbyPlayersWithTournament:', error);
+    console.error('❌ Error in handleNearbyPlayers:', error);
     throw error;
   }
 };
@@ -763,14 +777,14 @@ const validateAndProcessReferral = async (phoneNumber, userId, deviceId) => {
 
     // Convert phone number to local format for matching
     const localFormat = convertToLocalFormat(phoneNumber);
-    
+
     console.log(`🔍 Checking referral for phone: ${localFormat}`);
 
     // Find pending referral for this phone number
     const referral = await Referral.findOne({
       phoneNumber: localFormat,
       registered: false,
-      status: 'pending'
+      status: 'pending',
     }).populate('referrerId');
 
     if (!referral) {
@@ -778,24 +792,29 @@ const validateAndProcessReferral = async (phoneNumber, userId, deviceId) => {
       return { success: false, reason: 'No pending referral found' };
     }
 
-    console.log(`✅ Found pending referral from user ${referral.referrerAccountId}`);
+    console.log(
+      `✅ Found pending referral from user ${referral.referrerAccountId}`,
+    );
 
     // Check for fraud - if same device as referrer
     if (deviceId && referral.deviceId === deviceId) {
-      console.log(`⚠️ FRAUD DETECTED: Same device used for referral and registration`);
-      
+      console.log(
+        `⚠️ FRAUD DETECTED: Same device used for referral and registration`,
+      );
+
       await Referral.findByIdAndUpdate(referral._id, {
         status: 'rejected',
-        rejectionReason: 'Same device used for referral and registration - potential self-referral',
+        rejectionReason:
+          'Same device used for referral and registration - potential self-referral',
         registered: false,
         registeredUserId: userId,
-        registeredAt: new Date()
+        registeredAt: new Date(),
       });
 
-      return { 
-        success: false, 
+      return {
+        success: false,
         reason: 'Fraud detected - same device',
-        fraudDetected: true 
+        fraudDetected: true,
       };
     }
 
@@ -803,25 +822,30 @@ const validateAndProcessReferral = async (phoneNumber, userId, deviceId) => {
     if (referral.referrerId) {
       const fraudCheck = await detectFraudulentReferrals(
         referral.referrerId._id,
-        deviceId
+        deviceId,
       );
 
       if (fraudCheck.isSuspicious) {
-        console.log(`⚠️ Suspicious referral pattern detected:`, fraudCheck.reasons);
-        
+        console.log(
+          `⚠️ Suspicious referral pattern detected:`,
+          fraudCheck.reasons,
+        );
+
         await Referral.findByIdAndUpdate(referral._id, {
           status: 'rejected',
-          rejectionReason: `Suspicious activity: ${fraudCheck.reasons.join('; ')}`,
+          rejectionReason: `Suspicious activity: ${fraudCheck.reasons.join(
+            '; ',
+          )}`,
           registered: true,
           registeredUserId: userId,
-          registeredAt: new Date()
+          registeredAt: new Date(),
         });
 
-        return { 
-          success: false, 
+        return {
+          success: false,
           reason: 'Suspicious activity detected',
           fraudDetected: true,
-          details: fraudCheck.reasons
+          details: fraudCheck.reasons,
         };
       }
     }
@@ -832,30 +856,29 @@ const validateAndProcessReferral = async (phoneNumber, userId, deviceId) => {
       registeredUserId: userId,
       registeredAt: new Date(),
       status: 'waiting_for_deposit',
-      deviceId: deviceId || referral.deviceId
+      deviceId: deviceId || referral.deviceId,
     });
 
     console.log(`✅ Referral marked as registered - waiting for first deposit`);
 
-    return { 
-      success: true, 
+    return {
+      success: true,
       referral,
-      message: 'Referral validated and marked as registered'
+      message: 'Referral validated and marked as registered',
     };
-
   } catch (error) {
     console.error('❌ Error validating referral:', error);
-    return { 
-      success: false, 
+    return {
+      success: false,
       reason: 'Validation error',
-      error: error.message 
+      error: error.message,
     };
   }
 };
 
 export const createUser = async (req, res) => {
   const { uid, username, email, photoURL, phoneNumber } = req.body;
-  
+
   try {
     const existing = await User.findOne({ uid });
     if (existing) {
@@ -865,34 +888,38 @@ export const createUser = async (req, res) => {
 
     // Check if phone number already exists for a different user
     if (phoneNumber) {
-      const existingUserWithPhone = await User.findOne({ 
+      const existingUserWithPhone = await User.findOne({
         phoneNumber: phoneNumber,
-        uid: { $ne: uid }
+        uid: { $ne: uid },
       });
 
       if (existingUserWithPhone) {
-        console.log(`⚠️ Phone number ${phoneNumber} already belongs to user ${existingUserWithPhone.uid}`);
+        console.log(
+          `⚠️ Phone number ${phoneNumber} already belongs to user ${existingUserWithPhone.uid}`,
+        );
         return res.status(400).json({
           success: false,
           message: 'This phone number is already registered to another account',
-          error: 'PHONE_NUMBER_EXISTS'
+          error: 'PHONE_NUMBER_EXISTS',
         });
       }
     }
 
     // Check if email already exists for a different user
     if (email) {
-      const existingUserWithEmail = await User.findOne({ 
+      const existingUserWithEmail = await User.findOne({
         email: email,
-        uid: { $ne: uid }
+        uid: { $ne: uid },
       });
 
       if (existingUserWithEmail) {
-        console.log(`⚠️ Email ${email} already belongs to user ${existingUserWithEmail.uid}`);
+        console.log(
+          `⚠️ Email ${email} already belongs to user ${existingUserWithEmail.uid}`,
+        );
         return res.status(400).json({
           success: false,
           message: 'This email is already registered to another account',
-          error: 'EMAIL_EXISTS'
+          error: 'EMAIL_EXISTS',
         });
       }
     }
@@ -917,7 +944,7 @@ export const createUser = async (req, res) => {
       email,
       photoURL,
       phoneNumber: phoneNumber || null,
-      deviceId
+      deviceId,
     });
 
     console.log(`✅ Created new user: ${username} (${accountId})`);
@@ -925,13 +952,15 @@ export const createUser = async (req, res) => {
     // Validate and process referral if phone number exists
     if (phoneNumber) {
       const referralResult = await validateAndProcessReferral(
-        phoneNumber, 
-        newUser._id, 
-        deviceId
+        phoneNumber,
+        newUser._id,
+        deviceId,
       );
 
       if (referralResult.success) {
-        console.log(`✅ Referral processed successfully for new user ${username}`);
+        console.log(
+          `✅ Referral processed successfully for new user ${username}`,
+        );
       } else if (referralResult.fraudDetected) {
         console.log(`⚠️ Fraud detected during user creation for ${username}`);
       }
@@ -940,7 +969,7 @@ export const createUser = async (req, res) => {
     res.status(201).json(newUser);
   } catch (err) {
     console.error('❌ Error creating user:', err);
-    
+
     // Handle MongoDB duplicate key errors
     if (err.code === 11000) {
       const field = Object.keys(err.keyPattern)[0];
@@ -948,10 +977,10 @@ export const createUser = async (req, res) => {
         success: false,
         message: `This ${field} is already registered to another account`,
         error: 'DUPLICATE_KEY',
-        field: field
+        field: field,
       });
     }
-    
+
     return res
       .status(500)
       .json({ message: 'Error creating user', error: err.message });
@@ -965,6 +994,7 @@ export const getUser = async (req, res) => {
     // Extract device ID and FCM token from headers
     const deviceId = req.headers['x-device-id'] || null;
     const fcmToken = req.headers['x-fcm-token'] || null;
+    const country = req.headers['x-country'] || '';
 
     const user = await handleNearbyPlayers(uid, deviceId, fcmToken);
     if (!user) return res.status(404).json({ message: 'User not found' });
@@ -1075,34 +1105,38 @@ export const updateUser = async (req, res) => {
 
     // Check if phone number is being updated and if it belongs to another user
     if (updateData.phoneNumber) {
-      const existingUserWithPhone = await User.findOne({ 
+      const existingUserWithPhone = await User.findOne({
         phoneNumber: updateData.phoneNumber,
-        uid: { $ne: uid } // Different UID
+        uid: { $ne: uid }, // Different UID
       });
 
       if (existingUserWithPhone) {
-        console.log(`⚠️ Phone number ${updateData.phoneNumber} already belongs to user ${existingUserWithPhone.uid}`);
+        console.log(
+          `⚠️ Phone number ${updateData.phoneNumber} already belongs to user ${existingUserWithPhone.uid}`,
+        );
         return res.status(400).json({
           success: false,
           message: 'This phone number is already registered to another account',
-          error: 'PHONE_NUMBER_EXISTS'
+          error: 'PHONE_NUMBER_EXISTS',
         });
       }
     }
 
     // Check if email is being updated and if it belongs to another user
     if (updateData.email) {
-      const existingUserWithEmail = await User.findOne({ 
+      const existingUserWithEmail = await User.findOne({
         email: updateData.email,
-        uid: { $ne: uid } // Different UID
+        uid: { $ne: uid }, // Different UID
       });
 
       if (existingUserWithEmail) {
-        console.log(`⚠️ Email ${updateData.email} already belongs to user ${existingUserWithEmail.uid}`);
+        console.log(
+          `⚠️ Email ${updateData.email} already belongs to user ${existingUserWithEmail.uid}`,
+        );
         return res.status(400).json({
           success: false,
           message: 'This email is already registered to another account',
-          error: 'EMAIL_EXISTS'
+          error: 'EMAIL_EXISTS',
         });
       }
     }
@@ -1133,39 +1167,52 @@ export const updateUser = async (req, res) => {
         ...updateData,
       });
 
-      console.log(`✅ Created new user via update: ${user.username} (${accountId})`);
+      console.log(
+        `✅ Created new user via update: ${user.username} (${accountId})`,
+      );
 
       // Validate and process referral for newly created user
       if (updateData.phoneNumber) {
         const referralResult = await validateAndProcessReferral(
-          updateData.phoneNumber, 
-          user._id, 
-          deviceId
+          updateData.phoneNumber,
+          user._id,
+          deviceId,
         );
 
         if (referralResult.success) {
-          console.log(`✅ Referral processed successfully for new user ${user.username}`);
+          console.log(
+            `✅ Referral processed successfully for new user ${user.username}`,
+          );
         } else if (referralResult.fraudDetected) {
-          console.log(`⚠️ Fraud detected during user update/creation for ${user.username}`);
+          console.log(
+            `⚠️ Fraud detected during user update/creation for ${user.username}`,
+          );
         }
       }
     } else {
       console.log(`✅ Updated existing user: ${user.username}`);
 
       // Check if this is a new phone number being added or changed
-      if (updateData.phoneNumber && updateData.phoneNumber !== user.phoneNumber) {
+      if (
+        updateData.phoneNumber &&
+        updateData.phoneNumber !== user.phoneNumber
+      ) {
         console.log(`📱 Phone number updated, checking for referral`);
-        
+
         const referralResult = await validateAndProcessReferral(
-          updateData.phoneNumber, 
-          user._id, 
-          deviceId
+          updateData.phoneNumber,
+          user._id,
+          deviceId,
         );
 
         if (referralResult.success) {
-          console.log(`✅ Referral processed successfully for updated user ${user.username}`);
+          console.log(
+            `✅ Referral processed successfully for updated user ${user.username}`,
+          );
         } else if (referralResult.fraudDetected) {
-          console.log(`⚠️ Fraud detected during phone number update for ${user.username}`);
+          console.log(
+            `⚠️ Fraud detected during phone number update for ${user.username}`,
+          );
         }
       }
     }
@@ -1173,7 +1220,7 @@ export const updateUser = async (req, res) => {
     res.json({ success: true, user });
   } catch (err) {
     console.error('Error updating/creating user:', err);
-    
+
     // Handle MongoDB duplicate key errors
     if (err.code === 11000) {
       const field = Object.keys(err.keyPattern)[0];
@@ -1181,10 +1228,10 @@ export const updateUser = async (req, res) => {
         success: false,
         message: `This ${field} is already registered to another account`,
         error: 'DUPLICATE_KEY',
-        field: field
+        field: field,
       });
     }
-    
+
     res.status(500).json({
       message: 'Error updating or creating user',
       error: err.message,

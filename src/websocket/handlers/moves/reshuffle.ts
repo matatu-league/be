@@ -80,7 +80,8 @@ export const drawCards = (
   }
 
   // Check if we need to reshuffle before drawing
-  if (gameState.deck.length <= drawActions.length + 6) {
+  if (gameState.deck.length <= 35) {
+    console.log('=====SHUFFLING====')
     handleDeckReshuffle(gameState, drawActions);
   }
 

@@ -13,14 +13,20 @@ import {
   handleReconnection,
 } from '../heartbeatCleanup';
 import { encryptJSON } from '../../utils';
+import { handleNearbyPlayers } from './handleNearbyPlayers';
 
-const handleNewUser = (ws: any, uid: string, playerData: any) => {
+const handleNewUser = (ws: any, uid: string, playerData: any, nearbyUsers: any[]) => {
   ws.uid = uid;
   clients.set(uid, playerData);
 
   sendToClient({
     ws,
-    message: { type: WebSocketMessageType.IDENTIFY },
+    message: { 
+      type: WebSocketMessageType.IDENTIFY,
+      data: {
+        user: nearbyUsers
+      }
+    },
   });
 
   broadcastOnlineUsers();
@@ -34,12 +40,21 @@ export const handleIdentify = async ({
   const { uid, stake, gameId } = data;
 
   console.log(`🔑 Handling identify for user ${uid}`);
-  // testGame()
 
   try {
-    // Check if this is a reconnection attempt using the heartbeat system
+    const user = await handleNearbyPlayers(data.uid, data.country);
 
-    const user = await User.findOne({ uid });
+    if (!user) {
+      console.error(`❌ User with uid ${uid} not found in database`);
+      sendToClient({
+        ws,
+        message: {
+          type: WebSocketMessageType.ERROR,
+          data: { message: 'User not found' },
+        },
+      });
+      return;
+    }
 
     const playerData = {
       ws,
@@ -59,68 +74,67 @@ export const handleIdentify = async ({
     };
 
     ws.uid = uid;
-
     clients.set(uid, playerData);
 
     const client = clients.get(uid);
 
+    // Handle game reconnection
     if (gameId) {
-      console.log('=====IDENTIFY RECONNECTED===', gameId);
+      broadcastOnlineUsers();
       return handleReconnection(uid, gameId);
-      // handleInGameReconnection(uid, gameId, ws);
     }
 
+    // Check if user has an active game
     if (!gameId) {
       const gameMapId = playerGameMap.get(uid);
       const gameState = gameStates.get(gameMapId);
       if (gameState && !gameState?.gameOverState) {
         startTimeout(gameState.gameId);
+        
+        console.log('=====IDENTIFY RECONNECTED===', {
+          type: WebSocketMessageType.IDENTIFY,
+          data: {
+            user, 
+            gameState: encryptJSON(sanitizeGameState(gameState)),
+          },
+        });
         client.ws.send(
           JSON.stringify({
             type: WebSocketMessageType.IDENTIFY,
             data: {
+              user, 
               gameState: encryptJSON(sanitizeGameState(gameState)),
             },
           }),
         );
+        broadcastOnlineUsers();
         return;
       }
     }
 
+    // Check for missed game results
     const missed = missedGameResults.get(uid);
-
     if (missed) {
       client.ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_OVER,
           data: {
-            gameState: missed,
+            gameState: missed
           },
         }),
       );
       missedGameResults.delete(uid);
+      broadcastOnlineUsers();
       return;
     }
 
-    if (!user) {
-      console.error(`❌ User with uid ${uid} not found in database`);
-      sendToClient({
-        ws,
-        message: {
-          type: WebSocketMessageType.ERROR,
-          data: { message: 'User not found' },
-        },
-      });
-      return;
-    }
     // New user or no valid game
     if (!gameId) {
-      await handleNewUser(ws, uid, playerData);
+      await handleNewUser(ws, uid, playerData, user);
     }
   } catch (error) {
     console.error(`❌ Error handling identify for ${uid}:`, error);
 
-    // Send error response to client
     try {
       sendToClient({
         ws,

@@ -626,8 +626,11 @@ export const endGame = async ({
   
   gameStates.delete(gameId);
 
+  console.log('======', gameOverState)
+
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);
+
     const payload = {
       type: WebSocketMessageType.GAME_OVER,
       data: {

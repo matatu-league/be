@@ -555,7 +555,7 @@ const sendTransactionNotification = async (
     if (client?.ws) {
       client.ws.send(
         JSON.stringify({
-          type: payload.type,
+          type: 'TRANSACTION_COMPLETED',
           ...payload,
         }),
       );

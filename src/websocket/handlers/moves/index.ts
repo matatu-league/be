@@ -234,6 +234,8 @@ export const handleMove = async ({
 
   const { waitTimeout, ...cleanGameState } = gameState;
 
+  console.log(cleanGameState.actions, gameState.status,cleanGameState.deck);
+
   // Broadcast to all connected players (both human and AI)
   for (const player of Object.values(gameState.players)) {
     const client = clients.get(player.uid);
