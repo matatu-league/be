@@ -67,10 +67,10 @@ router.post('/send', async (req, res) => {
         
       } else if (channel === 'whatsapp') {
         // WHATSAPP MODE: Try WhatsApp, fallback to SMS if user not on WhatsApp
-        // console.log('Attempting WhatsApp first for', normalizedPhone);
-        // const onWhatsApp = await isWhatsAppUser(normalizedPhone);
+        console.log('Attempting WhatsApp first for', normalizedPhone);
+        const onWhatsApp = await isWhatsAppUser(normalizedPhone);
         
-        if (true) {
+        if (onWhatsApp) {
           await sendWhatsAppOTP(normalizedPhone, code);
           channelUsed = 'whatsapp';
         } else {
