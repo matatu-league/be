@@ -1,7 +1,7 @@
 // routes/otp.routes.js
 import express from 'express';
 import Otp from '../models/Otp';
-import { sendWhatsAppOTP, sendSMSOTP } from '../services/whatsapp';
+import { sendWhatsAppOTP, sendSMSOTP, isWhatsAppUser, sendOTPSmart } from '../services/whatsapp';
 
 const router = express.Router();
 
@@ -11,18 +11,10 @@ const generateOTP = () => Math.floor(1000 + Math.random() * 9000).toString();
 // POST /otp/send
 router.post('/send', async (req, res) => {
   try {
-    const { phoneNumber, channel = 'whatsapp' } = req.body; // Format: "+256770383841"
+    const { phoneNumber, channel } = req.body; // channel is optional now
     
     if (!phoneNumber) {
       return res.status(400).json({ success: false, message: "Phone number is required" });
-    }
-
-    // Validate channel
-    if (!['whatsapp', 'sms'].includes(channel)) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Invalid channel. Must be "whatsapp" or "sms"' 
-      });
     }
 
     // Validate phone number format (should start with +256)
@@ -39,42 +31,69 @@ router.post('/send', async (req, res) => {
     // 1. Generate 4 digits
     const code = generateOTP();
 
-    // 2. Save to Mongo (Upsert: update if exists, insert if new)
-    await Otp.findOneAndUpdate(
-      { phoneNumber: normalizedPhone },
-      { 
-        otp: code, 
-        channel: channel,
-        createdAt: new Date() 
-      },
-      { upsert: true, new: true }
-    );
+    let usedChannel = channel;
+    let channelUsed = null;
 
-    // 3. Send via selected channel (WhatsApp or SMS)
+    // 2. Determine sending strategy
     try {
-      if (channel === 'sms') {
-        console.log(`Sending OTP via SMS to ${normalizedPhone}`);
+      if (!channel || channel === 'auto') {
+        // AUTO MODE: Check WhatsApp availability and send accordingly
+        console.log('Auto-detecting best channel for', normalizedPhone);
+        const result = await sendOTPSmart(normalizedPhone, code);
+        channelUsed = result.channel;
+        
+      } else if (channel === 'whatsapp') {
+        // WHATSAPP MODE: Try WhatsApp, fallback to SMS if user not on WhatsApp
+        console.log('Attempting WhatsApp first for', normalizedPhone);
+        const onWhatsApp = await isWhatsAppUser(normalizedPhone);
+        
+        if (onWhatsApp) {
+          await sendWhatsAppOTP(normalizedPhone, code);
+          channelUsed = 'whatsapp';
+        } else {
+          console.log('User not on WhatsApp, falling back to SMS');
+          await sendSMSOTP(normalizedPhone, code);
+          channelUsed = 'sms';
+        }
+        
+      } else if (channel === 'sms') {
+        // SMS MODE: Send via SMS directly
+        console.log('Sending via SMS to', normalizedPhone);
         await sendSMSOTP(normalizedPhone, code);
+        channelUsed = 'sms';
+        
       } else {
-        console.log(`Sending OTP via WhatsApp to ${normalizedPhone}`);
-        await sendWhatsAppOTP(normalizedPhone, code);
+        return res.status(400).json({ 
+          success: false, 
+          message: 'Invalid channel. Must be "whatsapp", "sms", or "auto"' 
+        });
       }
-      
-      console.log(`OTP sent via ${channel} to ${normalizedPhone}: ${code}`); // Remove in production
+
+      // 3. Save to Mongo after successful send
+      await Otp.findOneAndUpdate(
+        { phoneNumber: normalizedPhone },
+        { 
+          otp: code, 
+          channel: channelUsed,
+          createdAt: new Date() 
+        },
+        { upsert: true, new: true }
+      );
+
+      console.log(`OTP sent via ${channelUsed} to ${normalizedPhone}: ${code}`); // Remove in production
       
       return res.status(200).json({ 
         success: true, 
-        message: `OTP sent successfully via ${channel}`,
-        channel: channel
+        message: `OTP sent successfully via ${channelUsed}`,
+        channel: channelUsed
       });
       
     } catch (sendError) {
-      console.error(`Failed to send OTP via ${channel}:`, sendError);
+      console.error(`Failed to send OTP:`, sendError);
       
-      // If sending fails, try the alternative channel
-      const fallbackChannel = channel === 'whatsapp' ? 'sms' : 'whatsapp';
-      
+      // Last resort fallback
       try {
+        const fallbackChannel = channelUsed === 'whatsapp' ? 'sms' : 'whatsapp';
         console.log(`Attempting fallback to ${fallbackChannel}...`);
         
         if (fallbackChannel === 'sms') {
@@ -83,10 +102,15 @@ router.post('/send', async (req, res) => {
           await sendWhatsAppOTP(normalizedPhone, code);
         }
         
-        // Update the channel in database
+        // Save to database
         await Otp.findOneAndUpdate(
           { phoneNumber: normalizedPhone },
-          { channel: fallbackChannel }
+          { 
+            otp: code, 
+            channel: fallbackChannel,
+            createdAt: new Date() 
+          },
+          { upsert: true, new: true }
         );
         
         return res.status(200).json({ 
@@ -96,8 +120,8 @@ router.post('/send', async (req, res) => {
         });
         
       } catch (fallbackError) {
-        console.error(`Fallback to ${fallbackChannel} also failed:`, fallbackError);
-        throw new Error('Failed to send OTP via both channels');
+        console.error('All sending methods failed:', fallbackError);
+        throw new Error('Failed to send OTP via all available channels');
       }
     }
 
@@ -159,9 +183,6 @@ router.post('/verify', async (req, res) => {
     // 5. Success - Delete the OTP so it can't be reused
     await Otp.deleteOne({ _id: record._id });
 
-    // OPTIONAL: Generate a JWT token here if this is a login action
-    // const token = generateAuthToken(phoneNumber);
-
     console.log(`Phone number ${normalizedPhone} verified successfully`);
 
     return res.status(200).json({ 
@@ -171,7 +192,6 @@ router.post('/verify', async (req, res) => {
         phoneNumber: normalizedPhone,
         verified: true
       }
-      // token: token // Add your JWT token here
     });
 
   } catch (error) {
