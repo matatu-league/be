@@ -9,7 +9,7 @@ export const handleUpdateStake = ({ ws, data }: HandleIdentifyProps) => {
   if (client) {
     client.stake = stake;
     console.log(`Updated stake for user ${uid} to ${stake}`);
-    broadcastOnlineUsers(); // notify all clients
+    broadcastOnlineUsers(ws); // notify all clients
   } else {
     console.warn(`User ${uid} not found when trying to update stake.`);
     ws.send(
