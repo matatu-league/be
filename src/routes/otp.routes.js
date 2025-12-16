@@ -8,6 +8,29 @@ const router = express.Router();
 // Generate 4-digit code helper
 const generateOTP = () => Math.floor(1000 + Math.random() * 9000).toString();
 
+// Helper function to normalize phone number to 256XXXXXXXXX format
+const normalizePhoneNumber = (phoneNumber) => {
+  // Remove any spaces or special characters except +
+  let cleaned = phoneNumber.replace(/[\s\-()]/g, '');
+  
+  // Remove + if present
+  if (cleaned.startsWith('+')) {
+    cleaned = cleaned.substring(1);
+  }
+  
+  // If it starts with 0, replace with 256
+  if (cleaned.startsWith('0')) {
+    cleaned = '256' + cleaned.substring(1);
+  }
+  
+  // If it doesn't start with 256, add it
+  if (!cleaned.startsWith('256')) {
+    cleaned = '256' + cleaned;
+  }
+  
+  return cleaned;
+};
+
 // POST /otp/send
 router.post('/send', async (req, res) => {
   try {
@@ -17,16 +40,16 @@ router.post('/send', async (req, res) => {
       return res.status(400).json({ success: false, message: "Phone number is required" });
     }
 
-    // Validate phone number format (should start with +256)
-    if (!phoneNumber.startsWith('+256') && !phoneNumber.startsWith('256')) {
+    // Normalize phone number to 256XXXXXXXXX format
+    const normalizedPhone = normalizePhoneNumber(phoneNumber);
+
+    // Validate format after normalization
+    if (!normalizedPhone.startsWith('256') || normalizedPhone.length < 12) {
       return res.status(400).json({ 
         success: false, 
-        message: 'Invalid phone number format. Must start with +256 or 256' 
+        message: 'Invalid phone number format. Must be a valid Ugandan number' 
       });
     }
-
-    // Normalize phone number to include +
-    const normalizedPhone = phoneNumber.startsWith('+') ? phoneNumber : `+${phoneNumber}`;
 
     // 1. Generate 4 digits
     const code = generateOTP();
@@ -85,7 +108,8 @@ router.post('/send', async (req, res) => {
       return res.status(200).json({ 
         success: true, 
         message: `OTP sent successfully via ${channelUsed}`,
-        channel: channelUsed
+        channel: channelUsed,
+        phoneNumber: normalizedPhone // Return normalized number to client
       });
       
     } catch (sendError) {
@@ -116,7 +140,8 @@ router.post('/send', async (req, res) => {
         return res.status(200).json({ 
           success: true, 
           message: `OTP sent successfully via ${fallbackChannel} (fallback)`,
-          channel: fallbackChannel
+          channel: fallbackChannel,
+          phoneNumber: normalizedPhone
         });
         
       } catch (fallbackError) {
@@ -146,8 +171,8 @@ router.post('/verify', async (req, res) => {
       });
     }
 
-    // Normalize phone number
-    const normalizedPhone = phoneNumber.startsWith('+') ? phoneNumber : `+${phoneNumber}`;
+    // Normalize phone number to 256XXXXXXXXX format
+    const normalizedPhone = normalizePhoneNumber(phoneNumber);
 
     // 1. Find the OTP record
     const record = await Otp.findOne({ phoneNumber: normalizedPhone });
