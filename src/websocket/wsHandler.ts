@@ -16,6 +16,7 @@ import { handleTournamentRequest } from './handlers/tournaments';
 import { ExtendedWebSocket } from './types';
 import { handlePongResponse } from './heartbeatCleanup';
 import { clients } from './state';
+import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 
 // Utility functions to eliminate repetition
 const clearPongTimeout = (ws: ExtendedWebSocket) => {

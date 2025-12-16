@@ -12,7 +12,10 @@ import { createAIUsers } from './models/aiUsers';
 import cron from 'node-cron';
 import { resetWeeklyRankings } from './websocket/handlers/rankingHandlers';
 import { startHeartbeatCleanup } from './websocket/heartbeatCleanup';
-import { ensurePublicTournament, ensureTrialBattle } from './controllers/user.controller';
+import {
+  ensurePublicTournament,
+  ensureTrialBattle,
+} from './controllers/user.controller';
 import {
   globalErrorHandler,
   notFoundHandler,
@@ -20,6 +23,8 @@ import {
   handleUnhandledRejection,
   handleSigterm,
 } from './middleware/errorHandler';
+import { handleIdentify } from './websocket/handlers/handleIdentify';
+import { broadcastOnlineUsers } from './websocket/handlers/broadcastOnlineUsers';
 
 // Handle uncaught exceptions BEFORE any other code
 handleUncaughtException();
@@ -41,42 +46,56 @@ const allowedOrigins = [
   /^http:\/\/127\.0\.0\.1(:\d+)?$/,
 ];
 
-app.use(cors({
-  origin: (origin, callback) => {
-    // Allow requests with no origin (like mobile apps or curl requests)
-    if (!origin) return callback(null, true);
-    
-    // Check if origin matches allowed origins
-    const isAllowed = allowedOrigins.some(allowed => {
-      if (typeof allowed === 'string') {
-        return origin === allowed;
-      } else if (allowed instanceof RegExp) {
-        return allowed.test(origin);
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like mobile apps or curl requests)
+      if (!origin) return callback(null, true);
+
+      // Check if origin matches allowed origins
+      const isAllowed = allowedOrigins.some((allowed) => {
+        if (typeof allowed === 'string') {
+          return origin === allowed;
+        } else if (allowed instanceof RegExp) {
+          return allowed.test(origin);
+        }
+        return false;
+      });
+
+      if (isAllowed) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
       }
-      return false;
-    });
-    
-    if (isAllowed) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  }),
+);
 
 app.use(express.json());
 
 // WebSocket connection handling with error wrapper
-wss.on('connection', (ws: ExtendedWebSocket) => {
+wss.on('connection', (ws: ExtendedWebSocket, req) => {
   try {
-    // Initialize heartbeat properties for the custom ping/pong system
+    // 1. Safe URL Parsing
+    // We use a dummy base because we only care about the search params
+    const requestUrl = new URL(
+      req.url || '',
+      `http://${req.headers.host || 'localhost'}`,
+    );
+
+    const uid = requestUrl.searchParams.get('uid');
+    const country = requestUrl.searchParams.get('country');
+
+    ws.uid = uid || undefined;
+    // ws.country = country || undefined;
     ws.isAlive = true;
     ws.pongTimeout = undefined;
+    broadcastOnlineUsers(ws)
+    handleIdentify({ ws, data: { uid, country } });
 
-    // Handle the WebSocket connection with our custom handler
     handleWebSocketConnection(ws);
   } catch (error) {
     console.error('WebSocket connection error:', error);
@@ -145,6 +164,7 @@ mongoose
       await ensurePublicTournament();
       await ensureTrialBattle();
       startHeartbeatCleanup();
+      // await resetWeeklyRankings();
     } catch (err) {
       console.error('❌ Initialization error:', err);
       // Don't exit, let the server continue running
@@ -152,7 +172,9 @@ mongoose
   })
   .catch((err) => {
     console.error('❌ MongoDB connection error:', err);
-    console.error('Server will continue running, but database operations will fail');
+    console.error(
+      'Server will continue running, but database operations will fail',
+    );
     // Don't exit - server stays up even if DB connection fails
   });
 
@@ -166,15 +188,14 @@ mongoose.connection.on('disconnected', () => {
 });
 
 // Weekly ranking reset with error handling
-cron.schedule('59 23 * * 0', async () => {
-  try {
-    await resetWeeklyRankings();
-    console.log('✅ Weekly rankings reset successfully');
-  } catch (error) {
-    console.error('❌ Error resetting weekly rankings:', error);
-  }
-});
-
+// cron.schedule('59 23 * * 0', async () => {
+//   try {
+//     await resetWeeklyRankings();
+//     console.log('✅ Weekly rankings reset successfully');
+//   } catch (error) {
+//     console.error('❌ Error resetting weekly rankings:', error);
+//   }
+// });
 
 const PORT = process.env.PORT || 3000;
 

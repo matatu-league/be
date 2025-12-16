@@ -33,25 +33,36 @@ export const buildCardTotals = (
  */
 export const determineWinnerByCardTotal = (
   gameState: GameState,
-): { winner: string; loser: string; cardTotals: Record<string, number> } => {
+  cutterId: string
+): {
+  winner: string;
+  loser: string;
+  cardTotals: Record<string, number>;
+} => {
   const allPlayers = Object.keys(gameState.players);
 
-  const playerCardSums = allPlayers.map((id) => ({
+  const totals = allPlayers.map((id) => ({
     id,
-    totalValue: calculateHandValue(gameState.players[id].hand),
+    total: calculateHandValue(gameState.players[id].hand),
   }));
 
-  // Sort by total value (lowest first)
-  playerCardSums.sort((a, b) => a.totalValue - b.totalValue);
-
-  // Build card totals summary
   const cardTotals = buildCardTotals(gameState);
 
-  return {
-    winner: playerCardSums[0].id,
-    loser: playerCardSums[1].id,
-    cardTotals,
-  };
+  const [p1, p2] = totals;
+
+  if (p1.total < p2.total) {
+    return { winner: p1.id, loser: p2.id, cardTotals };
+  }
+
+  if (p2.total < p1.total) {
+    return { winner: p2.id, loser: p1.id, cardTotals };
+  }
+
+  // Tie → cutter loses
+  const loser = cutterId;
+  const winner = allPlayers.find((id) => id !== cutterId)!;
+
+  return { winner, loser, cardTotals };
 };
 
 /**
@@ -95,9 +106,10 @@ export const checkNoCardsWin = (
 export const checkCuttingCardWin = (
   gameState: GameState,
   gameId: string,
+  playerId: string,
   moveData: any,
 ): boolean => {
-  const response = determineWinnerByCardTotal(gameState);
+  const response = determineWinnerByCardTotal(gameState, playerId);
   const { uid, stake } = gameState.players[response.loser];
   endGame({
     gameId,
@@ -130,7 +142,7 @@ export const checkGameEndConditions = (
 
   // Check cutting card condition
   if (cuttingCardPlayed) {
-    return checkCuttingCardWin(gameState, gameId, moveData);
+    return checkCuttingCardWin(gameState, gameId, playerId, moveData);
   }
 
   return false;

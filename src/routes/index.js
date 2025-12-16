@@ -17,6 +17,7 @@ import User from '../models/User';
 import referralRoutes from './referral.routes';
 import WeeklyRanking from '../models/WeeklyRanking';
 import GameSession from '../models/GameSession';
+import otpRoutes from './otp.routes';
 
 const router = express.Router();
 
@@ -31,6 +32,8 @@ router.use('/themes', themes);
 router.use('/stats', userStats);
 router.use('/referrals', referralRoutes);
 router.use('/telegram', Telegram);
+router.use('/otp', otpRoutes);
+
 router.get("/ranking/:weekStart", async (req, res) => {
   try {
     const targetDate = "2025-11-24";
@@ -152,72 +155,6 @@ router.get('/test', async (req, res) => {
     console.error('Error fetching phone numbers:', error);
     res.status(500).json({ success: false, error: 'Failed to send messages' });
   }
-
-  // async function getUsersBalanceLeaderboard() {
-  //   try {
-  //     const users = await User.find({
-  //       balance: { $gte: 3000 },
-  //       isAI: { $ne: true } // Exclude AI users
-  //     })
-  //     .select('username balance points') // Only return these fields
-  //     .sort({ balance: -1 }) // Sort by balance descending
-  //     .lean(); // Convert to plain JavaScript objects for better performance
-
-  //     // return users;
-  //     return res.send({users});
-  //   } catch (error) {
-  //     console.error('Error fetching users balance leaderboard:', error);
-  //     throw error;
-  //   }
-  // }
-
-  // await sendMessage(
-  //   {
-  //     to: ['0774093748','0766389284'],
-  //     message: "Congs! You can now exchange your coins to MoMo.\nClaim Now: tiny.cc/coinFlex\nUse your MLEAGUE login details",
-  //   },
-  //   8,
-  // );
-  // await getUsersBalanceLeaderboard()
-
-  //   const user = {
-  //     _id: '684245c0a3f6cfa741f9a41c',
-  //     uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
-  //     accountId: 2020,
-  //     username: 'swaibu',
-  //     email: 'rumbiiha.swaibu@gmail.com',
-  //     photoURL:
-  //       'https://lh3.googleusercontent.com/a/ACg8ocL5JYdBR0IchCZk7E92NKgGaW3A8ncZi5AhJKXvAwH1Kwjeeg=s96-c',
-  //     balance: 99950,
-  //     position: 1,
-  //     points: 1039,
-  //     gamesPlayed: 401,
-  //     gamesWon: 86,
-  //     winRate: 21,
-  //     fcmToken:
-  //       'eKmu4KM7QZiqCtrWm9yc3E:APA91bHbyVGYWKlYGB4hI3H9OEhtM5rHqUms-ky_0S2q3Ooo-KzX3-JlaRG2a5Trdhn0GQ_W-96Lbfq976XDCW_Ez5pyIE8mBBkf_43q4oQTCxOcQ7YgkCc',
-  //     bonusCoins: 4,
-  //     __v: 0,
-  //     avatar: 11,
-  //     phoneNumber: '0758307272',
-  //     nextBonusIn: null,
-  //     lastStartedGame: 1754319842282,
-  //     isAI: false,
-  //   };
-
-  // sendGameRequestNotification({
-  //   uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
-  //   requestId: 'requestId',
-  //   stake: {
-  //     amount: 25,
-  //   },
-  // });
-  //   sendPushNotification(
-  //     'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
-  //     'Test Notification',
-  //     'This is a test notification from the server.',
-  //     { test: 'data' },
-  //   );
   return res.send('Test notification sent');
 });
 

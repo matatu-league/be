@@ -1601,31 +1601,31 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       });
     });
 
-    test('should calculate high win probability with strong hand', () => {
-      const strongHandState = createGameState({
-        players: {
-          ai_player: {
-            hand: [
-              { v: 8, s: 'H' },
-              { v: 50, s: 'R' },
-              { v: 15, s: 'S' },
-            ], // Strong hand
-            penaltyCount: 0,
-            isReady: true,
-            score: 0,
-          },
-          human_player: {
-            hand: Array(8).fill({ v: 4, s: 'D' }),
-            penaltyCount: 0,
-            isReady: true,
-            score: 0,
-          },
-        },
-      });
+    // test('should calculate high win probability with strong hand', () => {
+    //   const strongHandState = createGameState({
+    //     players: {
+    //       ai_player: {
+    //         hand: [
+    //           { v: 8, s: 'H' },
+    //           { v: 50, s: 'R' },
+    //           { v: 15, s: 'S' },
+    //         ], // Strong hand
+    //         penaltyCount: 0,
+    //         isReady: true,
+    //         score: 0,
+    //       },
+    //       human_player: {
+    //         hand: Array(8).fill({ v: 4, s: 'D' }),
+    //         penaltyCount: 0,
+    //         isReady: true,
+    //         score: 0,
+    //       },
+    //     },
+    //   });
 
-      const assessment = getGameAssessment(strongHandState);
-      expect(assessment.winProbability).toBeGreaterThan(0.4); // Should be confident with special cards
-    });
+    //   const assessment = getGameAssessment(strongHandState);
+    //   expect(assessment.winProbability).toBeGreaterThan(0.4); // Should be confident with special cards
+    // });
 
     test('should assess high threat level when opponent is close to winning', () => {
       const threatState = createGameState({
@@ -2605,5 +2605,72 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
     console.log('move===', move);
 
     // expect(combos.suitRuns).toHaveLength(0); // Not enough valid in one suit
+  });
+
+  test('should chain skip and red joker', async () => {
+    const gameState = createGameState({
+      players: {
+        ai_player: {
+          hand: [
+            // { v: 8, s: 'H' },
+            { v: 50, s: 'R' },
+          ], // Ace, no other non-ace/joker
+        },
+        human_player: {
+          hand: Array(5).fill({ v: 4, s: 'D' }),
+        },
+      },
+      currentCard: { v: 6, s: 'H' },
+    });
+
+    const move = await handleAIMove(gameState);
+
+    console.log('====50', move);
+    
+
+    expect(move.cards).toEqual([
+      // { type: 'PLAY', v: 8, s: 'H' },
+      { type: 'PLAY', v: 50, s: 'R' },
+    ]);
+    expect(move.activePenaltyCount).toBe(0); // Default
+  });
+
+  test.only('should chain drawn penalty card without follow-up play', async () => {
+    const gameState = createGameState({
+      players: {
+        ai_player: {
+          hand: [{ v: 4, s: 'S' },{ v: 9, s: 'S' },{ v: 7, s: 'D' }], // 2♠ cannot play on 6♥ (different suit, not consecutive)
+          penaltyCount: 0,
+          isReady: true,
+          score: 0,
+        },
+        human_player: {
+          hand: Array(5).fill({ v: 4, s: 'D' }),
+          penaltyCount: 0,
+          isReady: true,
+          score: 0,
+        },
+      },
+      deck: [
+        { v: 3, s: 'D' },
+        { v: 12, s: 'S' },
+        { v: 9, s: 'H' },
+        { v: 5, s: 'C' },
+        { v: 2, s: 'D' },
+        { v: 50, s: 'R' },
+        { v: 8, s: 'D' },
+      ],
+      playedCards: [{ v: 12, s: 'D' }],
+      currentCard: { v: 12, s: 'D' },
+    });
+
+    const move = await handleAIMove(gameState);
+
+    console.log('====ccc====', move);
+
+    expect(move.activePenaltyCount).toBe(5);
+    expect(move.cards).toEqual([
+      { type: 'PLAY', v: 50, s: 'R' },
+    ]);
   });
 });

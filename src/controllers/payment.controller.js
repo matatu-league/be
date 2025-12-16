@@ -180,11 +180,6 @@ export const handlePaymentWebhook = async (req, res) => {
       // Always send Firebase notification (for push notifications)
       await sendTransactionNotification(userUID, fbMessage);
 
-      console.log(`Transaction ${customer_reference} completed successfully`, {
-        type: transactionType,
-        wsSent,
-        userUID,
-      });
 
     } else {
       // Handle failed transactions
@@ -271,13 +266,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
       // Always send Firebase notification
       await sendTransactionNotification(userUID, fbMessage);
-
-      console.log(`Transaction ${customer_reference} failed`, {
-        type: transactionType,
-        reason: message,
-        wsSent,
-        userUID,
-      });
     }
 
     res.status(200).send('OK');

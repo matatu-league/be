@@ -99,7 +99,7 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
   if (ws?.uid) {
     clients.delete(ws.uid);
     console.log(`Player ${ws.uid} disconnected`);
-    broadcastOnlineUsers();
+    broadcastOnlineUsers(ws);
   }
 };
 

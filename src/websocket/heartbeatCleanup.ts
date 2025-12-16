@@ -119,7 +119,7 @@ const handleDisconnection = (uid: string): void => {
     playerGameMap.delete(uid);
   }
 
-  broadcastOnlineUsers();
+  // broadcastOnlineUsers();
 };
 
 const handleInGameDisconnection = (uid: string, gameId: string): void => {
@@ -185,5 +185,5 @@ export const handleReconnection = (uid: string, gameId: string): void => {
   });
 
   console.log(`✅ Reconnection complete: ${uid} in game ${gameId}`);
-  broadcastOnlineUsers();
+  // broadcastOnlineUsers();
 };

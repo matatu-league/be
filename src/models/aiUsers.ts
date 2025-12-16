@@ -25,16 +25,16 @@ const AI_USERS_CONFIG = [
     balance: 1000,
     stakeAmount: 0,
   },
-  {
-    uid: AI_USER_UIDS.CIPHER,
-    accountId: 91002,
-    username: 'Cipher',
-    email: 'ai2@email.com',
-    avatar: 2,
-    phoneNumber: '+1234567894',
-    balance: 1000,
-    stakeAmount: 50,
-  },
+  // {
+  //   uid: AI_USER_UIDS.CIPHER,
+  //   accountId: 91002,
+  //   username: 'Cipher',
+  //   email: 'ai2@email.com',
+  //   avatar: 2,
+  //   phoneNumber: '+1234567894',
+  //   balance: 1000,
+  //   stakeAmount: 50,
+  // },
 ];
 
 // Track which AI users are in game
