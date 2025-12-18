@@ -37,7 +37,8 @@ const formatMsisdn = (phone) => {
  * Generate random transaction ID
  */
 const generateTransactionId = (length = 32) => {
-  const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const characters =
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   let result = '';
   for (let i = 0; i < length; i++) {
     result += characters.charAt(Math.floor(Math.random() * characters.length));
@@ -74,11 +75,15 @@ const createPendingTransaction = async (data) => {
 /**
  * Update transaction status
  */
-const updateTransactionStatus = async (transactionId, status, additionalData = {}) => {
+const updateTransactionStatus = async (
+  transactionId,
+  status,
+  additionalData = {},
+) => {
   return await Transaction.findOneAndUpdate(
     { transactionId },
     { status, ...additionalData },
-    { new: true }
+    { new: true },
   );
 };
 
@@ -94,7 +99,7 @@ export const validatePhone = async (msisdn) => {
     const response = await axios.post(
       `${BASE_URL}/validate`,
       { msisdn },
-      { headers: getApiHeaders() }
+      { headers: getApiHeaders() },
     );
     return response.data;
   } catch (error) {
@@ -111,9 +116,12 @@ export const validatePhone = async (msisdn) => {
  * Request payment from user (Mobile Money Deposit)
  * User pays money into the system
  */
-export const mobileMoneyPayment = async (user, { amount, type = TRANSACTION_TYPES.DEPOSIT, meta = {} }) => {
+export const mobileMoneyPayment = async (
+  user,
+  { amount, type = TRANSACTION_TYPES.DEPOSIT, meta = {} },
+) => {
   const transactionId = generateTransactionId();
-  
+
   try {
     // Validate user
     if (!user || !user.phoneNumber) {
@@ -128,11 +136,11 @@ export const mobileMoneyPayment = async (user, { amount, type = TRANSACTION_TYPE
     // Create pending transaction
     await createPendingTransaction({
       transactionId,
-      userUID: user.uid,
+      userUID: user._id,
       msisdn,
       amount,
       meta,
-      type:'DEPOSIT',
+      type: 'DEPOSIT',
     });
 
     console.log(`Creating ${type} transaction:`, transactionId);
@@ -148,7 +156,7 @@ export const mobileMoneyPayment = async (user, { amount, type = TRANSACTION_TYPE
         amount,
         description: meta.description || 'Payment Request',
       },
-      { headers: getApiHeaders() }
+      { headers: getApiHeaders() },
     );
 
     console.log('Payment request successful:', response.data);
@@ -157,12 +165,15 @@ export const mobileMoneyPayment = async (user, { amount, type = TRANSACTION_TYPE
       ...response.data,
       transactionId,
       user: {
-        uid: user.uid,
+        _id: user._id,
         accountId: user.accountId,
       },
     };
   } catch (error) {
-    console.error('Mobile money payment error:', error.response?.data || error.message);
+    console.error(
+      'Mobile money payment error:',
+      error.response?.data || error.message,
+    );
 
     // Mark transaction as failed
     if (transactionId) {
@@ -177,12 +188,20 @@ export const mobileMoneyPayment = async (user, { amount, type = TRANSACTION_TYPE
  * Send payment to user (Mobile Money Withdrawal)
  * System sends money to user's mobile money account
  */
-export const sendPayment = async (userUID, { amount, description = 'Send Payment', type = TRANSACTION_TYPES.WITHDRAWAL, meta = {} }) => {
+export const sendPayment = async (
+  userUID,
+  {
+    amount,
+    description = 'Send Payment',
+    type = TRANSACTION_TYPES.WITHDRAWAL,
+    meta = {},
+  },
+) => {
   const transactionId = generateTransactionId();
-  
+
   try {
     // Fetch user
-    const user = await User.findOne({ uid: userUID });
+    const user = await User.findOne({ _id: userUID });
     if (!user) {
       throw new Error('User not found');
     }
@@ -201,11 +220,11 @@ export const sendPayment = async (userUID, { amount, description = 'Send Payment
     // Create pending transaction
     await createPendingTransaction({
       transactionId,
-      userUID: user.uid,
+      userUID: user._id,
       msisdn,
       amount,
       meta: { ...meta, description },
-      type: 'WITHDRAWAL'
+      type: 'WITHDRAWAL',
     });
 
     console.log(`Creating ${type} transaction:`, transactionId);
@@ -221,14 +240,14 @@ export const sendPayment = async (userUID, { amount, description = 'Send Payment
         amount,
         description,
       },
-      { headers: getApiHeaders() }
+      { headers: getApiHeaders() },
     );
 
     // Deduct balance after successful payment
     await User.findOneAndUpdate(
-      { uid: userUID },
+      { _id: userUID },
       { $inc: { balance: -amount } },
-      { new: true }
+      { new: true },
     );
 
     // Update transaction status
@@ -276,18 +295,21 @@ export const getAccessToken = async () => {
         client_secret: process.env.FLW_CLIENT_SECRET,
         grant_type: 'client_credentials',
       }),
-      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
     );
 
     const { access_token, expires_in } = response.data;
 
     // Cache token with 5 second buffer before expiry
     cachedToken = access_token;
-    tokenExpiry = Date.now() + (expires_in * 1000) - 5000;
+    tokenExpiry = Date.now() + expires_in * 1000 - 5000;
 
     return cachedToken;
   } catch (error) {
-    console.error('Flutterwave token error:', error.response?.data || error.message);
+    console.error(
+      'Flutterwave token error:',
+      error.response?.data || error.message,
+    );
     throw new Error('Could not fetch access token');
   }
 };

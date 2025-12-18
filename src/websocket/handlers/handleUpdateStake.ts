@@ -3,15 +3,18 @@ import { HandleIdentifyProps } from '../types';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 
 export const handleUpdateStake = ({ ws, data }: HandleIdentifyProps) => {
-  const { uid, stake } = data;
+  const { _id, stake } = data;
 
-  const client = clients.get(uid);
+  console.log('Updating stake for user:', _id, 'to:', stake);
+  
+
+  const client = clients.get(_id);
   if (client) {
     client.stake = stake;
-    console.log(`Updated stake for user ${uid} to ${stake}`);
+    console.log(`Updated stake for user ${_id} to ${stake}`);
     broadcastOnlineUsers(ws); // notify all clients
   } else {
-    console.warn(`User ${uid} not found when trying to update stake.`);
+    console.warn(`User ${_id} not found when trying to update stake.`);
     ws.send(
       JSON.stringify({
         type: 'ERROR',

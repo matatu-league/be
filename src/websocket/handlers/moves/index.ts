@@ -85,7 +85,7 @@ export const handleMove = async ({
   const gameState = gameStates.get(gameId);
 
   const from = gameState?.currentTurn;
-  const to = Object.values(gameState.players).find((p) => p.uid !== from).uid;
+  const to = Object.values(gameState.players).find((p) => p._id !== from)._id;
 
   // Basic game state validations
   if (!gameState) {
@@ -234,12 +234,12 @@ export const handleMove = async ({
 
   const { waitTimeout, ...cleanGameState } = gameState;
 
-  console.log(cleanGameState.actions, gameState.status,cleanGameState.deck);
+  console.log(cleanGameState.actions, gameState.status, cleanGameState.deck);
 
   // Broadcast to all connected players (both human and AI)
   for (const player of Object.values(gameState.players)) {
-    const client = clients.get(player.uid);
-    if (client?.ws?.readyState === 1 && !player.uid.match('ai_bot')) {
+    const client = clients.get(player._id);
+    if (client?.ws?.readyState === 1 && !player._id.match('ai_bot')) {
       client.ws.send(
         JSON.stringify({
           type: WebSocketMessageType.MOVE,

@@ -19,8 +19,8 @@ jest.mock('../../wsUtil', () => ({
 }));
 
 // Mock WebSockets
-const mockPlayerWs = { uid: 'player1', send: jest.fn() };
-const mockAIWs = { uid: 'ai_bot', send: jest.fn() };
+const mockPlayerWs = { _id: 'player1', send: jest.fn() };
+const mockAIWs = { _id: 'ai_bot', send: jest.fn() };
 
 // Persistent game state for all tests
 const gameId = 'test-game-1';
@@ -34,7 +34,6 @@ const persistentGameState: GameState = {
     { v: 8, s: 'H' },
     { v: 7, s: 'S' },
 
-    
     { v: 3, s: 'C' },
     { v: 6, s: 'H' },
     { v: 10, s: 'C' },
@@ -60,12 +59,12 @@ const persistentGameState: GameState = {
     player1: {
       hand: [{ v: 9, s: 'H' }],
       id: 'player1',
-      uid: 'player1',
+      _id: 'player1',
     },
     ai_bot: {
       hand: [{ v: 11, s: 'C' }],
       id: 'ai_bot',
-      uid: 'ai_bot',
+      _id: 'ai_bot',
     },
   },
   activePenaltyCount: 5,
@@ -123,7 +122,6 @@ describe('Player + AI draw flow', () => {
       return Promise.resolve();
     });
 
-
     // Player draws top card
     await handleMove({
       ws: mockPlayerWs,
@@ -170,7 +168,7 @@ describe('Player + AI draw flow', () => {
     //     aiMoveCount++;
     //   }
     //   return Promise.resolve();
-    
+
     // First move - player draws
     await handleMove({
       ws: mockPlayerWs,
@@ -187,8 +185,6 @@ describe('Player + AI draw flow', () => {
         ],
       },
     });
-
-    
 
     // ===AI==== [ { v: 11, s: 'H' }, { v: 2, s: 'H' } ]
 

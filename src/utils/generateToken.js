@@ -1,8 +1,8 @@
 import admin from './firebase/config.js';
 
-export const  generateToken = (uid) => {
+export const  generateToken = (_id) => {
   try {
-    const customToken = await admin.auth().createCustomToken(uid);
+    const customToken = await admin.auth().createCustomToken(_id);
     console.log('Custom Token:', customToken);
     
     // Exchange for ID token using REST API

@@ -6,16 +6,16 @@ import { DEFAULT_THEMES } from '../models/User';
 // Extend Request type to include user
 interface AuthRequest extends Request {
   user?: {
-    uid: string;
+    _id: string;
     [key: string]: any;
   };
 }
 
 export const purchaseTheme = async (req: AuthRequest, res: Response) => {
   try {
-    const { themeId, uid } = req.body;
+    const { themeId, _id } = req.body;
 
-    if (!uid) {
+    if (!_id) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
@@ -23,7 +23,7 @@ export const purchaseTheme = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Theme name is required' });
     }
 
-    const user = await User.findOne({ uid });
+    const user = await User.findOne({ _id });
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -76,10 +76,10 @@ export const purchaseTheme = async (req: AuthRequest, res: Response) => {
 
 export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
   try {
-    const uid = req.params.uid;
+    const _id = req.params._id;
     const { themeId } = req.body;
 
-    if (!uid) {
+    if (!_id) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
@@ -87,7 +87,7 @@ export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Theme name is required' });
     }
 
-    const user = await User.findOne({ uid });
+    const user = await User.findOne({ _id });
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -146,14 +146,14 @@ export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
  * Helper function to purchase a theme programmatically
  */
 export const purchaseThemeHelper = async (
-  uid: string,
+  _id: string,
   themeId: string,
   price?: number,
 ) => {
-  const user = await User.findOne({ uid });
+  const user = await User.findOne({ _id });
 
   if (!user) {
-    return
+    return;
   }
 
   const themeIndex = user.themes.findIndex((t) => t.id === themeId);
@@ -191,8 +191,8 @@ export const purchaseThemeHelper = async (
 /**
  * Helper function to switch active theme programmatically
  */
-export const switchThemeHelper = async (uid: string, themeId: string) => {
-  const user = await User.findOne({ uid });
+export const switchThemeHelper = async (_id: string, themeId: string) => {
+  const user = await User.findOne({ _id });
 
   if (!user) {
     throw new Error('User not found');

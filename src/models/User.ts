@@ -49,73 +49,81 @@ const DEFAULT_THEMES = [
   },
 ];
 
-const userSchema = new mongoose.Schema({
-  uid: { type: String, required: true, unique: true },
-  accountId: { type: Number, required: true, unique: true },
-  username: { type: String, required: true, unique: true },
-  email: { type: String, default: '' },
-  photoURL: { type: String, default: null },
-  balance: { type: Number, default: 0 },
-  position: { type: Number, default: 0 },
-  points: { type: Number, default: 0 },
-  gamesPlayed: { type: Number, default: 0 },
-  gamesWon: { type: Number, default: 0 },
-  winRate: { type: Number, default: 0 },
-  lastPlayed: { type: Date, default: null },
-  avatar: { type: Number },
-  phoneNumber: { type: String },
-  fcmToken: { type: String, default: '' },
-  deviceId: { type: String, default: '' },
-  lastBonusTime: { type: Date, default: Date.now },
-  rank: { type: Object },
-  isAI: { type: Boolean, default: false },
-  nextBonusIn: { type: Number, default: null },
-  lastStartedGame: { type: Number, default: null },
-  themes: {
-    type: [ThemeSchema],
-    default: DEFAULT_THEMES,
-  },
-  tournamentProgress: [
-    {
-      tournamentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tournament' },
-      currentLevel: { type: Number, default: 1 },
-      levels: [
-        {
-          level: { type: Number, required: true }, // numeric index
-          stageName: { type: String, required: true }, // e.g. "Quarter Finals"
-          opponent: {
-            userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-            username: { type: String },
-            avatar: { type: Number },
-          },
-          scores: {
-            type: mongoose.Schema.Types.Mixed, // Plain object for scores
-            default: {},
-          },
-          status: {
-            type: String,
-            enum: ['pending', 'in_progress', 'completed', 'abandoned'],
-            default: 'pending',
-          },
-        },
-      ],
-      opponentsPlayed: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-      status: {
-        type: String,
-        enum: ['active', 'eliminated', 'completed'],
-        default: 'active',
-      },
-      lastUpdated: { type: Date, default: Date.now },
+const userSchema = new mongoose.Schema(
+  {
+    accountId: { type: Number, required: true, unique: true },
+    username: { type: String, required: true, unique: true },
+    email: { type: String, default: '' },
+    photoURL: { type: String, default: null },
+    balance: { type: Number, default: 0 },
+    position: { type: Number, default: 0 },
+    points: { type: Number, default: 0 },
+    gamesPlayed: { type: Number, default: 0 },
+    gamesWon: { type: Number, default: 0 },
+    winRate: { type: Number, default: 0 },
+    lastPlayed: { type: Date, default: null },
+    avatar: { type: Number },
+    phoneNumber: { type: String },
+    fcmToken: { type: String, default: '' },
+    deviceId: { type: String, default: '' },
+    lastBonusTime: { type: Date, default: Date.now },
+    rank: { type: Object },
+    isAI: { type: Boolean, default: false },
+    nextBonusIn: { type: Number, default: null },
+    lastStartedGame: { type: Number, default: null },
+    themes: {
+      type: [ThemeSchema],
+      default: DEFAULT_THEMES,
     },
-  ],
-},{
-  timestamps: true // ✅ Adds createdAt and updatedAt automatically
-});
+    tournamentProgress: [
+      {
+        tournamentId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'Tournament',
+        },
+        currentLevel: { type: Number, default: 1 },
+        levels: [
+          {
+            level: { type: Number, required: true }, // numeric index
+            stageName: { type: String, required: true }, // e.g. "Quarter Finals"
+            opponent: {
+              userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+              username: { type: String },
+              avatar: { type: Number },
+            },
+            scores: {
+              type: mongoose.Schema.Types.Mixed, // Plain object for scores
+              default: {},
+            },
+            status: {
+              type: String,
+              enum: ['pending', 'in_progress', 'completed', 'abandoned'],
+              default: 'pending',
+            },
+          },
+        ],
+        opponentsPlayed: [
+          { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        ],
+        status: {
+          type: String,
+          enum: ['active', 'eliminated', 'completed'],
+          default: 'active',
+        },
+        lastUpdated: { type: Date, default: Date.now },
+      },
+    ],
+  },
+  {
+    timestamps: true, // ✅ Adds createdAt and updatedAt automatically
+    // collection: 'User' // <--- Uncomment this ONLY if your actual DB collection is singular "User"
+  },
+);
 
-// ✅ Infer the type
-export type UserType = InferSchemaType<typeof userSchema>;
+// ✅ UPDATED: Manually add _id back to the type because we removed it from the schema definition
+export type UserType = InferSchemaType<typeof userSchema> & { _id: mongoose.Types.ObjectId };
 
-// ✅ Use the type in your function
+// ✅ UPDATED: Added .toString() because _id is now an Object
 export function determineStartingPlayer(
   user: UserType,
   opponent: UserType,
@@ -124,8 +132,9 @@ export function determineStartingPlayer(
   const opponentLastStart = opponent.lastStartedGame || 0;
 
   const startingPlayer =
-    userLastStart <= opponentLastStart ? user.uid : opponent.uid;
-  return startingPlayer;
+    userLastStart <= opponentLastStart ? user._id : opponent._id;
+    
+  return startingPlayer.toString();
 }
 
 // Export default themes for use elsewhere if needed

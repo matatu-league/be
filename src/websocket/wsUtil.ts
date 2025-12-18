@@ -68,8 +68,8 @@ export const broadcastToGame = ({
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
 
-  for (const uid of Object.keys(gameState.players)) {
-    const client = clients.get(uid);
+  for (const _id of Object.keys(gameState.players)) {
+    const client = clients.get(_id);
     if (client) {
       client.ws.send(JSON.stringify(message));
     }
@@ -77,8 +77,8 @@ export const broadcastToGame = ({
 };
 
 export const registerClient = (playerData: PlayerData): void => {
-  clients.set(playerData.ws.uid, playerData);
-  playerData.ws.uid = playerData.ws.uid;
+  clients.set(playerData.ws._id, playerData);
+  playerData.ws._id = playerData.ws._id;
 };
 
 interface SendToClientProps {
@@ -91,14 +91,14 @@ export const sendToClient = ({ ws, message }: SendToClientProps): void => {
 };
 
 interface HandleDisconnectProps {
-  ws: WebSocket & { uid?: string };
+  ws: WebSocket & { _id?: string };
   clients: ClientsMap;
 }
 
 export const handleDisconnect = async (ws: ExtendedWebSocket) => {
-  if (ws?.uid) {
-    clients.delete(ws.uid);
-    console.log(`Player ${ws.uid} disconnected`);
+  if (ws?._id) {
+    clients.delete(ws._id);
+    console.log(`Player ${ws._id} disconnected`);
     broadcastOnlineUsers(ws);
   }
 };
@@ -117,7 +117,7 @@ export const clearGameStateTimeouts = (
     }
   });
 
-  gameStates.set(gameId, gameState); 
+  gameStates.set(gameId, gameState);
 };
 
 export const clearAllTimeoutsForGame = (gameId: string): void => {
@@ -134,7 +134,7 @@ export const clearAllTimeoutsForGame = (gameId: string): void => {
     delete gameState.currentTimeoutId;
   }
 
-  gameStates.set(gameId, gameState); 
+  gameStates.set(gameId, gameState);
 
   console.log(`🧹 Cleared all timeouts for game ${gameId}`);
 };
@@ -185,18 +185,18 @@ export const startTimeout = (gameId: string) => {
       return;
     }
 
-    const { uid, stake } = latestGameState.players[latestGameState.currentTurn];
+    const { _id, stake } = latestGameState.players[latestGameState.currentTurn];
 
     // Notify player about lost timeout
     sendGameLostTimeoutNotification({
-      uid,
+      _id,
       stake: stake,
     });
- 
+
     endGame({
       gameId,
       winner: opponentId,
-      loser: { stake, uid },
+      loser: { stake, _id },
       reason: 'TIMEOUT',
     });
 
@@ -205,17 +205,17 @@ export const startTimeout = (gameId: string) => {
     latestGameState.waitTimeout = null;
     latestGameState.currentTimeoutId = null;
     gameStates.set(gameId, latestGameState);
-    updateGameSession(gameState).catch(err => {
+    updateGameSession(gameState).catch((err) => {
       console.error('Failed to persist game state:', err);
-    });  
+    });
   }, PLAY_TIMEOUT_DURATION);
 
   // Store timeout in gameState
   gameState.waitTimeout = waitTimeout;
   gameStates.set(gameId, gameState);
-  updateGameSession(gameState).catch(err => {
+  updateGameSession(gameState).catch((err) => {
     console.error('Failed to persist game state:', err);
-  });  
+  });
 };
 /**
  * Check if a game has any active timeouts
@@ -248,7 +248,7 @@ interface ValidateStakeParams {
 export const validateNewStake = async ({
   balance,
   userStake,
-  gameStake
+  gameStake,
 }: ValidateStakeParams) => {
   const prizeConfig = await Prize.findOne();
   if (!prizeConfig) return null;

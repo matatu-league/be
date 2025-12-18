@@ -45,7 +45,7 @@ export const getBattles = async (req, res) => {
         $addFields: {
           userId: {
             _id: '$user._id',
-            uid: '$user.uid',
+            _id: '$user._id',
             username: '$user.username',
             accountId: '$user.accountId',
             email: '$user.email',
@@ -104,7 +104,7 @@ export const getBattle = async (req, res) => {
         $addFields: {
           userId: {
             _id: '$user._id',
-            uid: '$user.uid',
+            _id: '$user._id',
             username: '$user.username',
             email: '$user.email',
             balance: '$user.balance',
@@ -163,7 +163,7 @@ export const getBattleByCode = async (req, res) => {
         $addFields: {
           userId: {
             _id: '$user._id',
-            uid: '$user.uid',
+            _id: '$user._id',
             username: '$user.username',
             email: '$user.email',
             balance: '$user.balance',
@@ -239,7 +239,7 @@ export const createBattle = async (req, res) => {
         $addFields: {
           userId: {
             _id: '$user._id',
-            uid: '$user.uid',
+            _id: '$user._id',
             username: '$user.username',
             email: '$user.email',
             balance: '$user.balance',
@@ -345,7 +345,7 @@ export const joinBattle = async (req, res) => {
         $addFields: {
           userId: {
             _id: '$user._id',
-            uid: '$user.uid',
+            _id: '$user._id',
             username: '$user.username',
             email: '$user.email',
             balance: '$user.balance',
@@ -450,7 +450,7 @@ export const joinBattleByCode = async (req, res) => {
         $addFields: {
           userId: {
             _id: '$user._id',
-            uid: '$user.uid',
+            _id: '$user._id',
             username: '$user.username',
             email: '$user.email',
             balance: '$user.balance',
@@ -509,7 +509,7 @@ export const getMyBattles = async (req, res) => {
         $addFields: {
           userId: {
             _id: '$user._id',
-            uid: '$user.uid',
+            _id: '$user._id',
             username: '$user.username',
             email: '$user.email',
             balance: '$user.balance',

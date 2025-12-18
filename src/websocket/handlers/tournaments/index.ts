@@ -36,7 +36,7 @@ interface BroadcastRequest {
 export const broadcastRequests = new Map<string, BroadcastRequest>();
 
 interface TournamentOpponent {
-  uid: string;
+  _id: string;
   username: string;
   avatar: number;
   balance: number;
@@ -44,7 +44,7 @@ interface TournamentOpponent {
 }
 
 interface UserWithTournamentData {
-  uid: string;
+  _id: string;
   username: string;
   avatar: number;
   balance: number;
@@ -93,7 +93,7 @@ async function getTournamentById(
   try {
     const tournament = await Tournament.findById(tournamentId).lean();
     if (!tournament) {
-      console.log('=====',tournamentId)
+      console.log('=====', tournamentId);
       console.error(`Tournament not found: ${tournamentId}`);
       return null;
     }
@@ -117,13 +117,14 @@ async function getTournamentById(
       grandPrize: tournament.grandPrize,
       status: tournament.status,
       invitationCode: tournament.invitationCode,
-      playersProgress: tournament.playersProgress?.map((pp) => ({
-        playerId: pp.playerId.toString(),
-        currentLevel: pp.currentLevel || 1,
-        opponentsPlayed: pp.opponentsPlayed?.map((id) => id.toString()) || [],
-        status: pp.status,
-        lastUpdated: pp.lastUpdated,
-      })) || [],
+      playersProgress:
+        tournament.playersProgress?.map((pp) => ({
+          playerId: pp.playerId.toString(),
+          currentLevel: pp.currentLevel || 1,
+          opponentsPlayed: pp.opponentsPlayed?.map((id) => id.toString()) || [],
+          status: pp.status,
+          lastUpdated: pp.lastUpdated,
+        })) || [],
       createdAt: tournament.createdAt,
       updatedAt: tournament.updatedAt,
     };
@@ -140,8 +141,8 @@ async function getUserWithTournamentData(
   userId: string,
 ): Promise<UserWithTournamentData | null> {
   try {
-    const userDoc = await User.findOne({ uid: userId })
-      .select('uid username avatar balance _id tournamentProgress')
+    const userDoc = await User.findOne({ _id: userId })
+      .select('_id username avatar balance _id tournamentProgress')
       .lean();
 
     if (!userDoc) {
@@ -149,7 +150,7 @@ async function getUserWithTournamentData(
     }
 
     return {
-      uid: userDoc.uid,
+      _id: userDoc._id,
       username: userDoc.username,
       avatar: userDoc.avatar,
       balance: userDoc.balance || 0,
@@ -171,8 +172,8 @@ async function getUserWithTournamentData(
 /**
  * Helper function to check if user is an AI bot
  */
-function isAiBot(uid: string): boolean {
-  return uid.includes('ai_bot_zenith_003') || uid.startsWith('ai_bot_');
+function isAiBot(_id: string): boolean {
+  return _id.includes('ai_bot_zenith_003') || _id.startsWith('ai_bot_');
 }
 
 /**
@@ -186,31 +187,30 @@ function validateUserEligibility(
   reason?: string;
   userBalance: number;
 } {
-
   // Check if AI users are allowed and if this is an AI user
-  if (!allowAIUsers && isAiBot(user.uid)) {
+  if (!allowAIUsers && isAiBot(user._id)) {
     return {
       eligible: false,
       reason: 'AI users are not allowed to participate in tournaments',
-      userBalance: user.balance
+      userBalance: user.balance,
     };
   }
 
   // Check balance
-  if (user.balance < (tournament.stake.amount + tournament.stake.charge)) {
+  if (user.balance < tournament.stake.amount + tournament.stake.charge) {
     return {
       eligible: false,
       reason: `Insufficient balance. You need but you have ${user.balance} coins`,
-      userBalance: user.balance
+      userBalance: user.balance,
     };
   }
 
   // Check if already in active tournament game
-  if (playerGameMap.has(user.uid)) {
+  if (playerGameMap.has(user._id)) {
     return {
       eligible: false,
       reason: 'You are already in a game',
-      userBalance: user.balance
+      userBalance: user.balance,
     };
   }
 
@@ -255,7 +255,7 @@ async function findTournamentOpponents(
   tournament: TournamentData,
 ): Promise<TournamentOpponent[]> {
   try {
-    const requiredCredits = tournament.stake.amount + tournament.stake.charge
+    const requiredCredits = tournament.stake.amount + tournament.stake.charge;
 
     // Get opponents played by requesting user
     const requestingUserTournamentProgress =
@@ -270,15 +270,18 @@ async function findTournamentOpponents(
     console.log('=====onlineUserIds', onlineUserIds);
 
     let usersNotInGame = onlineUserIds.filter(
-      (uid) => !playerGameMap.has(uid) && uid !== requestingUser.uid,
+      (_id) => !playerGameMap.has(_id) && _id !== requestingUser._id,
     );
-    
+
     // Filter out AI users if not allowed
     if (!allowAIUsers) {
-      usersNotInGame = usersNotInGame.filter(uid => !isAiBot(uid));
-      console.log('=====AI users filtered out, remaining users:', usersNotInGame.length);
+      usersNotInGame = usersNotInGame.filter((_id) => !isAiBot(_id));
+      console.log(
+        '=====AI users filtered out, remaining users:',
+        usersNotInGame.length,
+      );
     }
-    
+
     console.log('=====usersNotInGame===', usersNotInGame);
 
     if (usersNotInGame.length === 0) {
@@ -287,7 +290,7 @@ async function findTournamentOpponents(
 
     // Build query conditions
     const queryConditions: any = {
-      uid: { $in: usersNotInGame },
+      _id: { $in: usersNotInGame },
     };
 
     // Credit requirements: For levels 1 and 2, allow AI bots regardless of credits (if AI allowed)
@@ -300,7 +303,7 @@ async function findTournamentOpponents(
         },
         {
           // AI bots can bypass credits
-          uid: { $in: usersNotInGame.filter(isAiBot) },
+          _id: { $in: usersNotInGame.filter(isAiBot) },
         },
       ];
     } else {
@@ -351,7 +354,7 @@ async function findTournamentOpponents(
     }
 
     const eligibleOpponents = await User.find(queryConditions)
-      .select('uid username avatar balance tournamentProgress')
+      .select('_id username avatar balance tournamentProgress')
       .limit(10) // Reasonable limit
       .lean();
 
@@ -363,7 +366,7 @@ async function findTournamentOpponents(
       );
 
       return {
-        uid: opponent.uid,
+        _id: opponent._id,
         username: opponent.username,
         avatar: opponent.avatar,
         balance: opponent.balance,
@@ -386,7 +389,7 @@ async function sendTournamentRequestsToAll(
 ): Promise<{ broadcastId: string; sentRequestIds: string[] }> {
   const broadcastId = generateId();
   const sentRequestIds: string[] = [];
-  const requiredCredits = tournament.stake.amount + tournament.stake.charge
+  const requiredCredits = tournament.stake.amount + tournament.stake.charge;
 
   // Send requests to all eligible opponents
   for (const opponent of eligibleOpponents) {
@@ -395,10 +398,10 @@ async function sendTournamentRequestsToAll(
       const expiresAt = Date.now() + 10000;
 
       // 🟢 Special case: AI player (only if AI is allowed)
-      if (allowAIUsers && opponent.uid.startsWith('ai_bot')) {
-        const requesterClient = clients.get(user.uid);
+      if (allowAIUsers && opponent._id.startsWith('ai_bot')) {
+        const requesterClient = clients.get(user._id);
         if (!requesterClient) {
-          console.error(`No WebSocket found for requester ${user.uid}`);
+          console.error(`No WebSocket found for requester ${user._id}`);
           continue;
         }
 
@@ -407,12 +410,12 @@ async function sendTournamentRequestsToAll(
           data: {
             requestId,
             user: {
-              uid: user.uid,
+              _id: user._id,
               username: user.username,
               avatar: user.avatar,
             },
             opponent: {
-              uid: opponent.uid,
+              _id: opponent._id,
               username: opponent.username,
               avatar: opponent.avatar,
             },
@@ -447,7 +450,7 @@ async function sendTournamentRequestsToAll(
         broadcastId,
       });
 
-      const opponentClient = clients.get(opponent.uid);
+      const opponentClient = clients.get(opponent._id);
       //TODO: Remove it
       if (opponentClient) {
         opponentClient.ws.send(
@@ -460,12 +463,12 @@ async function sendTournamentRequestsToAll(
               matchFormat: tournament.matchFormat,
               requiredCredits,
               user: {
-                uid: user.uid,
+                _id: user._id,
                 username: user.username,
                 avatar: user.avatar,
               },
               opponent: {
-                uid: opponent.uid,
+                _id: opponent._id,
                 username: opponent.username,
                 avatar: opponent.avatar,
               },
@@ -480,7 +483,7 @@ async function sendTournamentRequestsToAll(
       }
 
       await sendGameRequestNotification({
-        uid: user.uid,
+        _id: user._id,
         requestId,
         stake: tournament.stake,
         tournamentId: tournament._id,
@@ -493,7 +496,7 @@ async function sendTournamentRequestsToAll(
       );
     } catch (error) {
       console.error(
-        `Error sending request to opponent ${opponent.uid}:`,
+        `Error sending request to opponent ${opponent._id}:`,
         error,
       );
     }
@@ -512,7 +515,7 @@ async function sendTournamentRequestsToAll(
       broadcast.isCompleted = true;
       broadcastRequests.delete(broadcastId);
 
-      const requesterClient = clients.get(user.uid);
+      const requesterClient = clients.get(user._id);
       if (requesterClient) {
         requesterClient.ws.send(
           JSON.stringify({
@@ -529,7 +532,7 @@ async function sendTournamentRequestsToAll(
   }, 12000); // 12 seconds
 
   broadcastRequests.set(broadcastId, {
-    requesterId: user.uid,
+    requesterId: user._id,
     tournamentId: tournament._id,
     sentRequestIds,
     isCompleted: false,
@@ -548,23 +551,23 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
 
   try {
     // Clean up any existing game states
-    const gameId = playerGameMap.get(user.uid);
+    const gameId = playerGameMap.get(user._id);
     const game = gameStates.get(gameId);
 
     if (game?.gameOverState) {
       gameStates.delete(gameId);
-      playerGameMap.delete(user.uid);
+      playerGameMap.delete(user._id);
     }
 
-    const missed = missedGameResults.get(user.uid);
+    const missed = missedGameResults.get(user._id);
     if (missed) {
-      missedGameResults.delete(user.uid);
+      missedGameResults.delete(user._id);
     }
 
     // Get user data with tournament progress (SINGLE DB QUERY)
-    const userWithData = await getUserWithTournamentData(user.uid);
+    const userWithData = await getUserWithTournamentData(user._id);
     if (!userWithData) {
-      ws.send( 
+      ws.send(
         JSON.stringify({
           type: 'ERROR',
           message: 'User not found',
@@ -576,7 +579,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     // Get tournament data
     const tournament = await getTournamentById(tournamentId);
     if (!tournament) {
-      console.log('=====',tournamentId)
+      console.log('=====', tournamentId);
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -709,7 +712,7 @@ export const handleTournamentAcceptance = async ({
       );
 
       // Optionally notify the requester about the decline
-      const requesterClient = clients.get(request.user.uid);
+      const requesterClient = clients.get(request.user._id);
       if (requesterClient) {
         requesterClient.ws.send(
           JSON.stringify({
@@ -759,7 +762,7 @@ export const handleTournamentAcceptance = async ({
             pendingRequests.delete(reqId);
 
             // Notify other opponents that the request is no longer available
-            const otherOpponentClient = clients.get(otherReq.opponent.uid);
+            const otherOpponentClient = clients.get(otherReq.opponent._id);
             if (otherOpponentClient) {
               otherOpponentClient.ws.send(
                 JSON.stringify({
@@ -780,8 +783,8 @@ export const handleTournamentAcceptance = async ({
     }
 
     // Opponent accepted - validate both players still eligible
-    const requesterData = await getUserWithTournamentData(request.user.uid);
-    const opponentData = await getUserWithTournamentData(request.opponent.uid);
+    const requesterData = await getUserWithTournamentData(request.user._id);
+    const opponentData = await getUserWithTournamentData(request.opponent._id);
 
     if (!requesterData || !opponentData) {
       pendingRequests.delete(requestId);
@@ -818,7 +821,7 @@ export const handleTournamentAcceptance = async ({
 
     if (!requesterEligibility.eligible) {
       pendingRequests.delete(requestId);
-      const requesterClient = clients.get(request.user.uid);
+      const requesterClient = clients.get(request.user._id);
       if (requesterClient) {
         requesterClient.ws.send(
           JSON.stringify({
@@ -851,7 +854,7 @@ export const handleTournamentAcceptance = async ({
     pendingRequests.delete(requestId);
 
     // Send acceptance notifications
-    const requesterClient = clients.get(request.user.uid);
+    const requesterClient = clients.get(request.user._id);
     if (requesterClient) {
       requesterClient.ws.send(
         JSON.stringify({

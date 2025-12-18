@@ -7,7 +7,7 @@ describe('initializeDeck', () => {
 
   const mockUser = {
     id: '681d943b59acf0da1ab70f15',
-    uid: 't2MhZVmRGKeGa10aEYFi4P9aDCi1',
+    _id: 't2MhZVmRGKeGa10aEYFi4P9aDCi1',
     username: '1swaib',
     avatar: 1,
     balance: 1000,
@@ -21,7 +21,7 @@ describe('initializeDeck', () => {
 
   const mockOpponent = {
     id: 'opponent456',
-    uid: 'opponent456',
+    _id: 'opponent456',
     username: 'TestOpponent',
     avatar: 'avatar2.png',
     balance: 1500,
@@ -37,7 +37,6 @@ describe('initializeDeck', () => {
     // Reset random seed for consistent testing
     jest.spyOn(Math, 'random').mockRestore();
   });
-
 
   afterEach(() => {
     jest.restoreAllMocks();
@@ -72,8 +71,8 @@ describe('initializeDeck', () => {
       expect(typeof gameState.gameId).toBe('string');
       expect(gameState.gameId.length).toBeGreaterThan(0);
       expect(gameState.status).toBe('ACTIVE');
-      expect(gameState.userId).toBe(mockUser.uid);
-      expect(gameState.currentTurn).toBe(mockUser.uid);
+      expect(gameState.userId).toBe(mockUser._id);
+      expect(gameState.currentTurn).toBe(mockUser._id);
       expect(gameState.stake).toBe(mockOpponent.stake);
       expect(gameState.activePenaltyCount).toBe(0);
       expect(gameState.isBattle).toBe(false);
@@ -92,10 +91,10 @@ describe('initializeDeck', () => {
       });
 
       // Check user player
-      const userPlayer = gameState.players[mockUser.uid];
+      const userPlayer = gameState.players[mockUser._id];
       expect(userPlayer).toEqual({
-        id: mockUser.uid,
-        uid: mockUser.uid,
+        id: mockUser._id,
+        _id: mockUser._id,
         hand: expect.any(Array),
         username: mockUser.username,
         avatar: mockUser.avatar,
@@ -108,10 +107,10 @@ describe('initializeDeck', () => {
       });
 
       // Check opponent player
-      const opponentPlayer = gameState.players[mockOpponent.uid];
+      const opponentPlayer = gameState.players[mockOpponent._id];
       expect(opponentPlayer).toEqual({
-        id: mockOpponent.uid,
-        uid: mockOpponent.uid,
+        id: mockOpponent._id,
+        _id: mockOpponent._id,
         hand: expect.any(Array),
         username: mockOpponent.username,
         avatar: mockOpponent.avatar,
@@ -134,8 +133,8 @@ describe('initializeDeck', () => {
       });
 
       expect(gameState.isBattle).toBe(true);
-      expect(gameState.players[mockUser.uid].hasUsedLife).toBe(true);
-      expect(gameState.players[mockOpponent.uid].hasUsedLife).toBe(true);
+      expect(gameState.players[mockUser._id].hasUsedLife).toBe(true);
+      expect(gameState.players[mockOpponent._id].hasUsedLife).toBe(true);
     });
   });
 
@@ -159,14 +158,14 @@ describe('initializeDeck', () => {
       });
 
       const cuttingCard = gameState.cuttingCard;
-      
+
       // Should be a valid card object
       expect(cuttingCard).toHaveProperty('v');
       expect(cuttingCard).toHaveProperty('s');
-      
+
       // Should be a valid value (2-15 for regular cards, 50 for jokers)
       expect(VALID_VALUES).toContain(cuttingCard.v);
-      
+
       // Should be a valid suit
       expect(VALID_SUITS).toContain(cuttingCard.s);
     });
@@ -174,7 +173,7 @@ describe('initializeDeck', () => {
     it('should swap cutting card if it would be a 7', () => {
       // This test verifies the swap logic works correctly
       let foundSwappedCase = false;
-      
+
       for (let i = 0; i < 200; i++) {
         const { gameState } = initializeDeck({
           user: mockUser,
@@ -183,14 +182,14 @@ describe('initializeDeck', () => {
 
         // Check that cutting card is never a 7
         expect(gameState.cuttingCard.v).not.toBe(7);
-        
+
         // Check if there's a 7 in the deck (which might have been swapped)
-        const sevensInDeck = gameState.deck.filter(card => card.v === 7);
+        const sevensInDeck = gameState.deck.filter((card) => card.v === 7);
         if (sevensInDeck.length > 0) {
           foundSwappedCase = true;
         }
       }
-      
+
       // We should find at least one case where a 7 exists in the deck
       // (indicating the swap logic was triggered)
       expect(foundSwappedCase).toBe(true);
@@ -212,7 +211,7 @@ describe('initializeDeck', () => {
       // Test that 7s can be at any position in the deck (no position restrictions)
       let foundSevenAtStart = false;
       let foundSevenAtEnd = false;
-      
+
       for (let i = 0; i < 100; i++) {
         const { gameState } = initializeDeck({
           user: mockUser,
@@ -228,7 +227,7 @@ describe('initializeDeck', () => {
           }
         }
       }
-      
+
       // Since we're using normal random distribution, we should eventually
       // find 7s at various positions (this proves no position restriction)
       expect(foundSevenAtStart || foundSevenAtEnd).toBe(true);
@@ -242,24 +241,32 @@ describe('initializeDeck', () => {
         opponent: mockOpponent,
       });
 
-      expect(gameState.players[mockUser.uid].hand.length).toBe(7);
-      expect(gameState.players[mockOpponent.uid].hand.length).toBe(7);
+      expect(gameState.players[mockUser._id].hand.length).toBe(7);
+      expect(gameState.players[mockOpponent._id].hand.length).toBe(7);
     });
 
     it('should distribute cards randomly (no special distribution)', () => {
       // Test multiple times to verify random distribution
       const results = [];
-      
+
       for (let i = 0; i < 20; i++) {
         const { gameState } = initializeDeck({
           user: mockUser,
           opponent: mockOpponent,
         });
 
-        const userAces = gameState.players[mockUser.uid].hand.filter(card => card.v === 15);
-        const opponentAces = gameState.players[mockOpponent.uid].hand.filter(card => card.v === 15);
-        const userJokers = gameState.players[mockUser.uid].hand.filter(card => card.v === 50);
-        const opponentJokers = gameState.players[mockOpponent.uid].hand.filter(card => card.v === 50);
+        const userAces = gameState.players[mockUser._id].hand.filter(
+          (card) => card.v === 15,
+        );
+        const opponentAces = gameState.players[mockOpponent._id].hand.filter(
+          (card) => card.v === 15,
+        );
+        const userJokers = gameState.players[mockUser._id].hand.filter(
+          (card) => card.v === 50,
+        );
+        const opponentJokers = gameState.players[mockOpponent._id].hand.filter(
+          (card) => card.v === 50,
+        );
 
         results.push({
           userAces: userAces.length,
@@ -270,9 +277,11 @@ describe('initializeDeck', () => {
       }
 
       // With random distribution, we should see variety in card counts
-      const uniqueUserAceCounts = new Set(results.map(r => r.userAces));
-      const uniqueJokerDistributions = new Set(results.map(r => `${r.userJokers}-${r.opponentJokers}`));
-      
+      const uniqueUserAceCounts = new Set(results.map((r) => r.userAces));
+      const uniqueJokerDistributions = new Set(
+        results.map((r) => `${r.userJokers}-${r.opponentJokers}`),
+      );
+
       // Should have different distributions (not always the same)
       expect(uniqueUserAceCounts.size).toBeGreaterThan(1);
       expect(uniqueJokerDistributions.size).toBeGreaterThan(1);
@@ -285,8 +294,8 @@ describe('initializeDeck', () => {
       });
 
       const allCards = [
-        ...gameState.players[mockUser.uid].hand,
-        ...gameState.players[mockOpponent.uid].hand,
+        ...gameState.players[mockUser._id].hand,
+        ...gameState.players[mockOpponent._id].hand,
         ...gameState.deck,
         gameState.cuttingCard,
       ];
@@ -294,7 +303,7 @@ describe('initializeDeck', () => {
       const validValues = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 50];
       const validSuits = ['H', 'D', 'C', 'S', 'B', 'R'];
 
-      allCards.forEach(card => {
+      allCards.forEach((card) => {
         expect(card).toHaveProperty('v');
         expect(card).toHaveProperty('s');
         expect(validValues).toContain(card.v);
@@ -306,7 +315,7 @@ describe('initializeDeck', () => {
   describe('Game Logic Validation', () => {
     it('should create unique game IDs', () => {
       const gameIds = new Set();
-      
+
       for (let i = 0; i < 100; i++) {
         const { gameState } = initializeDeck({
           user: mockUser,
@@ -325,9 +334,9 @@ describe('initializeDeck', () => {
         opponent: mockOpponent,
       });
 
-      const totalCards = 
-        gameState.players[mockUser.uid].hand.length +
-        gameState.players[mockOpponent.uid].hand.length +
+      const totalCards =
+        gameState.players[mockUser._id].hand.length +
+        gameState.players[mockOpponent._id].hand.length +
         gameState.deck.length +
         1; // cutting card
 
@@ -342,13 +351,18 @@ describe('initializeDeck', () => {
       });
 
       // Ensure no player has duplicate cards
-      const userCards = gameState.players[mockUser.uid].hand;
-      const opponentCards = gameState.players[mockOpponent.uid].hand;
+      const userCards = gameState.players[mockUser._id].hand;
+      const opponentCards = gameState.players[mockOpponent._id].hand;
       const deckCards = gameState.deck;
       const cuttingCard = gameState.cuttingCard;
 
-      const allCards = [...userCards, ...opponentCards, ...deckCards, cuttingCard];
-      const cardStrings = allCards.map(card => `${card.v}-${card.s}`);
+      const allCards = [
+        ...userCards,
+        ...opponentCards,
+        ...deckCards,
+        cuttingCard,
+      ];
+      const cardStrings = allCards.map((card) => `${card.v}-${card.s}`);
       const uniqueCards = new Set(cardStrings);
 
       // Should not have duplicate cards (except for the case where we have multiple cards of same value/suit)
@@ -369,7 +383,7 @@ describe('initializeDeck', () => {
         opponent: mockOpponent,
       });
 
-      expect(gameState.players[incompleteUser.uid].lives).toBe(0);
+      expect(gameState.players[incompleteUser._id].lives).toBe(0);
     });
 
     it('should handle missing opponent properties gracefully', () => {
@@ -383,29 +397,29 @@ describe('initializeDeck', () => {
         opponent: incompleteOpponent,
       });
 
-      expect(gameState.players[incompleteOpponent.uid].lives).toBe(0);
+      expect(gameState.players[incompleteOpponent._id].lives).toBe(0);
     });
   });
 
   describe('Randomness and Consistency', () => {
     it('should produce different results on multiple runs', () => {
       const results = [];
-      
+
       for (let i = 0; i < 10; i++) {
         const { gameState } = initializeDeck({
           user: mockUser,
           opponent: mockOpponent,
         });
-        
+
         results.push({
-          userFirstCard: gameState.players[mockUser.uid].hand[0],
-          opponentFirstCard: gameState.players[mockOpponent.uid].hand[0],
+          userFirstCard: gameState.players[mockUser._id].hand[0],
+          opponentFirstCard: gameState.players[mockOpponent._id].hand[0],
           cuttingCard: gameState.cuttingCard,
         });
       }
 
       // Check that we get different results (due to shuffling)
-      const uniqueResults = new Set(results.map(r => JSON.stringify(r)));
+      const uniqueResults = new Set(results.map((r) => JSON.stringify(r)));
       expect(uniqueResults.size).toBeGreaterThan(1);
     });
 
@@ -418,8 +432,8 @@ describe('initializeDeck', () => {
 
         // Verify consistent rules
         expect(gameState.cuttingCard.v).not.toBe(7);
-        expect(gameState.players[mockUser.uid].hand.length).toBe(7);
-        expect(gameState.players[mockOpponent.uid].hand.length).toBe(7);
+        expect(gameState.players[mockUser._id].hand.length).toBe(7);
+        expect(gameState.players[mockOpponent._id].hand.length).toBe(7);
       }
     });
   });

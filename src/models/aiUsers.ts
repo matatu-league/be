@@ -16,8 +16,8 @@ const AI_USER_UIDS = {
 // AI user configurations - Only 2 AI players
 const AI_USERS_CONFIG = [
   {
-    uid: AI_USER_UIDS.NOVA,
-    accountId: 91001,
+    _id: AI_USER_UIDS.NOVA,
+    accountId: 1,
     username: 'Nova',
     email: 'nova@email.com',
     avatar: 1,
@@ -26,7 +26,7 @@ const AI_USERS_CONFIG = [
     stakeAmount: 0,
   },
   // {
-  //   uid: AI_USER_UIDS.CIPHER,
+  //   _id: AI_USER_UIDS.CIPHER,
   //   accountId: 91002,
   //   username: 'Cipher',
   //   email: 'ai2@email.com',
@@ -110,30 +110,32 @@ const activeAIClients = new Map<string, PlayerData>();
 // Helper to register AI user as a client
 const registerAIClient = async (userData: any, stakeAmount: number) => {
   // Check if this is an AI user
-  const aiConfig = AI_USERS_CONFIG.find((config) => config.uid === userData.uid);
+  const aiConfig = AI_USERS_CONFIG.find(
+    (config) => config._id === userData._id,
+  );
   if (!aiConfig) {
     return null;
   }
 
   // Check if client already exists
-  if (activeAIClients.has(userData.uid)) {
-    return activeAIClients.get(userData.uid);
+  if (activeAIClients.has(userData._id)) {
+    return activeAIClients.get(userData._id);
   }
 
   const fakeWebSocket = {
-    uid: userData.uid,
+    _id: userData._id,
     send: () => {},
     close: () => {},
     on: () => {},
     removeListener: () => {},
     readyState: 1, // WebSocket.OPEN
-  } as unknown as WebSocket & { uid: string };
+  } as unknown as WebSocket & { _id: string };
 
   // Get stake based on configured amount
   const stake = await getAIStake(stakeAmount);
 
   const playerData: PlayerData = {
-    uid: userData.uid,
+    _id: userData._id,
     ws: fakeWebSocket,
     username: aiConfig.username, // Use username from config, not database
     avatar: userData.avatar,
@@ -142,27 +144,27 @@ const registerAIClient = async (userData: any, stakeAmount: number) => {
     isAI: true,
   };
 
-  activeAIClients.set(userData.uid, playerData);
+  activeAIClients.set(userData._id, playerData);
   registerClient(playerData);
 
   return playerData;
 };
 
 // Mark AI user as in game
-export const markAIInGame = (uid: string) => {
-  const isAIUser = AI_USERS_CONFIG.some((config) => config.uid === uid);
+export const markAIInGame = (_id: string) => {
+  const isAIUser = AI_USERS_CONFIG.some((config) => config._id === _id);
   if (isAIUser) {
-    aiUsersInGame.add(uid);
-    console.log(`🎮 AI user ${uid} marked as in game`);
+    aiUsersInGame.add(_id);
+    console.log(`🎮 AI user ${_id} marked as in game`);
   }
 };
 
 // Mark AI user as out of game
-export const markAIOutOfGame = (uid: string) => {
-  const isAIUser = AI_USERS_CONFIG.some((config) => config.uid === uid);
+export const markAIOutOfGame = (_id: string) => {
+  const isAIUser = AI_USERS_CONFIG.some((config) => config._id === _id);
   if (isAIUser) {
-    aiUsersInGame.delete(uid);
-    console.log(`🚶 AI user ${uid} marked as out of game`);
+    aiUsersInGame.delete(_id);
+    console.log(`🚶 AI user ${_id} marked as out of game`);
   }
 };
 
@@ -180,9 +182,9 @@ export const getCurrentPrizeLevels = async () => {
 };
 
 // Get AI client by UID
-export const getAIClient = (uid?: string): PlayerData | null => {
-  if (uid) {
-    return activeAIClients.get(uid) || null;
+export const getAIClient = (_id?: string): PlayerData | null => {
+  if (_id) {
+    return activeAIClients.get(_id) || null;
   }
   // Return first AI client if no UID specified (backwards compatibility)
   return activeAIClients.values().next().value || null;
@@ -194,14 +196,14 @@ export const getAllAIClients = (): PlayerData[] => {
 };
 
 // Check if a UID is an active AI client
-export const isActiveAIClient = (uid: string): boolean => {
-  return activeAIClients.has(uid);
+export const isActiveAIClient = (_id: string): boolean => {
+  return activeAIClients.has(_id);
 };
 
 // Check if AI user is in game
-export const isAIInGame = (uid?: string): boolean => {
-  if (uid) {
-    return aiUsersInGame.has(uid);
+export const isAIInGame = (_id?: string): boolean => {
+  if (_id) {
+    return aiUsersInGame.has(_id);
   }
   // Return true if any AI user is in game (backwards compatibility)
   return aiUsersInGame.size > 0;
@@ -216,10 +218,7 @@ export const createAIUsers = async () => {
     // Update users with missing themes
     await User.updateMany(
       {
-        $or: [
-          { themes: { $exists: false } },
-          { themes: { $size: 0 } },
-        ],
+        $or: [{ themes: { $exists: false } }, { themes: { $size: 0 } }],
       },
       { $set: { themes: DEFAULT_THEMES } },
     );
@@ -228,23 +227,27 @@ export const createAIUsers = async () => {
 
     // Process each AI user configuration
     for (const config of AI_USERS_CONFIG) {
-      // Check if AI user already exists in database
+      // Check if AI user already exists by _id OR accountId
       const existingUser = await User.findOne({
-        uid: config.uid,
+        $or: [{ _id: config._id }, { accountId: config.accountId }],
       });
 
       if (existingUser) {
-        console.log(`⚠️ ${config.username} (${config.uid}) found in database. Registering as client...`);
+        console.log(
+          `⚠️ ${config.username} (${config._id}) already exists in database. Registering as client...`,
+        );
 
         // Register existing database user as client with configured stake
         await registerAIClient(existingUser, config.stakeAmount);
         createdUsers.push(existingUser);
 
-        console.log(`✅ ${config.username} registered with stake ${config.stakeAmount}`);
+        console.log(
+          `✅ ${config.username} registered with stake ${config.stakeAmount}`,
+        );
       } else {
         // Create AI user in database (one-time setup)
         const aiUser = {
-          uid: config.uid,
+          _id: config._id,
           accountId: config.accountId,
           username: config.username,
           email: config.email,
@@ -254,15 +257,46 @@ export const createAIUsers = async () => {
           isAI: true,
         };
 
-        // Save to database (one-time setup)
-        const createdUser = await User.create(aiUser);
-        console.log(`✅ Successfully created ${config.username} in database`);
+        try {
+          // Save to database (one-time setup)
+          const createdUser = await User.create(aiUser);
+          console.log(`✅ Successfully created ${config.username} in database`);
 
-        // Register as client
-        await registerAIClient(createdUser, config.stakeAmount);
-        createdUsers.push(createdUser);
+          // Register as client
+          await registerAIClient(createdUser, config.stakeAmount);
+          createdUsers.push(createdUser);
 
-        console.log(`✅ ${config.username} registered with stake ${config.stakeAmount}`);
+          console.log(
+            `✅ ${config.username} registered with stake ${config.stakeAmount}`,
+          );
+        } catch (createError: any) {
+          // Handle duplicate key error specifically
+          if (createError.code === 11000) {
+            console.log(
+              `⚠️ ${config.username} duplicate detected during creation. Fetching existing user...`,
+            );
+
+            // Fetch the existing user and register it
+            const fetchedUser = await User.findOne({
+              $or: [{ _id: config._id }, { accountId: config.accountId }],
+            });
+
+            if (fetchedUser) {
+              await registerAIClient(fetchedUser, config.stakeAmount);
+              createdUsers.push(fetchedUser);
+              console.log(
+                `✅ ${config.username} registered with stake ${config.stakeAmount}`,
+              );
+            } else {
+              console.error(
+                `❌ Could not fetch ${config.username} after duplicate error`,
+              );
+            }
+          } else {
+            // Re-throw if it's not a duplicate key error
+            throw createError;
+          }
+        }
       }
     }
 
@@ -271,9 +305,9 @@ export const createAIUsers = async () => {
       try {
         await broadcastOnlineUsers();
         console.log('📡 Broadcasted all AI clients to all users');
-        
+
         // Log stakes for all AI users
-        activeAIClients.forEach((client, uid) => {
+        activeAIClients.forEach((client, _id) => {
           console.log(`📊 ${client.username} stake: ${client.stake.amount}`);
         });
       } catch (error) {
@@ -281,7 +315,9 @@ export const createAIUsers = async () => {
       }
     }, 100);
 
-    console.log(`✅ AI client system started with ${activeAIClients.size} bots`);
+    console.log(
+      `✅ AI client system started with ${activeAIClients.size} bots`,
+    );
     return createdUsers;
   } catch (error) {
     console.error('❌ Error creating/registering AI users:', error);

@@ -1,6 +1,11 @@
 // @ts-nocheck
 import { WebSocketMessageType } from '../../types/messageTypes';
-import { gameStates, playerGameMap, missedGameResults, pendingRequests } from '../state';
+import {
+  gameStates,
+  playerGameMap,
+  missedGameResults,
+  pendingRequests,
+} from '../state';
 import { PlayerInfo, GameStake, WsRequestProps } from '../types';
 import { initializeDeck } from '../../utils/cardUtils';
 import { encryptJSON, getTournamentStakeRequirement } from '../../utils';
@@ -144,8 +149,7 @@ export const handleAIGameRequest = async ({
   ws,
   data,
 }: WsRequestProps): Promise<void> => {
-
-  const humanPlayerId = data.user.uid;
+  const humanPlayerId = data.user._id;
   const { gameType, tournamentId } = data;
 
   if (!humanPlayerId) {
@@ -180,7 +184,7 @@ export const handleAIGameRequest = async ({
 
           const gameRequest: GameRequest = {
             user: {
-              uid: humanPlayerId,
+              _id: humanPlayerId,
               username: data.user.username,
               avatar: data.user.avatar,
               balance: data.user.balance,
@@ -188,7 +192,7 @@ export const handleAIGameRequest = async ({
               stake: data.user.stake || data.stake,
             },
             opponent: {
-              uid: data.opponent.uid,
+              _id: data.opponent._id,
               username: data.opponent.username,
               avatar: data.opponent.avatar,
               isAI: true,
@@ -200,7 +204,7 @@ export const handleAIGameRequest = async ({
             timestamp: Date.now(),
             timeout: null,
           };
-          
+
           pendingRequests.set(requestId, gameRequest);
 
           // **ADDED: Attach pendingRequestId to the active game**
@@ -209,7 +213,8 @@ export const handleAIGameRequest = async ({
           ws.send(
             JSON.stringify({
               type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-              message: 'Tournament game request registered. Will start after current game completes.',
+              message:
+                'Tournament game request registered. Will start after current game completes.',
               data: {
                 requestId,
                 tournamentId,
@@ -302,7 +307,7 @@ export const handleAIGameRequest = async ({
   let requiredAmount = stake.amount;
 
   try {
-    const dbUser = await User.findOne({ uid: humanPlayerId }).lean();
+    const dbUser = await User.findOne({ _id: humanPlayerId }).lean();
 
     if (!dbUser) {
       ws.send(
@@ -332,7 +337,7 @@ export const handleAIGameRequest = async ({
     }
 
     // Get specific AI opponent
-    if (!data.opponent.uid) {
+    if (!data.opponent._id) {
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -343,7 +348,7 @@ export const handleAIGameRequest = async ({
     }
 
     const dbAIUser = await User.findOne({
-      uid: data.opponent.uid,
+      _id: data.opponent._id,
       isAI: true,
     }).lean();
 
@@ -364,7 +369,7 @@ export const handleAIGameRequest = async ({
     );
 
     const humanPlayerInfo: PlayerInfo = {
-      uid: dbUser.uid,
+      _id: dbUser._id,
       username: dbUser.username,
       avatar: dbUser.avatar || 1,
       balance: dbUser.balance,
@@ -381,7 +386,7 @@ export const handleAIGameRequest = async ({
         amount: requiredAmount,
       },
       gameType,
-      tournamentId
+      tournamentId,
     };
 
     const { gameState } = await initializeDeck(gameInitData);
@@ -390,8 +395,8 @@ export const handleAIGameRequest = async ({
     gameState.lastActionAt = Date.now();
 
     // Store game state
-    playerGameMap.set(humanPlayerInfo.uid, gameState.gameId);
-    playerGameMap.set(aiPlayer.uid, gameState.gameId);
+    playerGameMap.set(humanPlayerInfo._id, gameState.gameId);
+    playerGameMap.set(aiPlayer._id, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
 
     const { waitTimeout, ...cleanGameState } = gameState;
@@ -401,17 +406,16 @@ export const handleAIGameRequest = async ({
       ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-          data: { 
+          data: {
             gameState: encryptJSON(cleanGameState),
             gameType,
-            tournamentId
+            tournamentId,
           },
         }),
       );
-      createGameSession(gameState).catch(err => {
+      createGameSession(gameState).catch((err) => {
         console.error('Failed to persist game state:', err);
       });
-    
     }, 1000);
 
     console.log(
@@ -435,7 +439,7 @@ const convertAIUserToPlayerInfo = (
   stake: GameStake,
 ): PlayerInfo => {
   return {
-    uid: dbAIUser.uid,
+    _id: dbAIUser._id,
     username: data.opponent.username,
     avatar: data.opponent.avatar || 1,
     balance: dbAIUser.balance,

@@ -49,8 +49,8 @@ export const handleGameRequestAccepted = async ({
   // CRITICAL: BALANCE CHECK - MUST BE FIRST
   // ==========================================
   const [dbUser, dbOpponent] = await Promise.all([
-    User.findOne({ uid: user.uid }).lean(),
-    User.findOne({ uid: opponent.uid }).lean(),
+    User.findOne({ _id: user._id }).lean(),
+    User.findOne({ _id: opponent._id }).lean(),
   ]);
 
   if (!dbUser || !dbOpponent) {
@@ -69,8 +69,8 @@ export const handleGameRequestAccepted = async ({
 
   // Validate user balance
   if (dbUser.balance < totalRequired) {
-    const fromPlayer = clients.get(user.uid);
-    const toPlayer = clients.get(opponent.uid);
+    const fromPlayer = clients.get(user._id);
+    const toPlayer = clients.get(opponent._id);
 
     const errorResponse = {
       type: 'ERRO',
@@ -95,15 +95,15 @@ export const handleGameRequestAccepted = async ({
 
     pendingRequests.delete(requestId);
     console.log(
-      `Game rejected: User ${dbUser.uid} insufficient balance (${dbUser.balance} < ${totalRequired})`,
+      `Game rejected: User ${dbUser._id} insufficient balance (${dbUser.balance} < ${totalRequired})`,
     );
     return;
   }
 
   // Validate opponent balance
   if (dbOpponent.balance < totalRequired) {
-    const fromPlayer = clients.get(user.uid);
-    const toPlayer = clients.get(opponent.uid);
+    const fromPlayer = clients.get(user._id);
+    const toPlayer = clients.get(opponent._id);
 
     const errorResponse = {
       type: 'ERRO',
@@ -128,7 +128,7 @@ export const handleGameRequestAccepted = async ({
 
     pendingRequests.delete(requestId);
     console.log(
-      `Game rejected: Opponent ${dbOpponent.uid} insufficient balance (${dbOpponent.balance} < ${totalRequired})`,
+      `Game rejected: Opponent ${dbOpponent._id} insufficient balance (${dbOpponent.balance} < ${totalRequired})`,
     );
     return;
   }
@@ -140,8 +140,8 @@ export const handleGameRequestAccepted = async ({
   // END BALANCE CHECK
   // ==========================================
 
-  const userCurrentGameId = playerGameMap.get(user.uid);
-  const opponentCurrentGameId = playerGameMap.get(opponent.uid);
+  const userCurrentGameId = playerGameMap.get(user._id);
+  const opponentCurrentGameId = playerGameMap.get(opponent._id);
 
   if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
     if (userCurrentGameId) {
@@ -160,8 +160,8 @@ export const handleGameRequestAccepted = async ({
           );
         });
 
-        const fromPlayer = clients.get(user.uid);
-        const toPlayer = clients.get(opponent.uid);
+        const fromPlayer = clients.get(user._id);
+        const toPlayer = clients.get(opponent._id);
 
         if (fromPlayer && toPlayer) {
           const response = {
@@ -207,8 +207,8 @@ export const handleGameRequestAccepted = async ({
           );
         });
 
-        const fromPlayer = clients.get(user.uid);
-        const toPlayer = clients.get(opponent.uid);
+        const fromPlayer = clients.get(user._id);
+        const toPlayer = clients.get(opponent._id);
 
         if (fromPlayer && toPlayer) {
           const response = {
@@ -242,8 +242,8 @@ export const handleGameRequestAccepted = async ({
     }
   }
 
-  const fromPlayer = clients.get(user.uid);
-  const toPlayer = clients.get(opponent.uid);
+  const fromPlayer = clients.get(user._id);
+  const toPlayer = clients.get(opponent._id);
 
   if (!fromPlayer || !toPlayer) {
     ws.send(
@@ -279,8 +279,8 @@ export const handleGameRequestAccepted = async ({
     tournamentId: request.tournamentId,
   });
 
-  playerGameMap.set(dbUser.uid, gameState.gameId);
-  playerGameMap.set(dbOpponent.uid, gameState.gameId);
+  playerGameMap.set(dbUser._id, gameState.gameId);
+  playerGameMap.set(dbOpponent._id, gameState.gameId);
   gameStates.set(gameState.gameId, gameState);
 
   const response = {
@@ -303,7 +303,7 @@ export const handleGameRequestAccepted = async ({
         await Promise.all([
           User.updateOne(
             {
-              uid: dbUser.uid,
+              _id: dbUser._id,
               'tournamentProgress.tournamentId': request.tournamentId,
             },
             {
@@ -315,7 +315,7 @@ export const handleGameRequestAccepted = async ({
           ),
           User.updateOne(
             {
-              uid: dbOpponent.uid,
+              _id: dbOpponent._id,
               'tournamentProgress.tournamentId': request.tournamentId,
             },
             {

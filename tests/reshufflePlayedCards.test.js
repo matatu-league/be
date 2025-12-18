@@ -1,5 +1,9 @@
 const { initializeDeck } = require('../src/utils/cardUtils');
-const { handleDeckReshuffle, drawCards, validateDeckState } = require('../src/websocket/handlers/moves/reshuffle');
+const {
+  handleDeckReshuffle,
+  drawCards,
+  validateDeckState,
+} = require('../src/websocket/handlers/moves/reshuffle');
 
 // Mock the reshufflePlayedCards function
 jest.mock('../src/utils/cardUtils', () => ({
@@ -13,7 +17,7 @@ describe('Deck Validation and Reshuffling Tests', () => {
   // Test constants
   const mockUser = {
     id: 'user123',
-    uid: 'user123',
+    _id: 'user123',
     username: 'TestUser',
     avatar: 'avatar1.png',
     balance: 1000,
@@ -27,7 +31,7 @@ describe('Deck Validation and Reshuffling Tests', () => {
 
   const mockOpponent = {
     id: 'opponent456',
-    uid: 'opponent456',
+    _id: 'opponent456',
     username: 'TestOpponent',
     avatar: 'avatar2.png',
     balance: 1500,
@@ -46,7 +50,7 @@ describe('Deck Validation and Reshuffling Tests', () => {
     gameState = {
       gameId: 'test-game',
       players: {
-        [mockUser.uid]: {
+        [mockUser._id]: {
           ...mockUser,
           hand: [
             { v: 2, s: 'H' },
@@ -54,7 +58,7 @@ describe('Deck Validation and Reshuffling Tests', () => {
             { v: 4, s: 'S' },
           ],
         },
-        [mockOpponent.uid]: {
+        [mockOpponent._id]: {
           ...mockOpponent,
           hand: [
             { v: 5, s: 'C' },
@@ -76,7 +80,7 @@ describe('Deck Validation and Reshuffling Tests', () => {
         { v: 5, s: 'S' },
       ],
       currentCard: { v: 5, s: 'S' },
-      currentTurn: mockUser.uid,
+      currentTurn: mockUser._id,
       chosenSuit: null,
       activePenaltyCount: 0,
       cuttingCard: { v: 7, s: 'H' },
@@ -110,10 +114,12 @@ describe('Deck Validation and Reshuffling Tests', () => {
       expect(gameState.playedCards[0]).toEqual(topCard);
 
       // Check that deck has been updated with remaining cards + reshuffled cards
-      expect(gameState.deck).toHaveLength(originalDeck.length + cardsToReshuffle.length);
-      
+      expect(gameState.deck).toHaveLength(
+        originalDeck.length + cardsToReshuffle.length,
+      );
+
       // Check that original deck cards are still in the deck
-      originalDeck.forEach(card => {
+      originalDeck.forEach((card) => {
         expect(gameState.deck).toContainEqual(card);
       });
     });
@@ -143,79 +149,97 @@ describe('Deck Validation and Reshuffling Tests', () => {
     });
 
     it('should maintain deck order correctly', () => {
-      const originalDeck = [{ v: 7, s: 'D' }, { v: 8, s: 'S' }];
+      const originalDeck = [
+        { v: 7, s: 'D' },
+        { v: 8, s: 'S' },
+      ];
       gameState.deck = originalDeck;
-      gameState.playedCards = [{ v: 2, s: 'S' }, { v: 3, s: 'H' }, { v: 4, s: 'D' }];
+      gameState.playedCards = [
+        { v: 2, s: 'S' },
+        { v: 3, s: 'H' },
+        { v: 4, s: 'D' },
+      ];
 
       handleDeckReshuffle(gameState);
 
       // Check that original deck cards come first, then reshuffled cards
       expect(gameState.deck.slice(0, 2)).toEqual(originalDeck);
-      expect(gameState.deck.slice(2)).toEqual([{ v: 3, s: 'H' }, { v: 2, s: 'S' }]); // Reversed due to mock
+      expect(gameState.deck.slice(2)).toEqual([
+        { v: 3, s: 'H' },
+        { v: 2, s: 'S' },
+      ]); // Reversed due to mock
     });
   });
 
   describe('drawCards Tests', () => {
     it('should successfully draw cards when deck has enough cards', () => {
-      const initialHandSize = gameState.players[mockUser.uid].hand.length;
+      const initialHandSize = gameState.players[mockUser._id].hand.length;
       const initialDeckSize = gameState.deck.length;
       const cardsToDraw = 2;
 
-      const result = drawCards(gameState, mockUser.uid, cardsToDraw);
+      const result = drawCards(gameState, mockUser._id, cardsToDraw);
 
       expect(result.success).toBe(true);
       expect(result.drawnCards).toHaveLength(cardsToDraw);
-      expect(gameState.players[mockUser.uid].hand).toHaveLength(initialHandSize + cardsToDraw);
+      expect(gameState.players[mockUser._id].hand).toHaveLength(
+        initialHandSize + cardsToDraw,
+      );
       expect(gameState.deck).toHaveLength(initialDeckSize - cardsToDraw);
     });
 
     it('should draw cards from the top of the deck', () => {
       const topCards = gameState.deck.slice(-2); // Last 2 cards (top of deck)
-      
-      const result = drawCards(gameState, mockUser.uid, 2);
+
+      const result = drawCards(gameState, mockUser._id, 2);
 
       expect(result.success).toBe(true);
       expect(result.drawnCards).toEqual(topCards);
-      
+
       // Check that these cards are now in the player's hand
-      topCards.forEach(card => {
-        expect(gameState.players[mockUser.uid].hand).toContainEqual(card);
+      topCards.forEach((card) => {
+        expect(gameState.players[mockUser._id].hand).toContainEqual(card);
       });
     });
 
     it('should fail when deck does not have enough cards', () => {
       const cardsToDraw = gameState.deck.length + 1;
-      const initialHandSize = gameState.players[mockUser.uid].hand.length;
+      const initialHandSize = gameState.players[mockUser._id].hand.length;
 
-      const result = drawCards(gameState, mockUser.uid, cardsToDraw);
+      const result = drawCards(gameState, mockUser._id, cardsToDraw);
 
       expect(result.success).toBe(false);
       expect(result.drawnCards).toHaveLength(0);
-      expect(gameState.players[mockUser.uid].hand).toHaveLength(initialHandSize);
+      expect(gameState.players[mockUser._id].hand).toHaveLength(
+        initialHandSize,
+      );
       expect(gameState.deck).toHaveLength(5); // Unchanged
     });
 
     it('should handle drawing zero cards', () => {
-      const initialHandSize = gameState.players[mockUser.uid].hand.length;
+      const initialHandSize = gameState.players[mockUser._id].hand.length;
       const initialDeckSize = gameState.deck.length;
 
-      const result = drawCards(gameState, mockUser.uid, 0);
+      const result = drawCards(gameState, mockUser._id, 0);
 
       expect(result.success).toBe(true);
       expect(result.drawnCards).toHaveLength(0);
-      expect(gameState.players[mockUser.uid].hand).toHaveLength(initialHandSize);
+      expect(gameState.players[mockUser._id].hand).toHaveLength(
+        initialHandSize,
+      );
       expect(gameState.deck).toHaveLength(initialDeckSize);
     });
 
     it('should handle drawing all remaining cards', () => {
       const initialDeckSize = gameState.deck.length;
-      const initialHandSize = gameState.players[mockUser.uid].hand.length;
+      const initialHandSize = gameState.players[mockUser._id].hand.length;
 
-      const result = drawCards(gameState, mockUser.uid, initialDeckSize);
+      const result = drawCards(gameState, mockUser._id, initialDeckSize);
 
       expect(result.success).toBe(true);
       expect(result.drawnCards).toHaveLength(initialDeckSize);
-      expect(gameState.players[mockUser.uid].hand).toHaveLength(initialHandSize + initialDeckSize);
+      expect(gameState.players[mockUser._id].hand).toHaveLength(
+        initialHandSize + initialDeckSize,
+      );
       expect(gameState.deck).toHaveLength(0);
     });
 
@@ -254,21 +278,28 @@ describe('Deck Validation and Reshuffling Tests', () => {
 
       expect(result.isValid).toBe(true);
       expect(result.error).toBeUndefined();
-      
+
       // Check that reshuffle was triggered
       expect(reshufflePlayedCards).toHaveBeenCalled();
-      expect(gameState.deck.length).toBe(originalDeckSize + originalPlayedSize - 1);
+      expect(gameState.deck.length).toBe(
+        originalDeckSize + originalPlayedSize - 1,
+      );
       expect(gameState.playedCards).toHaveLength(1);
     });
 
     it('should fail when insufficient cards even after reshuffle', () => {
       gameState.deck = [{ v: 2, s: 'H' }]; // Only 1 card
-      gameState.playedCards = [{ v: 3, s: 'S' }, { v: 4, s: 'D' }]; // 2 cards, 1 will remain after reshuffle
+      gameState.playedCards = [
+        { v: 3, s: 'S' },
+        { v: 4, s: 'D' },
+      ]; // 2 cards, 1 will remain after reshuffle
 
       const result = validateDeckState(gameState, 5); // Need 5 cards, but only 2 total available
 
       expect(result.isValid).toBe(false);
-      expect(result.error).toBe('Not enough cards available even after reshuffle');
+      expect(result.error).toBe(
+        'Not enough cards available even after reshuffle',
+      );
     });
 
     it('should fail when deck is empty and only one played card exists', () => {
@@ -327,39 +358,46 @@ describe('Deck Validation and Reshuffling Tests', () => {
   describe('Integration Tests', () => {
     it('should handle complete draw-reshuffle cycle', () => {
       // Set up scenario where we need to draw more cards than available
-      gameState.deck = [{ v: 10, s: 'C' }, { v: 11, s: 'D' }]; // Only 2 cards
-      const initialHandSize = gameState.players[mockUser.uid].hand.length;
+      gameState.deck = [
+        { v: 10, s: 'C' },
+        { v: 11, s: 'D' },
+      ]; // Only 2 cards
+      const initialHandSize = gameState.players[mockUser._id].hand.length;
 
       // First validate - should trigger reshuffle
       const validation = validateDeckState(gameState, 4);
       expect(validation.isValid).toBe(true);
 
       // Then draw cards
-      const drawResult = drawCards(gameState, mockUser.uid, 4);
+      const drawResult = drawCards(gameState, mockUser._id, 4);
       expect(drawResult.success).toBe(true);
       expect(drawResult.drawnCards).toHaveLength(4);
-      expect(gameState.players[mockUser.uid].hand).toHaveLength(initialHandSize + 4);
+      expect(gameState.players[mockUser._id].hand).toHaveLength(
+        initialHandSize + 4,
+      );
     });
 
     it('should handle multiple successive draws', () => {
       let totalDrawn = 0;
-      const initialHandSize = gameState.players[mockUser.uid].hand.length;
+      const initialHandSize = gameState.players[mockUser._id].hand.length;
 
       // Draw 2 cards
-      let result = drawCards(gameState, mockUser.uid, 2);
+      let result = drawCards(gameState, mockUser._id, 2);
       expect(result.success).toBe(true);
       totalDrawn += 2;
 
       // Draw 2 more cards
-      result = drawCards(gameState, mockUser.uid, 2);
+      result = drawCards(gameState, mockUser._id, 2);
       expect(result.success).toBe(true);
       totalDrawn += 2;
 
       // Try to draw more than remaining
-      result = drawCards(gameState, mockUser.uid, 5);
+      result = drawCards(gameState, mockUser._id, 5);
       expect(result.success).toBe(false);
 
-      expect(gameState.players[mockUser.uid].hand).toHaveLength(initialHandSize + totalDrawn);
+      expect(gameState.players[mockUser._id].hand).toHaveLength(
+        initialHandSize + totalDrawn,
+      );
     });
 
     it('should handle edge case with exact card requirements', () => {
@@ -374,7 +412,7 @@ describe('Deck Validation and Reshuffling Tests', () => {
       const validation = validateDeckState(gameState, 3); // Need exactly 3 cards
       expect(validation.isValid).toBe(true);
 
-      const drawResult = drawCards(gameState, mockUser.uid, 3);
+      const drawResult = drawCards(gameState, mockUser._id, 3);
       expect(drawResult.success).toBe(true);
       expect(gameState.deck).toHaveLength(0);
     });
@@ -383,32 +421,32 @@ describe('Deck Validation and Reshuffling Tests', () => {
   describe('Error Handling and Edge Cases', () => {
     it('should handle malformed game state gracefully', () => {
       gameState.deck = null;
-      
+
       expect(() => {
         validateDeckState(gameState, 1);
       }).toThrow();
     });
 
     it('should handle missing players object', () => {
-      delete gameState.players[mockUser.uid];
-      
-      const result = drawCards(gameState, mockUser.uid, 1);
+      delete gameState.players[mockUser._id];
+
+      const result = drawCards(gameState, mockUser._id, 1);
       expect(result.success).toBe(true); // Function doesn't validate player existence
     });
 
     it('should handle empty played cards during reshuffle', () => {
       gameState.playedCards = [];
-      
+
       expect(() => {
         handleDeckReshuffle(gameState);
       }).not.toThrow();
-      
+
       expect(gameState.playedCards).toHaveLength(0);
     });
 
     it('should handle very large card requirements', () => {
       const result = validateDeckState(gameState, 1000);
-      
+
       expect(result.isValid).toBe(false);
       expect(result.error).toBeDefined();
     });

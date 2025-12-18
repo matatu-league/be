@@ -24,15 +24,15 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
   const realUsers: PublicPlayerData[] = [];
   const aiUsers: PublicPlayerData[] = [];
 
-  for (const [uid, clientData] of clients) {
-    if (!uid || !clientData) continue;
+  for (const [_id, clientData] of clients) {
+    if (!_id || !clientData) continue;
 
     // Now WebSocket.OPEN is defined because of the import
     const isReady = clientData.ws?.readyState === WebSocket.OPEN;
 
     if (clientData.isAI || isReady) {
       const publicProfile: PublicPlayerData = {
-        uid,
+        _id,
         username: clientData.username,
         avatar: clientData.avatar,
         balance: clientData.balance,
@@ -58,14 +58,14 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
 export const cleanupInactiveConnections = (): number => {
   let removedCount = 0;
 
-  for (const [uid, clientData] of clients.entries()) {
+  for (const [_id, clientData] of clients.entries()) {
     if (clientData.isAI) continue;
 
     if (
       clientData.ws?.readyState === WebSocket.CLOSING ||
       clientData.ws?.readyState === WebSocket.CLOSED
     ) {
-      clients.delete(uid);
+      clients.delete(_id);
       removedCount++;
     }
   }
@@ -106,7 +106,7 @@ export const broadcastOnlineUsers = (ws) => {
 
     if (client.ws?.readyState === WebSocket.OPEN) {
       try {
-        console.log('=======client.ws=======', client.ws.uid);
+        console.log('=======client.ws=======', client.ws._id);
 
         sendToClient({
           ws: client.ws,
@@ -118,7 +118,7 @@ export const broadcastOnlineUsers = (ws) => {
         sentCount++;
       } catch (error) {
         failedCount++;
-        // console.error(`❌ ${context} Failed to send to ${client.uid}`, error);
+        // console.error(`❌ ${context} Failed to send to ${client._id}`, error);
       }
     }
   }

@@ -2,7 +2,7 @@
 // websocket/handlers/identifyHandler.ts
 
 import { WebSocketMessageType } from '../../types/messageTypes';
-import { broadcastOnlineUsers } from './broadcastOnlineUsers';
+// import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import {
   clients,
   gameStates,
@@ -24,14 +24,14 @@ import {
 
 const handleNewUser = (
   ws: any,
-  uid: string,
+  _id: string,
   playerData: any,
   nearbyUsers: any[],
   validatedStake: any,
   stakeMessage?: string,
 ) => {
-  ws.uid = uid;
-  clients.set(uid, playerData);
+  ws._id = _id;
+  clients.set(_id, playerData);
 
   const responseData: any = {
     user: nearbyUsers,
@@ -62,7 +62,7 @@ const handleNewUser = (
   });
 
   console.log(
-    `✅ User ${uid} identified with stake ${
+    `✅ User ${_id} identified with stake ${
       validatedStake.amount
     } (cost: ${getStakeCost(validatedStake)}), balance: ${playerData.balance}`,
   );
@@ -73,14 +73,14 @@ export const handleIdentify = async ({
   ws,
   data,
 }: HandleIdentifyProps): Promise<void> => {
-  const { uid, gameId } = data;
-
+  const { _id, gameId } = data;
 
   try {
-    const user = await handleNearbyPlayers(data.uid, data.country);
+    console.log('=====idAB=======xxx', data._id);
+    const user = await handleNearbyPlayers(data._id, data.country);
 
     if (!user) {
-      console.error(`❌ User with uid ${uid} not found in database`);
+      console.error(`❌ User with _id ${_id} not found in database`);
       sendToClient({
         ws,
         message: {
@@ -92,19 +92,16 @@ export const handleIdentify = async ({
     }
 
     // Validate stake against user balance
-    const stakeValidation = validateStakeForGame(
-      200,
-      user.balance,
-    );
+    const stakeValidation = validateStakeForGame(200, user.balance);
 
     if (!stakeValidation.valid) {
       console.error(
-        `❌ User ${uid} has insufficient balance: ${stakeValidation.message}`,
+        `❌ User ${_id} has insufficient balance: ${stakeValidation.message}`,
       );
 
       // Send identify response with zero stake and insufficient balance flag
       const responseData = {
-        user: await handleNearbyPlayers(data.uid, data.country),
+        user: await handleNearbyPlayers(data._id, data.country),
         stake: {
           amount: 0,
           charge: 0,
@@ -122,10 +119,9 @@ export const handleIdentify = async ({
         message: stakeValidation.message,
       };
 
-
       const playerData = {
         ws,
-        uid: user.uid,
+        _id: user._id,
         username: user.username,
         balance: user.balance,
         avatar: user.avatar,
@@ -140,7 +136,7 @@ export const handleIdentify = async ({
         stake: { amount: 0, charge: 0 }, // Zero stake
       };
 
-      clients.set(uid, playerData);
+      clients.set(_id, playerData);
 
       sendToClient({
         ws,
@@ -156,12 +152,12 @@ export const handleIdentify = async ({
 
     // Log if stake was adjusted
     if (stakeValidation.message) {
-      console.warn(`⚠️ ${stakeValidation.message} for user ${uid}`);
+      console.warn(`⚠️ ${stakeValidation.message} for user ${_id}`);
     }
 
     const playerData = {
       ws,
-      uid: user.uid,
+      _id: user._id,
       username: user.username,
       balance: user.balance,
       avatar: user.avatar,
@@ -176,11 +172,9 @@ export const handleIdentify = async ({
       stake: validatedStake, // Use validated stake
     };
 
-    clients.set(uid, playerData);
+    clients.set(_id, playerData);
 
-    const client = clients.get(uid);
-
-    
+    const client = clients.get(_id);
 
     // Handle game reconnection
     if (gameId) {
@@ -188,19 +182,19 @@ export const handleIdentify = async ({
       if (client) {
         client.stake = validatedStake;
       }
-      return handleReconnection(uid, gameId);
+      return handleReconnection(_id, gameId);
     }
 
     // Check if user has an active game
     if (!gameId) {
-      const gameMapId = playerGameMap.get(uid);
+      const gameMapId = playerGameMap.get(_id);
       const gameState = gameStates.get(gameMapId);
       if (gameState && !gameState?.gameOverState) {
         startTimeout(gameState.gameId);
 
         // console.log('=====IDENTIFY RECONNECTED===', {
         //   gameId: gameState.gameId,
-        //   uid,
+        //   _id,
         //   validatedStake: validatedStake.amount,
         // });
 
@@ -230,7 +224,7 @@ export const handleIdentify = async ({
     }
 
     // Check for missed game results
-    const missed = missedGameResults.get(uid);
+    const missed = missedGameResults.get(_id);
     if (missed) {
       client.ws.send(
         JSON.stringify({
@@ -240,7 +234,7 @@ export const handleIdentify = async ({
           },
         }),
       );
-      missedGameResults.delete(uid);
+      missedGameResults.delete(_id);
       return;
     }
 
@@ -248,7 +242,7 @@ export const handleIdentify = async ({
     if (!gameId) {
       await handleNewUser(
         ws,
-        uid,
+        _id,
         playerData,
         user,
         validatedStake,
@@ -256,7 +250,7 @@ export const handleIdentify = async ({
       );
     }
   } catch (error) {
-    console.error(`❌ Error handling identify for ${uid}:`, error);
+    console.error(`❌ Error handling identify for ${_id}:`, error);
 
     try {
       sendToClient({
@@ -270,7 +264,7 @@ export const handleIdentify = async ({
         },
       });
     } catch (sendError) {
-      console.error(`❌ Failed to send error message to ${uid}:`, sendError);
+      console.error(`❌ Failed to send error message to ${_id}:`, sendError);
     }
   }
 };

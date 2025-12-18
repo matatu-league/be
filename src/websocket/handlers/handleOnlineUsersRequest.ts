@@ -15,9 +15,9 @@ export const handleOnlineUsersRequest = async (
   ws: WebSocket,
 ): Promise<void> => {
   const onlineUsers: PublicPlayerData[] = Array.from(clients.entries())
-    .filter(([uid]) => !!uid)
-    .map(([uid, { username, balance, avatar, stake }]) => ({
-      uid,
+    .filter(([_id]) => !!_id)
+    .map(([_id, { username, balance, avatar, stake }]) => ({
+      _id,
       username,
       balance,
       avatar,

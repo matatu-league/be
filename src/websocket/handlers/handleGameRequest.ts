@@ -76,13 +76,12 @@ const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
   let cleanedCount = 0;
 
   for (const [reqId, request] of pendingRequests.entries()) {
-    const isInvolvedInRequest = 
-      request.user.uid === userId || 
-      request.opponent.uid === userId;
-    
+    const isInvolvedInRequest =
+      request.user._id === userId || request.opponent._id === userId;
+
     if (isInvolvedInRequest) {
       const requestAge = now - request.timestamp;
-      
+
       // Clean up if expired or if explicitly requested
       if (requestAge > REQUEST_EXPIRATION_TIME || reason === 'force') {
         if (request.timeout) {
@@ -90,7 +89,9 @@ const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
         }
         pendingRequests.delete(reqId);
         cleanedCount++;
-        console.log(`Cleaned up stale request ${reqId} for user ${userId}: ${reason}`);
+        console.log(
+          `Cleaned up stale request ${reqId} for user ${userId}: ${reason}`,
+        );
       }
     }
   }
@@ -107,17 +108,19 @@ const cleanupRequestsBetweenPlayers = (userId: string, opponentId: string) => {
   let cleanedCount = 0;
 
   for (const [reqId, request] of pendingRequests.entries()) {
-    const isRequestBetweenPlayers = 
-      (request.user.uid === userId && request.opponent.uid === opponentId) ||
-      (request.user.uid === opponentId && request.opponent.uid === userId);
-    
+    const isRequestBetweenPlayers =
+      (request.user._id === userId && request.opponent._id === opponentId) ||
+      (request.user._id === opponentId && request.opponent._id === userId);
+
     if (isRequestBetweenPlayers) {
       if (request.timeout) {
         clearTimeout(request.timeout);
       }
       pendingRequests.delete(reqId);
       cleanedCount++;
-      console.log(`Cleaned up request ${reqId} between ${userId} and ${opponentId}`);
+      console.log(
+        `Cleaned up request ${reqId} between ${userId} and ${opponentId}`,
+      );
     }
   }
 
@@ -128,12 +131,12 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const { user, opponent, gameType, tournamentId, stake } = data;
 
   // Clean up any stale requests for both players first
-  cleanupStaleRequests(user.uid);
-  cleanupStaleRequests(opponent.uid);
+  cleanupStaleRequests(user._id);
+  cleanupStaleRequests(opponent._id);
 
   // FIRST CHECK: Validate balances before anything else
   let requiredAmount = stake.amount;
-  
+
   if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
     requiredAmount = await getTournamentStakeRequirement(
       tournamentId,
@@ -174,18 +177,20 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
 
   // Check for existing games and clean up expired ones
-  const userGameId = playerGameMap.get(user.uid);
-  const opponentGameId = playerGameMap.get(opponent.uid);
+  const userGameId = playerGameMap.get(user._id);
+  const opponentGameId = playerGameMap.get(opponent._id);
 
   // Handle user's existing game
   if (userGameId) {
     const userGame = gameStates.get(userGameId);
-    
+
     if (userGame) {
       const { expired, reason } = isGameExpired(userGame);
-      
+
       if (expired) {
-        console.log(`Cleaning up expired game ${userGameId} for user ${user.uid}: ${reason}`);
+        console.log(
+          `Cleaning up expired game ${userGameId} for user ${user._id}: ${reason}`,
+        );
         cleanupGame(userGameId, reason);
       } else {
         // For tournament games, allow registering as pending request
@@ -214,7 +219,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           ws.send(
             JSON.stringify({
               type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-              message: 'Tournament game request registered. Will start after current game completes.',
+              message:
+                'Tournament game request registered. Will start after current game completes.',
               data: {
                 requestId,
                 tournamentId,
@@ -225,11 +231,11 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           );
 
           console.log(
-            `Tournament request ${requestId} registered as pending for user ${user.uid}. Attached to game ${userGameId}`,
+            `Tournament request ${requestId} registered as pending for user ${user._id}. Attached to game ${userGameId}`,
           );
 
           // Notify opponent
-          const toPlayer = clients.get(opponent.uid);
+          const toPlayer = clients.get(opponent._id);
           if (toPlayer) {
             toPlayer.ws.send(
               JSON.stringify({
@@ -266,20 +272,22 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }
     } else {
       // Orphaned mapping
-      console.log(`Cleaning up orphaned player mapping for ${user.uid}`);
-      playerGameMap.delete(user.uid);
+      console.log(`Cleaning up orphaned player mapping for ${user._id}`);
+      playerGameMap.delete(user._id);
     }
   }
 
   // Handle opponent's existing game
   if (opponentGameId) {
     const opponentGame = gameStates.get(opponentGameId);
-    
+
     if (opponentGame) {
       const { expired, reason } = isGameExpired(opponentGame);
-      
+
       if (expired) {
-        console.log(`Cleaning up expired game ${opponentGameId} for opponent ${opponent.uid}: ${reason}`);
+        console.log(
+          `Cleaning up expired game ${opponentGameId} for opponent ${opponent._id}: ${reason}`,
+        );
         cleanupGame(opponentGameId, reason);
       } else {
         // For tournament games with opponent busy
@@ -287,7 +295,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           ws.send(
             JSON.stringify({
               type: 'ERROR',
-              message: 'Your opponent is currently in another game. Please try again later.',
+              message:
+                'Your opponent is currently in another game. Please try again later.',
               data: {
                 opponentGameId,
                 gameStatus: opponentGame.status,
@@ -307,23 +316,23 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         return;
       }
     } else {
-      console.log(`Cleaning up orphaned player mapping for ${opponent.uid}`);
-      playerGameMap.delete(opponent.uid);
+      console.log(`Cleaning up orphaned player mapping for ${opponent._id}`);
+      playerGameMap.delete(opponent._id);
     }
   }
 
   // Clean up any missed game results
-  const missed = missedGameResults.get(user.uid);
+  const missed = missedGameResults.get(user._id);
   if (missed) {
-    missedGameResults.delete(user.uid);
+    missedGameResults.delete(user._id);
   }
 
   // Check if there's an existing request from opponent to user (mutual request)
   let existingRequest = null;
   for (const [reqId, request] of pendingRequests.entries()) {
     if (
-      request.user.uid === opponent.uid &&
-      request.opponent.uid === user.uid &&
+      request.user._id === opponent._id &&
+      request.opponent._id === user._id &&
       request.stake.amount === stake.amount &&
       request.gameType === gameType &&
       request.tournamentId === tournamentId
@@ -345,8 +354,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
     // Clean up ALL pending requests between these two players before accepting
     // This ensures no stale requests remain
-    const cleanedCount = cleanupRequestsBetweenPlayers(user.uid, opponent.uid);
-    console.log(`Cleaned up ${cleanedCount} pending requests between players before auto-accept`);
+    const cleanedCount = cleanupRequestsBetweenPlayers(user._id, opponent._id);
+    console.log(
+      `Cleaned up ${cleanedCount} pending requests between players before auto-accept`,
+    );
 
     await handleGameRequestAccepted({
       ws,
@@ -359,7 +370,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  const toPlayer = clients.get(opponent.uid);
+  const toPlayer = clients.get(opponent._id);
   const requestId = generateId();
 
   // Create pending request for non-battle games
@@ -403,7 +414,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   // Send push notification
   sendGameRequestNotification({
-    uid: user.uid,
+    _id: user._id,
     requestId,
     stake: stake,
     tournamentId,

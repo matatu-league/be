@@ -7,11 +7,11 @@ import {
 } from './types';
 
 // Initialize typed maps
-export const clients: ClientsMap = new Map(); // uid -> PlayerData
+export const clients: ClientsMap = new Map(); // _id -> PlayerData
 export const pendingRequests: PendingRequestsMap = new Map(); // requestId -> GameRequest
 export const gameStates: GameStatesMap = new Map(); // gameId -> GameState
-export const playerGameMap: PlayerGameMap = new Map(); // uid -> gameId
-export const disconnectedUsers = new Map(); // uid -> gameId
+export const playerGameMap: PlayerGameMap = new Map(); // _id -> gameId
+export const disconnectedUsers = new Map(); // _id -> gameId
 export const missedGameResults = new Map<string, GameState>();
 
 export const bestOf: number = 11;

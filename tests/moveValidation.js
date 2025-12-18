@@ -12,7 +12,7 @@ describe('validateMove Tests', () => {
   // Test constants
   const mockUser = {
     id: 'user123',
-    uid: 'user123',
+    _id: 'user123',
     username: 'TestUser',
     avatar: 'avatar1.png',
     balance: 1000,
@@ -26,7 +26,7 @@ describe('validateMove Tests', () => {
 
   const mockOpponent = {
     id: 'opponent456',
-    uid: 'opponent456',
+    _id: 'opponent456',
     username: 'TestOpponent',
     avatar: 'avatar2.png',
     balance: 1500,
@@ -49,13 +49,13 @@ describe('validateMove Tests', () => {
     gameState = result.gameState;
 
     // Set up player hands with known cards
-    gameState.players[mockUser.uid].hand = [
+    gameState.players[mockUser._id].hand = [
       { v: 2, s: 'H' },
       { v: 2, s: 'S' },
       { v: 2, s: 'D' },
       { v: 3, s: 'D' },
       { v: 15, s: 'C' }, // Ace
-      { v: 15, s: 'S'}, // Another Ace
+      { v: 15, s: 'S' }, // Another Ace
       { v: 8, s: 'H' }, // Joker (skip card)
       { v: 8, s: 'S' },
       { v: 8, s: 'D' }, // Another Joker
@@ -70,7 +70,7 @@ describe('validateMove Tests', () => {
       { v: 6, s: 'S' },
     ];
 
-    gameState.currentTurn = mockUser.uid;
+    gameState.currentTurn = mockUser._id;
     gameState.playedCards = [{ v: 4, s: 'H' }];
     gameState.chosenSuit = null;
     gameState.activePenaltyCount = 0;
@@ -95,9 +95,9 @@ describe('validateMove Tests', () => {
     });
 
     it('should reject move when not player turn', () => {
-      gameState.currentTurn = mockOpponent.uid;
+      gameState.currentTurn = mockOpponent._id;
       const cards = [{ v: 2, s: 'H', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
       expect(result.error).toBe('Not your turn');
@@ -105,7 +105,7 @@ describe('validateMove Tests', () => {
 
     it('should reject move when player does not own the card', () => {
       const cards = [{ v: 9, s: 'H', type: 'PLAY' }]; // Card not in hand
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
       expect(result.error).toBe('Player does not have this card');
@@ -116,7 +116,7 @@ describe('validateMove Tests', () => {
         { v: 2, s: 'H', type: 'PLAY' },
         { v: 2, s: 'H', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
       expect(result.error).toBe('Player does not have this card');
@@ -126,7 +126,7 @@ describe('validateMove Tests', () => {
   describe('Single Card Move Tests', () => {
     it('should validate single normal card move successfully', () => {
       const cards = [{ v: 2, s: 'H', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
       //   expect(getNextAction).toHaveBeenCalledTimes(1);
@@ -134,7 +134,7 @@ describe('validateMove Tests', () => {
 
     it('should reject single skip card move', () => {
       const cards = [{ v: 8, s: 'H', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
       expect(result.error).toContain(
@@ -144,7 +144,7 @@ describe('validateMove Tests', () => {
 
     it('should reject single jack move', () => {
       const cards = [{ v: 11, s: 'H', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
       expect(result.error).toContain(
@@ -154,7 +154,7 @@ describe('validateMove Tests', () => {
 
     it('should validate single draw card move', () => {
       const cards = [{ v: 2, s: 'D', type: 'DRAW' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
     });
@@ -166,7 +166,7 @@ describe('validateMove Tests', () => {
         { v: 11, s: 'H', type: 'PLAY' },
         { v: 2, s: 'H', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
       expect(result.isValid).toBe(true);
     });
 
@@ -175,7 +175,7 @@ describe('validateMove Tests', () => {
         { v: 11, s: 'H', type: 'PLAY' },
         { v: 2, s: 'D', type: 'DRAW' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
     });
@@ -186,7 +186,7 @@ describe('validateMove Tests', () => {
         { v: 11, s: 'H', type: 'PLAY' },
         { v: 2, s: 'H', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
     });
@@ -196,7 +196,7 @@ describe('validateMove Tests', () => {
         { v: 2, s: 'H', type: 'PLAY' },
         { v: 3, s: 'D', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
       expect(result.error).toContain(
@@ -209,7 +209,7 @@ describe('validateMove Tests', () => {
         { v: 2, s: 'H', type: 'PLAY' },
         { v: 11, s: 'H', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
       expect(result.isValid).toBe(false);
       expect(result.error).toContain(
         'Skip card (value 11) cannot be the last card in the sequence.',
@@ -221,7 +221,7 @@ describe('validateMove Tests', () => {
         { v: 11, s: 'H', type: 'PLAY' },
         { v: 5, s: 'C', type: 'DRAW' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
       expect(result.isValid).toBe(true);
     });
   });
@@ -235,7 +235,7 @@ describe('validateMove Tests', () => {
         { v: 8, s: 'S', type: 'PLAY' },
         { v: 2, s: 'S', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
       expect(result.isValid).toBe(true);
     });
 
@@ -243,20 +243,20 @@ describe('validateMove Tests', () => {
       gameState.chosenSuit = 'D';
       gameState.playedCards = [{ v: 15, s: 'S' }];
       const cards = [{ v: 15, s: 'S', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
       expect(result.isValid).toBe(true);
     });
 
     it('should validate suit selection with ace', () => {
       const cards = [{ v: 15, s: 'C', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards, 'H');
+      const result = validateMove(gameState, mockUser._id, cards, 'H');
 
       expect(result.isValid).toBe(true);
     });
 
     it('should reject suit selection without joker or ace', () => {
       const cards = [{ v: 2, s: 'H', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards, 'D');
+      const result = validateMove(gameState, mockUser._id, cards, 'D');
 
       expect(result.isValid).toBe(false);
       expect(result.error).toBe(
@@ -269,7 +269,7 @@ describe('validateMove Tests', () => {
         { v: 8, s: 'H', type: 'PLAY' },
         { v: 2, s: 'H', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards, 'X');
+      const result = validateMove(gameState, mockUser._id, cards, 'X');
 
       expect(result.isValid).toBe(false);
       expect(result.error).toBe('Invalid suit selected');
@@ -277,11 +277,10 @@ describe('validateMove Tests', () => {
   });
 
   describe('Rules Integration Tests', () => {
-
     it('should validate move with chosen suit', () => {
       gameState.chosenSuit = 'D';
       const cards = [{ v: 2, s: 'D', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
     });
@@ -292,7 +291,7 @@ describe('validateMove Tests', () => {
         { v: 8, s: 'S', type: 'PLAY' },
         { v: 2, s: 'S', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
     });
@@ -304,7 +303,7 @@ describe('validateMove Tests', () => {
         { v: 2, s: 'D', type: 'DRAW' },
         { v: 3, s: 'S', type: 'DRAW' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
     });
@@ -313,7 +312,7 @@ describe('validateMove Tests', () => {
       const cards = [
         { v: 99, s: 'X', type: 'DRAW' }, // Card that doesn't exist in hand
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
     });
@@ -323,7 +322,7 @@ describe('validateMove Tests', () => {
         { v: 11, s: 'H', type: 'PLAY' },
         { v: 99, s: 'X', type: 'DRAW' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
     });
@@ -333,14 +332,14 @@ describe('validateMove Tests', () => {
     it('should handle empty playedCards array', () => {
       gameState.playedCards = [];
       const cards = [{ v: 2, s: 'H', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
       expect(result.isValid).toBe(true);
     });
 
     it('should handle missing activePenaltyCount', () => {
       delete gameState.activePenaltyCount;
       const cards = [{ v: 2, s: 'H', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
       //   expect(getNextAction).toHaveBeenCalledWith(
@@ -358,7 +357,7 @@ describe('validateMove Tests', () => {
         { v: 11, s: 'S', type: 'PLAY' },
         { v: 2, s: 'S', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
       //   expect(getNextAction).toHaveBeenCalledTimes(4);
@@ -371,7 +370,7 @@ describe('validateMove Tests', () => {
         { v: 11, s: 'S', type: 'PLAY' },
         { v: 5, s: 'D', type: 'DRAW' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
       //   expect(getNextAction).toHaveBeenCalledTimes(4);
@@ -385,7 +384,7 @@ describe('validateMove Tests', () => {
         { v: 4, s: 'D', type: 'DRAW' },
         { v: 5, s: 'D', type: 'DRAW' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
     });
@@ -395,7 +394,7 @@ describe('validateMove Tests', () => {
         { v: 4, s: 'D', type: 'DRAW' },
         { v: 5, s: 'S', type: 'DRAW' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(true);
     });
@@ -407,7 +406,7 @@ describe('validateMove Tests', () => {
         { v: 8, s: 'S', type: 'PLAY' },
         { v: 2, s: 'H', type: 'PLAY' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
       //   expect(getNextAction).toHaveBeenCalledTimes(4);
@@ -420,7 +419,7 @@ describe('validateMove Tests', () => {
         { v: 11, s: 'S', type: 'PLAY' },
         { v: 2, s: 'X', type: 'DRAW' },
       ];
-      const result = validateMove(gameState, mockUser.uid, cards);
+      const result = validateMove(gameState, mockUser._id, cards);
 
       expect(result.isValid).toBe(false);
     });
@@ -431,13 +430,13 @@ describe('validateMove Tests', () => {
       gameState.activePenaltyCount = 2;
       gameState.playedCards = [{ v: 2, s: 'H' }];
       const cards = [{ v: 50, s: 'R', type: 'PLAY' }];
-      const result = validateMove(gameState, mockUser.uid, cards, undefined, 2);
+      const result = validateMove(gameState, mockUser._id, cards, undefined, 2);
       expect(result.isValid).toBe(true);
     });
 
     it('should validate drawing cards during penalty', () => {
       const cards = [{ v: 2, s: 'D', type: 'DRAW' }];
-      const result = validateMove(gameState, mockUser.uid, cards, undefined, 2);
+      const result = validateMove(gameState, mockUser._id, cards, undefined, 2);
 
       expect(result.isValid).toBe(true);
     });

@@ -8,7 +8,10 @@ import {
 import { ExtendedWebSocket } from './types';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { broadcastToGame, startTimeout } from './wsUtil';
-import { cleanupOldGames, populateGameStatesFromDB } from '../models/GameSession';
+import {
+  cleanupOldGames,
+  populateGameStatesFromDB,
+} from '../models/GameSession';
 
 const PING_INTERVAL = 3000;
 const PONG_TIMEOUT = 10000;
@@ -18,15 +21,14 @@ let pingInterval: NodeJS.Timeout | null = null;
 export const startHeartbeatCleanup = (): void => {
   console.log('🚀 Starting heartbeat system...');
 
-  cleanupOldGames()
+  cleanupOldGames();
 
   // populateGameStatesFromDB()
-  
 
   pingInterval = setInterval(() => {
-    clients.forEach((playerData, uid) => {
+    clients.forEach((playerData, _id) => {
       // Skip AI bots
-      if (uid.match(/ai_bot/)) return;
+      if (_id.match(/ai_bot/)) return;
 
       const ws = playerData.ws as ExtendedWebSocket;
 
@@ -38,21 +40,21 @@ export const startHeartbeatCleanup = (): void => {
 
         // Set timeout to handle no pong response
         ws.pongTimeout = setTimeout(() => {
-          handleDisconnection(uid);
+          handleDisconnection(_id);
         }, PONG_TIMEOUT);
       } catch (error) {
-        console.error(`Error sending ping to ${uid}:`, error);
-        handleDisconnection(uid);
+        console.error(`Error sending ping to ${_id}:`, error);
+        handleDisconnection(_id);
       }
     });
   }, PING_INTERVAL);
 };
 
-export const handlePongResponse = (uid: string): void => {
-  const playerData = clients.get(uid);
+export const handlePongResponse = (_id: string): void => {
+  const playerData = clients.get(_id);
   if (!playerData) {
     // User not in clients - check if they're in a game (reconnection scenario)
-    // checkForReconnection(uid);
+    // checkForReconnection(_id);
     return;
   }
 
@@ -67,31 +69,31 @@ export const handlePongResponse = (uid: string): void => {
   ws.isAlive = true;
 
   // Check if this is a reconnection (user is in a game but was disconnected)
-  // checkForReconnection(uid);
+  // checkForReconnection(_id);
 };
 
-// const checkForReconnection = (uid: string): void => {
-//   const gameId = playerGameMap.get(uid);
+// const checkForReconnection = (_id: string): void => {
+//   const gameId = playerGameMap.get(_id);
 
 //   // Not in a game - not a reconnection scenario
 //   if (!gameId) return;
 
 //   const gameState = gameStates.get(gameId);
-//   if (!gameState || !gameState.players[uid]) return;
+//   if (!gameState || !gameState.players[_id]) return;
 
 //   // Check if player was disconnected
-//   if (gameState.players[uid].status === 'DISCONNECTED') {
-//     console.log(`🔄 Reconnection detected for ${uid} in game ${gameId}`);
+//   if (gameState.players[_id].status === 'DISCONNECTED') {
+//     console.log(`🔄 Reconnection detected for ${_id} in game ${gameId}`);
 
-//     // handleReconnection(uid, gameId);
+//     // handleReconnection(_id, gameId);
 //   }
 // };
 
-const handleDisconnection = (uid: string): void => {
-  const playerData = clients.get(uid);
+const handleDisconnection = (_id: string): void => {
+  const playerData = clients.get(_id);
   if (!playerData) return;
 
-  console.log(`🔴 Disconnection: ${uid}`);
+  console.log(`🔴 Disconnection: ${_id}`);
 
   const ws = playerData.ws as ExtendedWebSocket;
 
@@ -104,29 +106,29 @@ const handleDisconnection = (uid: string): void => {
   try {
     ws.terminate();
   } catch (error) {
-    console.error(`Error terminating socket for ${uid}:`, error);
+    console.error(`Error terminating socket for ${_id}:`, error);
   }
 
-  const gameId = playerGameMap.get(uid);
+  const gameId = playerGameMap.get(_id);
 
   if (gameId) {
     // In game - give grace period
-    handleInGameDisconnection(uid, gameId);
+    handleInGameDisconnection(_id, gameId);
   } else {
     // In lobby - remove immediately
-    console.log(`🏠 Lobby user ${uid} disconnected - removing`);
-    clients.delete(uid);
-    playerGameMap.delete(uid);
+    console.log(`🏠 Lobby user ${_id} disconnected - removing`);
+    clients.delete(_id);
+    playerGameMap.delete(_id);
   }
 
   // broadcastOnlineUsers();
 };
 
-const handleInGameDisconnection = (uid: string, gameId: string): void => {
+const handleInGameDisconnection = (_id: string, gameId: string): void => {
   const gameState = gameStates.get(gameId);
-  if (!gameState || !gameState.players[uid]) {
-    console.error(`❌ Game state not found for ${uid} in game ${gameId}`);
-    clients.delete(uid);
+  if (!gameState || !gameState.players[_id]) {
+    console.error(`❌ Game state not found for ${_id} in game ${gameId}`);
+    clients.delete(_id);
     return;
   }
 
@@ -136,33 +138,33 @@ const handleInGameDisconnection = (uid: string, gameId: string): void => {
     gameId,
     message: {
       type: 'PLAYER_DISCONNECTED',
-      disconnectedPlayer: uid,
+      disconnectedPlayer: _id,
       gracePeriod: Date.now() + PLAY_TIMEOUT_DURATION,
     },
   });
 
   console.log(
-    `⏳ Grace period: ${uid} has ${PLAY_TIMEOUT_DURATION / 1000}s to reconnect`,
+    `⏳ Grace period: ${_id} has ${PLAY_TIMEOUT_DURATION / 1000}s to reconnect`,
   );
 };
 
-export const handleReconnection = (uid: string, gameId: string): void => {
+export const handleReconnection = (_id: string, gameId: string): void => {
   const gameState = gameStates.get(gameId);
 
-  if (!gameState || !gameState.players[uid] || gameState.gameOverState) {
-    console.error(`❌ Cannot reconnect ${uid} - game not found`);
+  if (!gameState || !gameState.players[_id] || gameState.gameOverState) {
+    console.error(`❌ Cannot reconnect ${_id} - game not found`);
     return;
   }
 
   // Get the new WebSocket from clients map
-  const playerData = clients.get(uid);
+  const playerData = clients.get(_id);
   if (!playerData) {
-    console.error(`❌ No client data for ${uid}`);
+    console.error(`❌ No client data for ${_id}`);
     return;
   }
 
   // Update player status
-  gameState.players[uid].status = 'PLAYING';
+  gameState.players[_id].status = 'PLAYING';
   gameState.status = 'PLAYING';
 
   startTimeout(gameId);
@@ -184,6 +186,6 @@ export const handleReconnection = (uid: string, gameId: string): void => {
     },
   });
 
-  console.log(`✅ Reconnection complete: ${uid} in game ${gameId}`);
+  console.log(`✅ Reconnection complete: ${_id} in game ${gameId}`);
   // broadcastOnlineUsers();
 };

@@ -12,15 +12,15 @@ export const handleGameRequestDeclined = async (payload: WsRequestProps) => {
     clearTimeout(request.timeout);
   }
 
-  const sender = clients.get(request.user.uid);
+  const sender = clients.get(request.user._id);
   if (sender) {
     sender.ws.send(
       JSON.stringify({
         type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-        to: request.opponent.uid,
+        to: request.opponent._id,
         gameType: request.gameType,
         tournamentId: request?.tournamentId,
-        from: request.user.uid,
+        from: request.user._id,
       }),
     );
   }

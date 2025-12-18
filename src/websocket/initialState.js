@@ -12,7 +12,7 @@ export const testGame = () => {
     players: {
       zy3OEw5wQNhGMLuxGZ3ekkYvY7X2: {
         id: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
-        uid: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
+        _id: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
         hand: [
           { v: 3, s: 'C' },
           { v: 12, s: 'H' },
@@ -30,7 +30,7 @@ export const testGame = () => {
       },
       ai_bot_cipher_002: {
         id: 'ai_bot_cipher_002',
-        uid: 'ai_bot_cipher_002',
+        _id: 'ai_bot_cipher_002',
         hand: [
           { v: 8, s: 'S' },
           { v: 8, s: 'D' },
@@ -50,7 +50,7 @@ export const testGame = () => {
     status: 'STARTED',
     userId: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
     currentTurn: 'zy3OEw5wQNhGMLuxGZ3ekkYvY7X2',
-    cuttingCard: { v:50, s: 'B' },
+    cuttingCard: { v: 50, s: 'B' },
     deck: [
       // Special (joker/red 50)
 
@@ -91,4 +91,3 @@ export const testGame = () => {
   playerGameMap.set('zy3OEw5wQNhGMLuxGZ3ekkYvY7X2', gameState.gameId);
   playerGameMap.set('ai_bot_cipher_002', gameState.gameId);
 };
-

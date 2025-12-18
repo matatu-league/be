@@ -11,8 +11,8 @@ export function forfeitGame(gameId: string, forfeitedUid: string) {
   const opponent = clients.get(opponentId!);
 
   // Notify both players
-  [forfeitedUid, opponentId].forEach((uid) => {
-    const client = clients.get(uid!);
+  [forfeitedUid, opponentId].forEach((_id) => {
+    const client = clients.get(_id!);
     if (client?.ws.readyState === client.ws.OPEN) {
       client.ws.send(
         JSON.stringify({

@@ -7,6 +7,7 @@ import {
   processNewUserReferral,
   detectFraudulentReferrals,
 } from '../utils/referral.util';
+import { handleNearbyPlayers } from '../websocket/handlers/handleNearbyPlayers';
 
 export const getNewUsersPerDay = async (req, res) => {
   try {
@@ -35,6 +36,7 @@ export const getNewUsersPerDay = async (req, res) => {
               email: '$email',
               accountId: '$accountId',
               avatar: '$avatar',
+              _id: '$_id',
             },
           },
         },
@@ -191,8 +193,9 @@ export const getUsersWithoutAvatar = async (req, res) => {
       ],
     };
 
+    // Removed _id, rely on default _id
     const users = await User.find(filter)
-      .select('uid phoneNumber username')
+      .select('phoneNumber username')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -229,10 +232,10 @@ export const getUsersByBalance = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const skip = (page - 1) * limit;
 
-    // Get users sorted by balance
+    // Get users sorted by balance (Removed _id)
     const users = await User.find()
       .select(
-        'uid accountId username email balance points gamesPlayed gamesWon winRate lastPlayed createdAt isAI avatar',
+        'accountId username email balance points gamesPlayed gamesWon winRate lastPlayed createdAt isAI avatar',
       )
       .sort({ balance: -1 })
       .skip(skip)
@@ -472,10 +475,13 @@ export const initializeTournaments = async () => {
 
 // Function to clean up invalid tournament progress entries
 export const cleanupInvalidTournamentProgress = async (user) => {
+  console.log('=========A===========');
+  
   try {
     if (!user.tournamentProgress || user.tournamentProgress.length === 0) {
       return user;
     }
+    console.log('=========B===========');
 
     const validProgressEntries = [];
     const invalidTournamentIds = [];
@@ -523,6 +529,8 @@ export const ensureUserTournamentProgress = async (user) => {
     // First clean up any invalid tournament progress
     const cleanedUser = await cleanupInvalidTournamentProgress(user);
 
+    console.log('Ensuring tournament progress for user:=====', cleanedUser);
+
     const publicTournament = await ensurePublicTournament();
 
     // Check if user already has progress in the public tournament
@@ -566,7 +574,7 @@ export const ensureUserTournamentProgress = async (user) => {
       'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
     );
   } catch (error) {
-    console.error('❌ Error ensuring user tournament progress:', error);
+    console.error('❌ Error ensuring user tournament progress:XXXXXXXXXXXXXXX', error);
     throw error;
   }
 };
@@ -622,150 +630,155 @@ export const getUserTournaments = async (user) => {
   }
 };
 
-const handleNearbyPlayers = async (uid, deviceId = null, fcmToken = null, country = null) => {
-  try {
-    // Helper function to round points
-    const roundPoints = (points) => {
-      const decimal = points % 1;
-      const integer = Math.floor(points);
+// const handleNearbyPlayers = async (
+//   id,
+//   deviceId = null,
+//   fcmToken = null,
+//   country = null,
+// ) => {
+//   try {
+//     // Helper function to round points
+//     const roundPoints = (points) => {
+//       const decimal = points % 1;
+//       const integer = Math.floor(points);
 
-      // 0 - 0.5 stays as integer (rounds down)
-      // 0.5 - 1 rounds up
-      return decimal < 0.5 ? integer : integer + 1;
-    };
+//       // 0 - 0.5 stays as integer (rounds down)
+//       // 0.5 - 1 rounds up
+//       return decimal < 0.5 ? integer : integer + 1;
+//     };
+//     console.log('=====idACC=======xxx', id);
 
-    // Fetch user
-    const user = await User.findOne({ uid });
-    if (!user) {
-      throw new Error('User not found');
-    }
+//     // Fetch user
+//     const user = await User.findById(id);
+//     if (!user) {
+//       throw new Error('User not found');
+//     }
 
-    // Prepare update object for device info
-    const deviceUpdate = {};
-    if (deviceId) {
-      deviceUpdate.deviceId = deviceId;
-    }
-    if (fcmToken) {
-      deviceUpdate.fcmToken = fcmToken;
-      deviceUpdate.fcmTokenUpdatedAt = new Date();
-    }
+//     // Prepare update object for device info
+//     const deviceUpdate = {};
+//     if (deviceId) {
+//       deviceUpdate.deviceId = deviceId;
+//     }
+//     if (fcmToken) {
+//       deviceUpdate.fcmToken = fcmToken;
+//       deviceUpdate.fcmTokenUpdatedAt = new Date();
+//     }
 
-    // Update device info if provided
-    if (Object.keys(deviceUpdate).length > 0) {
-      await User.findOneAndUpdate(
-        { uid },
-        { $set: deviceUpdate },
-        { new: true },
-      );
-    }
+//     // Update device info if provided
+//     if (Object.keys(deviceUpdate).length > 0) {
+//       await User.findByIdAndUpdate(
+//         user._id,
+//         { $set: deviceUpdate },
+//         { new: true },
+//       );
+//     }
 
-    // Clean up invalid tournament progress and ensure user has default tournament progress
-    const userWithTournament = await ensureUserTournamentProgress(user);
+//     // Clean up invalid tournament progress and ensure user has default tournament progress
+//     const userWithTournament = await ensureUserTournamentProgress(user);
 
-    // Fetch top players sorted by points
-    const users = await User.find()
-      .sort({ points: -1 })
-      .select('id uid username points')
-      .exec();
+//     // Fetch top players sorted by points
+//     const users = await User.find()
+//       .sort({ points: -1 })
+//       .select('_id username points')
+//       .exec();
 
-    const currentIndex = users.findIndex(
-      (u) => u.id.toString() === userWithTournament.id.toString(),
-    );
+//     const currentIndex = users.findIndex(
+//       (u) => u._id.toString() === userWithTournament._id.toString(),
+//     );
 
-    if (currentIndex === -1) {
-      throw new Error('User not found in leaderboard');
-    }
+//     if (currentIndex === -1) {
+//       throw new Error('User not found in leaderboard');
+//     }
 
-    const position = currentIndex + 1;
-    const nearby = [];
+//     const position = currentIndex + 1;
+//     const nearby = [];
 
-    // Special handling for first position player - show 2 extra players below
-    if (position === 1) {
-      nearby.push({
-        userId: userWithTournament.id,
-        username: userWithTournament.username,
-        points: roundPoints(userWithTournament.points),
-        position: 1,
-        active: true,
-      });
+//     // Special handling for first position player - show 2 extra players below
+//     if (position === 1) {
+//       nearby.push({
+//         userId: userWithTournament._id,
+//         username: userWithTournament.username,
+//         points: roundPoints(userWithTournament.points),
+//         position: 1,
+//         active: true,
+//       });
 
-      for (let i = 1; i <= 2 && currentIndex + i < users.length; i++) {
-        const nextPlayer = users[currentIndex + i];
-        nearby.push({
-          userId: nextPlayer.id,
-          username: nextPlayer.username,
-          points: roundPoints(nextPlayer.points),
-          position: currentIndex + i + 1,
-          active: false,
-        });
-      }
-    } else {
-      // Standard nearby logic for non-first position players
-      if (currentIndex > 0) {
-        const prev = users[currentIndex - 1];
-        nearby.push({
-          userId: prev.id,
-          username: prev.username,
-          points: roundPoints(prev.points),
-          position: currentIndex,
-          active: false,
-        });
-      }
+//       for (let i = 1; i <= 2 && currentIndex + i < users.length; i++) {
+//         const nextPlayer = users[currentIndex + i];
+//         nearby.push({
+//           userId: nextPlayer._id,
+//           username: nextPlayer.username,
+//           points: roundPoints(nextPlayer.points),
+//           position: currentIndex + i + 1,
+//           active: false,
+//         });
+//       }
+//     } else {
+//       // Standard nearby logic for non-first position players
+//       if (currentIndex > 0) {
+//         const prev = users[currentIndex - 1];
+//         nearby.push({
+//           userId: prev._id,
+//           username: prev.username,
+//           points: roundPoints(prev.points),
+//           position: currentIndex,
+//           active: false,
+//         });
+//       }
 
-      nearby.push({
-        userId: userWithTournament.id,
-        username: userWithTournament.username,
-        points: roundPoints(userWithTournament.points),
-        position: position,
-        active: true,
-      });
+//       nearby.push({
+//         userId: userWithTournament._id,
+//         username: userWithTournament.username,
+//         points: roundPoints(userWithTournament.points),
+//         position: position,
+//         active: true,
+//       });
 
-      if (currentIndex < users.length - 1) {
-        const next = users[currentIndex + 1];
-        nearby.push({
-          userId: next.id,
-          username: next.username,
-          points: roundPoints(next.points),
-          position: currentIndex + 2,
-          active: false,
-        });
-      }
-    }
+//       if (currentIndex < users.length - 1) {
+//         const next = users[currentIndex + 1];
+//         nearby.push({
+//           userId: next._id,
+//           username: next.username,
+//           points: roundPoints(next.points),
+//           position: currentIndex + 2,
+//           active: false,
+//         });
+//       }
+//     }
 
-    // Get all tournaments for the user (this will be cleaned up)
-    const tournaments = await getUserTournaments(userWithTournament);
+//     // Get all tournaments for the user (this will be cleaned up)
+//     const tournaments = await getUserTournaments(userWithTournament);
 
-    // Update user with rank and return with tournament data, excluding tournamentProgress
-    const updated = await User.findOneAndUpdate(
-      { uid: userWithTournament.uid },
-      {
-        $set: {
-          rank: nearby,
-          position,
-        },
-      },
-      { new: true },
-    ).select('-password -tournamentProgress');
+//     // Update user with rank and return with tournament data, excluding tournamentProgress
+//     const updated = await User.findByIdAndUpdate(
+//       userWithTournament._id,
+//       {
+//         $set: {
+//           rank: nearby,
+//           position,
+//         },
+//       },
+//       { new: true },
+//     ).select('-password -tournamentProgress');
 
-    // Logic for permissions based on country
-    const permissions = (country === 'UG') 
-      ? ['DEPOSIT', 'WITHDRAW'] 
-      : ['DEPOSIT'] ;
+//     // Logic for permissions based on country
+//     const permissions =
+//       country === 'UG' ? ['DEPOSIT', 'WITHDRAW'] : ['DEPOSIT'];
 
-    // Add tournaments and permissions to the response with rounded points
-    const userResponse = {
-      ...updated.toObject(),
-      points: roundPoints(updated.points), // Round the main user points too
-      tournaments: tournaments,
-      payments: permissions,
-    };
+//     // Add tournaments and permissions to the response with rounded points
+//     const userResponse = {
+//       ...updated.toObject(),
+//       points: roundPoints(updated.points), // Round the main user points too
+//       tournaments: tournaments,
+//       payments: permissions,
+//     };
 
-    return userResponse;
-  } catch (error) {
-    console.error('❌ Error in handleNearbyPlayers:', error);
-    throw error;
-  }
-};
+//     return userResponse;
+//   } catch (error) {
+//     console.error('❌ Error in handleNearbyPlayers:', error);
+//     throw error;
+//   }
+// };
 
 // Helper function to validate and process referrals
 const validateAndProcessReferral = async (phoneNumber, userId, deviceId) => {
@@ -877,49 +890,34 @@ const validateAndProcessReferral = async (phoneNumber, userId, deviceId) => {
 };
 
 export const createUser = async (req, res) => {
-  const { uid, username, email, photoURL, phoneNumber } = req.body;
+  const { username, email, photoURL, phoneNumber } = req.body;
 
   try {
-    const existing = await User.findOne({ uid });
-    if (existing) {
-      console.log(`ℹ️ User ${uid} already exists, returning existing user`);
-      return res.status(200).json(existing);
+    // Check if user with this email already exists
+    if (email) {
+      const existing = await User.findOne({ email });
+      if (existing) {
+        console.log(
+          `ℹ️ User with email ${email} already exists, returning existing user`,
+        );
+        return res.status(200).json(existing);
+      }
     }
 
     // Check if phone number already exists for a different user
     if (phoneNumber) {
       const existingUserWithPhone = await User.findOne({
         phoneNumber: phoneNumber,
-        uid: { $ne: uid },
       });
 
       if (existingUserWithPhone) {
         console.log(
-          `⚠️ Phone number ${phoneNumber} already belongs to user ${existingUserWithPhone.uid}`,
+          `⚠️ Phone number ${phoneNumber} already belongs to user ${existingUserWithPhone._id}`,
         );
         return res.status(400).json({
           success: false,
           message: 'This phone number is already registered to another account',
           error: 'PHONE_NUMBER_EXISTS',
-        });
-      }
-    }
-
-    // Check if email already exists for a different user
-    if (email) {
-      const existingUserWithEmail = await User.findOne({
-        email: email,
-        uid: { $ne: uid },
-      });
-
-      if (existingUserWithEmail) {
-        console.log(
-          `⚠️ Email ${email} already belongs to user ${existingUserWithEmail.uid}`,
-        );
-        return res.status(400).json({
-          success: false,
-          message: 'This email is already registered to another account',
-          error: 'EMAIL_EXISTS',
         });
       }
     }
@@ -937,7 +935,6 @@ export const createUser = async (req, res) => {
     const deviceId = req.headers['x-device-id'] || req.body.deviceId || null;
 
     const newUser = await User.create({
-      uid,
       balance: 500,
       accountId,
       username,
@@ -988,7 +985,7 @@ export const createUser = async (req, res) => {
 };
 
 export const getUser = async (req, res) => {
-  const uid = req.params.uid || req.user.uid;
+  const id = req.params.id || req.user._id;
 
   try {
     // Extract device ID and FCM token from headers
@@ -996,7 +993,7 @@ export const getUser = async (req, res) => {
     const fcmToken = req.headers['x-fcm-token'] || null;
     const country = req.headers['x-country'] || '';
 
-    const user = await handleNearbyPlayers(uid, deviceId, fcmToken);
+    const user = await handleNearbyPlayers(id, country, deviceId, fcmToken,);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     res.json(user);
@@ -1094,7 +1091,7 @@ export const getActiveTournaments = async () => {
 };
 
 export const updateUser = async (req, res) => {
-  const { uid } = req.params;
+  const { id } = req.params;
   const updateData = req.body;
 
   try {
@@ -1107,12 +1104,12 @@ export const updateUser = async (req, res) => {
     if (updateData.phoneNumber) {
       const existingUserWithPhone = await User.findOne({
         phoneNumber: updateData.phoneNumber,
-        uid: { $ne: uid }, // Different UID
+        _id: { $ne: id }, // Different ID
       });
 
       if (existingUserWithPhone) {
         console.log(
-          `⚠️ Phone number ${updateData.phoneNumber} already belongs to user ${existingUserWithPhone.uid}`,
+          `⚠️ Phone number ${updateData.phoneNumber} already belongs to user ${existingUserWithPhone._id}`,
         );
         return res.status(400).json({
           success: false,
@@ -1126,12 +1123,12 @@ export const updateUser = async (req, res) => {
     if (updateData.email) {
       const existingUserWithEmail = await User.findOne({
         email: updateData.email,
-        uid: { $ne: uid }, // Different UID
+        _id: { $ne: id }, // Different ID
       });
 
       if (existingUserWithEmail) {
         console.log(
-          `⚠️ Email ${updateData.email} already belongs to user ${existingUserWithEmail.uid}`,
+          `⚠️ Email ${updateData.email} already belongs to user ${existingUserWithEmail._id}`,
         );
         return res.status(400).json({
           success: false,
@@ -1142,53 +1139,12 @@ export const updateUser = async (req, res) => {
     }
 
     // Try to update user first
-    let user = await User.findOneAndUpdate({ uid }, updateData, { new: true });
+    let user = await User.findByIdAndUpdate(id, updateData, { new: true });
 
-    // If user not found → create new user
+    // If user not found return 404
     if (!user) {
-      console.log('User not found — creating new user');
-
-      // Generate new accountId
-      let counter = await AccountCounter.findOne();
-      if (!counter) {
-        counter = await AccountCounter.create({ lastAccountId: 2000 });
-      }
-
-      const accountId = counter.lastAccountId + 1;
-      counter.lastAccountId = accountId;
-      await counter.save();
-
-      // Create new user
-      user = await User.create({
-        uid,
-        accountId,
-        balance: 500,
-        deviceId,
-        ...updateData,
-      });
-
-      console.log(
-        `✅ Created new user via update: ${user.username} (${accountId})`,
-      );
-
-      // Validate and process referral for newly created user
-      if (updateData.phoneNumber) {
-        const referralResult = await validateAndProcessReferral(
-          updateData.phoneNumber,
-          user._id,
-          deviceId,
-        );
-
-        if (referralResult.success) {
-          console.log(
-            `✅ Referral processed successfully for new user ${user.username}`,
-          );
-        } else if (referralResult.fraudDetected) {
-          console.log(
-            `⚠️ Fraud detected during user update/creation for ${user.username}`,
-          );
-        }
-      }
+      console.log('User not found');
+      return res.status(404).json({ message: 'User not found' });
     } else {
       console.log(`✅ Updated existing user: ${user.username}`);
 

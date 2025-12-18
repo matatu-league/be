@@ -56,7 +56,7 @@ describe('handleMove', () => {
     // Create mock client
     mockClient = {
       ws: mockWs,
-      uid: 'player1',
+      _id: 'player1',
     };
 
     // Set up initial game state
@@ -73,12 +73,12 @@ describe('handleMove', () => {
         player1: {
           hand: [{ v: 3, s: 'D' }],
           id: 'player1',
-          uid: 'player1',
+          _id: 'player1',
         },
         ai_bot: {
           hand: [{ v: 4, s: 'S' }],
           id: 'ai_bot',
-          uid: 'ai_bot',
+          _id: 'ai_bot',
         },
       },
       currentTurn: 'player1',
@@ -318,7 +318,7 @@ describe('handleMove', () => {
 
       mockAIClient = {
         ws: mockAIWs,
-        uid: 'ai_bot',
+        _id: 'ai_bot',
       };
 
       clients.set('ai_bot', mockAIClient);
@@ -848,7 +848,7 @@ describe('handleMove', () => {
     // it('should send game state to connected clients', async () => {
     //   // Set up multiple clients
     //   const mockWs2 = { send: jest.fn(), readyState: 1 };
-    //   clients.set('ai_bot', { ws: mockWs2, uid: 'ai_bot' });
+    //   clients.set('ai_bot', { ws: mockWs2, _id: 'ai_bot' });
 
     //   await handleMove({
     //     ws: mockWs,
@@ -868,7 +868,7 @@ describe('handleMove', () => {
 
     it('should not send to clients with closed connections', async () => {
       const mockClosedWs = { send: jest.fn(), readyState: 3 }; // WebSocket.CLOSED
-      clients.set('player1', { ws: mockClosedWs, uid: 'player1' });
+      clients.set('player1', { ws: mockClosedWs, _id: 'player1' });
 
       await handleMove({
         ws: mockWs,

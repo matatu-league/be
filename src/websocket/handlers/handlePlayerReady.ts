@@ -10,7 +10,6 @@ import {
 import { WsProps } from '../types';
 import { broadcastToGame, startTimeout } from '../wsUtil';
 
-
 interface HandleNoShowProps {
   gameId: string;
   readyPlayerId: string;
@@ -55,7 +54,7 @@ export const handleNoShow = async ({
           gameId,
           reason,
           message: 'Your opponent was unable to join the game.',
-          stake: gameState.stake
+          stake: gameState.stake,
         },
       }),
     );
@@ -88,12 +87,11 @@ export const handlePlayerReady = async ({
   ws,
   data,
 }: WsProps): Promise<void> => {
-  const { gameId, uid } = data;
+  const { gameId, _id } = data;
   const turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
   const gameState = gameStates.get(gameId);
 
-  
-  if (!gameState || !gameState.players[uid]) {
+  if (!gameState || !gameState.players[_id]) {
     ws.send(
       JSON.stringify({ type: 'ERROR', message: 'Invalid game or player' }),
     );
@@ -101,7 +99,7 @@ export const handlePlayerReady = async ({
   }
 
   // Mark this player as ready
-  gameState.players[uid].ready = true;
+  gameState.players[_id].ready = true;
 
   // Check if all players are ready
   const allPlayersReady = Object.values(gameState.players).every(
@@ -155,7 +153,7 @@ export const handlePlayerReady = async ({
   if (readyPlayers.length === 1 && !gameState.waitTimeout) {
     gameState.waitTimeout = setTimeout(() => {
       const allPlayerIds = Object.keys(gameState.players);
-      const readyPlayerId = uid; // The player who just became ready
+      const readyPlayerId = _id; // The player who just became ready
       const noShowPlayerId = allPlayerIds.find((id) => id !== readyPlayerId)!;
 
       console.log(
@@ -180,7 +178,7 @@ export const handlePlayerReady = async ({
       type: WebSocketMessageType.PLAYER_READY,
       data: {
         gameId,
-        playerId: uid,
+        playerId: _id,
         readyCount: readyPlayers.length,
         totalPlayers: Object.keys(gameState.players).length,
       },

@@ -33,7 +33,7 @@ export const buildCardTotals = (
  */
 export const determineWinnerByCardTotal = (
   gameState: GameState,
-  cutterId: string
+  cutterId: string,
 ): {
   winner: string;
   loser: string;
@@ -85,11 +85,11 @@ export const checkNoCardsWin = (
       return false;
     }
 
-    const { uid: loserUid, stake: loserStake } = players[opponentId];
+    const { _id: loserUid, stake: loserStake } = players[opponentId];
     endGame({
       gameId,
       winner: playerId,
-      loser: { uid: loserUid, stake: loserStake },
+      loser: { _id: loserUid, stake: loserStake },
       reason: 'NO_CARDS',
       additionalData: moveData,
     });
@@ -110,11 +110,11 @@ export const checkCuttingCardWin = (
   moveData: any,
 ): boolean => {
   const response = determineWinnerByCardTotal(gameState, playerId);
-  const { uid, stake } = gameState.players[response.loser];
+  const { _id, stake } = gameState.players[response.loser];
   endGame({
     gameId,
     winner: response.winner,
-    loser: { uid, stake },
+    loser: { _id, stake },
     reason: 'CUTTING_CARD',
     additionalData: {
       ...moveData,

@@ -383,9 +383,7 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
         activePenaltyCount: 5,
         players: {
           ai_player: {
-            hand: [
-              { v: 7, s: 'H' },
-            ], // No penalty counters
+            hand: [{ v: 7, s: 'H' }], // No penalty counters
             penaltyCount: 0,
             isReady: true,
             score: 0,
@@ -406,13 +404,12 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
           { v: 15, s: 'S' },
         ],
         playedCards: [{ v: 50, s: 'B' }],
-        currentCard: { v: 50, s: 'B', type: 'PLAY' }
+        currentCard: { v: 50, s: 'B', type: 'PLAY' },
       });
 
       const move = await handleAIMove(gameState);
 
       console.log('================move==================', move);
-      
 
       expect(move.cards.length).toBe(5);
       expect(move.activePenaltyCount).toBe(0);
@@ -2587,7 +2584,7 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
             { v: 5, s: 'H' },
           ],
           id: 'player1',
-          uid: 'player1',
+          _id: 'player1',
         },
         ai_player: {
           hand: [
@@ -2595,7 +2592,7 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
             { v: 2, s: 'H' },
           ],
           id: 'ai_player',
-          uid: 'ai_player',
+          _id: 'ai_player',
         },
       },
     });
@@ -2626,7 +2623,6 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
     const move = await handleAIMove(gameState);
 
     console.log('====50', move);
-    
 
     expect(move.cards).toEqual([
       // { type: 'PLAY', v: 8, s: 'H' },
@@ -2639,7 +2635,11 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
     const gameState = createGameState({
       players: {
         ai_player: {
-          hand: [{ v: 4, s: 'S' },{ v: 9, s: 'S' },{ v: 7, s: 'D' }], // 2♠ cannot play on 6♥ (different suit, not consecutive)
+          hand: [
+            { v: 4, s: 'S' },
+            { v: 9, s: 'S' },
+            { v: 7, s: 'D' },
+          ], // 2♠ cannot play on 6♥ (different suit, not consecutive)
           penaltyCount: 0,
           isReady: true,
           score: 0,
@@ -2669,8 +2669,6 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
     console.log('====ccc====', move);
 
     expect(move.activePenaltyCount).toBe(5);
-    expect(move.cards).toEqual([
-      { type: 'PLAY', v: 50, s: 'R' },
-    ]);
+    expect(move.cards).toEqual([{ type: 'PLAY', v: 50, s: 'R' }]);
   });
 });

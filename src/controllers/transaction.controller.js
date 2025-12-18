@@ -40,7 +40,7 @@ export const getTransactionDetails = async (req, res) => {
     const { transactionId } = req.params;
     const transaction = await Transaction.findOne({
       transactionId,
-    }).populate('user', 'uid accountId username');
+    }).populate('user', '_id accountId username');
 
     if (!transaction) {
       return res.status(404).json({

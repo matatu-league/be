@@ -11,6 +11,6 @@ const router = express.Router();
 router.post('/purchase', purchaseTheme);
 
 // Switch active theme
-router.patch('/switch/user/:uid', switchActiveTheme);
+router.patch('/switch/user/:_id', switchActiveTheme);
 
 export default router;

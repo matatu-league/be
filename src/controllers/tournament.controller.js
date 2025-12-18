@@ -51,10 +51,14 @@ const PRIZE_CONFIG = {
 // Helper function to calculate prize config based on amount and matchFormat
 const calculatePrizeConfig = (amount, matchFormat) => {
   // Find the tier that matches the amount
-  const tier = PRIZE_CONFIG.tiers.find(t => t.amount === amount);
-  
+  const tier = PRIZE_CONFIG.tiers.find((t) => t.amount === amount);
+
   if (!tier) {
-    throw new Error(`Invalid amount. Allowed amounts: ${PRIZE_CONFIG.tiers.map(t => t.amount).join(', ')}`);
+    throw new Error(
+      `Invalid amount. Allowed amounts: ${PRIZE_CONFIG.tiers
+        .map((t) => t.amount)
+        .join(', ')}`,
+    );
   }
 
   // Convert matchFormat to number if it's a string
@@ -62,7 +66,9 @@ const calculatePrizeConfig = (amount, matchFormat) => {
   if (typeof matchFormat === 'string') {
     const gamesCountMatch = matchFormat.match(/\d+/);
     if (!gamesCountMatch) {
-      throw new Error('Invalid matchFormat. Expected format like "Best of 3" or a number');
+      throw new Error(
+        'Invalid matchFormat. Expected format like "Best of 3" or a number',
+      );
     }
     gamesCount = parseInt(gamesCountMatch[0]);
   } else if (typeof matchFormat === 'number') {
@@ -70,12 +76,16 @@ const calculatePrizeConfig = (amount, matchFormat) => {
   } else {
     throw new Error('Invalid matchFormat. Expected string or number');
   }
-  
+
   // Find the format that matches the gamesCount
-  const format = tier.formats.find(f => f.gamesCount === gamesCount);
-  
+  const format = tier.formats.find((f) => f.gamesCount === gamesCount);
+
   if (!format) {
-    throw new Error(`Invalid matchFormat for amount ${amount}. Allowed formats: ${tier.formats.map(f => `Best of ${f.gamesCount}`).join(', ')}`);
+    throw new Error(
+      `Invalid matchFormat for amount ${amount}. Allowed formats: ${tier.formats
+        .map((f) => `Best of ${f.gamesCount}`)
+        .join(', ')}`,
+    );
   }
 
   return {
@@ -102,8 +112,9 @@ export const createTournament = async (req, res) => {
 
     // Force tournament type to be public only
     if (type !== 'public') {
-      return res.status(400).json({ 
-        error: 'Only public tournaments are allowed. Private tournaments are not supported.' 
+      return res.status(400).json({
+        error:
+          'Only public tournaments are allowed. Private tournaments are not supported.',
       });
     }
 
@@ -126,12 +137,13 @@ export const createTournament = async (req, res) => {
     // Check if user already has any active tournament (public or private)
     const existingTournament = await Tournament.findOne({
       userId,
-      status: { $in: ['active', 'upcoming'] }
+      status: { $in: ['active', 'upcoming'] },
     });
 
     if (existingTournament) {
-      return res.status(400).json({ 
-        error: 'You already have an active tournament. Only one tournament is allowed per user.' 
+      return res.status(400).json({
+        error:
+          'You already have an active tournament. Only one tournament is allowed per user.',
       });
     }
 
@@ -185,7 +197,7 @@ export const createTournament = async (req, res) => {
         $addFields: {
           userId: {
             _id: '$user._id',
-            uid: '$user.uid',
+            _id: '$user._id',
             username: '$user.username',
             email: '$user.email',
             balance: '$user.balance',
@@ -205,10 +217,14 @@ export const createTournament = async (req, res) => {
     // Handle duplicate key errors
     if (err.code === 11000) {
       if (err.keyPattern?.name) {
-        return res.status(400).json({ error: 'A tournament with this name already exists' });
+        return res
+          .status(400)
+          .json({ error: 'A tournament with this name already exists' });
       }
       if (err.keyPattern?.invitationCode) {
-        return res.status(400).json({ error: 'Invitation code already exists. Please try again.' });
+        return res
+          .status(400)
+          .json({ error: 'Invitation code already exists. Please try again.' });
       }
     }
     res.status(400).json({ error: err.message });
@@ -324,11 +340,9 @@ export const joinTournament = async (req, res) => {
       if (
         !tournament.allowedUsers.map((u) => u.toString()).includes(playerId)
       ) {
-        return res
-          .status(403)
-          .json({
-            error: 'You are not allowed to join this private tournament',
-          });
+        return res.status(403).json({
+          error: 'You are not allowed to join this private tournament',
+        });
       }
     }
 
@@ -372,13 +386,19 @@ export const updateTournament = async (req, res) => {
 
     // Prevent updating certain fields if tournament has active players
     const hasActivePlayers = tournament.playersProgress.length > 1; // More than just the creator
-    const restrictedFields = ['levels', 'matchFormat', 'type', 'stake', 'amount'];
+    const restrictedFields = [
+      'levels',
+      'matchFormat',
+      'type',
+      'stake',
+      'amount',
+    ];
 
     if (hasActivePlayers) {
       const attemptingRestrictedUpdate = restrictedFields.some(
         (field) =>
-          updates[field] !== undefined && 
-          JSON.stringify(updates[field]) !== JSON.stringify(tournament[field])
+          updates[field] !== undefined &&
+          JSON.stringify(updates[field]) !== JSON.stringify(tournament[field]),
       );
 
       if (attemptingRestrictedUpdate) {
@@ -399,20 +419,32 @@ export const updateTournament = async (req, res) => {
     // Prevent changing to private type
     if (updates.type === 'private') {
       return res.status(400).json({
-        error: 'Only public tournaments are allowed. Private tournaments are not supported.',
+        error:
+          'Only public tournaments are allowed. Private tournaments are not supported.',
       });
     }
 
     // Validate that private tournaments have userId
-    if (tournament.type === 'private' && !tournament.userId && !updates.userId) {
+    if (
+      tournament.type === 'private' &&
+      !tournament.userId &&
+      !updates.userId
+    ) {
       return res.status(400).json({
         error: 'Private tournaments must have a userId (creator)',
       });
     }
 
     // Fields that should never be updated directly
-    const protectedFields = ['invitationCode', 'playersProgress', 'userId', 'createdAt', 'stake', 'grandPrize'];
-    protectedFields.forEach(field => {
+    const protectedFields = [
+      'invitationCode',
+      'playersProgress',
+      'userId',
+      'createdAt',
+      'stake',
+      'grandPrize',
+    ];
+    protectedFields.forEach((field) => {
       if (updates[field] !== undefined) {
         delete updates[field];
       }
@@ -422,7 +454,7 @@ export const updateTournament = async (req, res) => {
     if (updates.amount || updates.matchFormat) {
       const newAmount = updates.amount || tournament.stake.amount;
       const newMatchFormat = updates.matchFormat || tournament.matchFormat;
-      
+
       try {
         const prizeConfig = calculatePrizeConfig(newAmount, newMatchFormat);
         updates.stake = prizeConfig.stake;
@@ -440,17 +472,18 @@ export const updateTournament = async (req, res) => {
       'levelNames',
       'matchFormat',
       'amount',
-      'status'
+      'status',
     ];
 
     const invalidFields = Object.keys(updates).filter(
-      key => !allowedFields.includes(key) && !['stake', 'grandPrize'].includes(key)
+      (key) =>
+        !allowedFields.includes(key) && !['stake', 'grandPrize'].includes(key),
     );
 
     if (invalidFields.length > 0) {
       return res.status(400).json({
         error: `Invalid fields: ${invalidFields.join(', ')}`,
-        allowedFields
+        allowedFields,
       });
     }
 
@@ -480,7 +513,9 @@ export const updateTournament = async (req, res) => {
     // Handle duplicate key errors
     if (err.code === 11000) {
       if (err.keyPattern?.name) {
-        return res.status(400).json({ error: 'A tournament with this name already exists' });
+        return res
+          .status(400)
+          .json({ error: 'A tournament with this name already exists' });
       }
     }
 

@@ -9,7 +9,12 @@ import Referral from '../models/Referral';
 import { sendTransactionNotification } from '../firebase/notifications';
 import axios from 'axios';
 import Transaction from '../models/Transaction';
-import { depositApi, depositFailed, withdrawalApi, withdrawalFailed } from '../utils/transactionHooks';
+import {
+  depositApi,
+  depositFailed,
+  withdrawalApi,
+  withdrawalFailed,
+} from '../utils/transactionHooks';
 import { sendToClient, clients } from '../websocket/wsUtil';
 
 export const processDeposit = async (req, res) => {
@@ -38,7 +43,7 @@ export const withdrawMoney = async (req, res) => {
   try {
     const { amount } = req.body;
 
-    const data = await sendPayment(req.user.uid, {
+    const data = await sendPayment(req.user._id, {
       amount,
     });
     return res.status(200).send({ status: 200, data });
@@ -53,7 +58,7 @@ export const checkBalance = async (req, res) => {
   try {
     const { amount } = req.body;
 
-    const data = await sendPayment(req.user.uid, {
+    const data = await sendPayment(req.user._id, {
       amount,
     });
     return res.status(200).send({ status: 200, data });
@@ -71,7 +76,6 @@ const REWARD_CONFIG = {
   refereeBonus: 200, // Bonus amount for the new user (referee)
 };
 
-
 export const handlePaymentWebhook = async (req, res) => {
   const {
     status,
@@ -84,8 +88,8 @@ export const handlePaymentWebhook = async (req, res) => {
 
   try {
     // First, determine transaction type by checking the transaction record
-    const transaction = await Transaction.findOne({ 
-      transactionId: customer_reference 
+    const transaction = await Transaction.findOne({
+      transactionId: customer_reference,
     });
 
     if (!transaction) {
@@ -137,7 +141,6 @@ export const handlePaymentWebhook = async (req, res) => {
           message: `Your withdrawal of UGX ${amount.toLocaleString()} was successful`,
           title: 'Money Sent!',
         };
-
       } else {
         // Process deposit (default)
         result = await depositApi({
@@ -179,8 +182,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
       // Always send Firebase notification (for push notifications)
       await sendTransactionNotification(userUID, fbMessage);
-
-
     } else {
       // Handle failed transactions
       let failureResult;
@@ -224,7 +225,6 @@ export const handlePaymentWebhook = async (req, res) => {
             reason: message,
           },
         };
-
       } else {
         failureResult = await depositFailed({
           transactionId: customer_reference,
@@ -284,10 +284,10 @@ export const handlePaymentWebhook = async (req, res) => {
 
       // Try to send WebSocket notification for error
       try {
-        const transaction = await Transaction.findOne({ 
-          transactionId: customer_reference 
+        const transaction = await Transaction.findOne({
+          transactionId: customer_reference,
         });
-        
+
         if (transaction?.userUID) {
           await sendTransactionNotification(transaction.userUID, errorMessage);
         }

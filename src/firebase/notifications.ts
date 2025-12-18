@@ -13,7 +13,7 @@ interface Prize {
 
 interface Player {
   _id: string;
-  uid: string;
+  _id: string;
   username?: string;
   fcmToken?: string;
   position: number;
@@ -51,7 +51,7 @@ interface SendCongratulatoryResult {
 }
 
 interface GameRequestParams {
-  uid: string;
+  _id: string;
   requestId: string;
   stake?: GameStake;
   gameType: string;
@@ -64,7 +64,7 @@ interface BalanceUpdateParams {
 }
 
 interface GameLostTimeoutParams {
-  uid: string;
+  _id: string;
   stake: GameStake;
 }
 
@@ -77,7 +77,7 @@ interface TransactionPayload {
 
 interface UserDocument {
   _id: string;
-  uid: string;
+  _id: string;
   username: string;
   fcmToken?: string;
   avatar?: string;
@@ -95,7 +95,7 @@ interface BulkNotificationResult {
   sent: number;
   failed: number;
   errors: Array<{
-    uid: string;
+    _id: string;
     error: string;
   }>;
 }
@@ -314,7 +314,7 @@ const sendCongratulatoryNotifications = async (
 
         const { title, body } = message;
 
-        const client = clients.get(player.uid);
+        const client = clients.get(player._id);
         if (client?.ws) {
           client.ws.send(
             JSON.stringify({
@@ -405,7 +405,7 @@ const sendCongratulatoryNotifications = async (
  * 1. Send game request notification
  */
 const sendGameRequestNotification = async ({
-  uid,
+  _id,
   requestId,
   stake,
   gameType,
@@ -415,15 +415,15 @@ const sendGameRequestNotification = async ({
   NotificationResult | undefined
 > => {
   try {
-    const user = (await User.findOne({ uid })) as UserDocument | null;
+    const user = (await User.findOne({ _id })) as UserDocument | null;
 
-    if (user?.uid.match('ai_bot')) {
+    if (user?._id.match('ai_bot')) {
       console.log('Skipping notification for bot user');
       return;
     }
 
     if (!user || !user.fcmToken) {
-      console.warn(uid, 'User not found or FCM token missing');
+      console.warn(_id, 'User not found or FCM token missing');
       return;
     }
 
@@ -462,7 +462,7 @@ const sendGameRequestNotification = async ({
         requestId,
         user: JSON.stringify({
           username: user.username,
-          uid: user.uid,
+          _id: user._id,
           avatar: user.avatar || '',
         }),
       },
@@ -502,15 +502,15 @@ const sendBalanceUpdateNotification = async ({
  * 4. Send game lost timeout notification
  */
 const sendGameLostTimeoutNotification = async ({
-  uid,
+  _id,
   stake,
 }: GameLostTimeoutParams): Promise<NotificationResult> => {
   try {
-    if (uid.match('ai_bot')) {
+    if (_id.match('ai_bot')) {
       return { success: false, error: 'Bot user' };
     }
 
-    const user = (await User.findOne({ uid })) as UserDocument | null;
+    const user = (await User.findOne({ _id })) as UserDocument | null;
 
     if (!user || !user.fcmToken) {
       return;
@@ -544,14 +544,14 @@ const sendTransactionNotification = async (
   payload: TransactionPayload,
 ): Promise<void> => {
   try {
-    const user = (await User.findOne({ uid: userId })) as UserDocument | null;
+    const user = (await User.findOne({ _id: userId })) as UserDocument | null;
 
     if (!user) {
       console.log('User not found for transaction notification');
       return;
     }
 
-    const client = clients.get(user.uid);
+    const client = clients.get(user._id);
     if (client?.ws) {
       client.ws.send(
         JSON.stringify({
@@ -593,14 +593,14 @@ const sendAppUpdateNotification = async ({
     `🚀 Sending app update notifications for version ${version} (Platform: ${platform})...`,
   );
 
-  const errors: Array<{ uid: string; error: string }> = [];
+  const errors: Array<{ _id: string; error: string }> = [];
   let sentCount = 0;
   let failedCount = 0;
 
   try {
     const query: any = {
       fcmToken: { $exists: true, $ne: null },
-      uid: { $not: /ai_bot/ },
+      _id: { $not: /ai_bot/ },
     };
 
     if (platform !== 'both') {
@@ -608,7 +608,7 @@ const sendAppUpdateNotification = async ({
     }
 
     const users = (await User.find(query).select(
-      'uid fcmToken username',
+      '_id fcmToken username',
     )) as UserDocument[];
 
     console.log(`Found ${users.length} users to notify`);
@@ -660,7 +660,7 @@ const sendAppUpdateNotification = async ({
           } else {
             failedCount++;
             if (result.error) {
-              errors.push({ uid: user.uid, error: result.error });
+              errors.push({ _id: user._id, error: result.error });
             }
           }
 
@@ -668,7 +668,7 @@ const sendAppUpdateNotification = async ({
         } catch (error: any) {
           failedCount++;
           errors.push({
-            uid: user.uid,
+            _id: user._id,
             error: error.message || 'Unknown error',
           });
           return { success: false, error: error.message };

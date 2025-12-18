@@ -22,7 +22,6 @@ const isPositionInRange = (position: number, range: string): boolean => {
   return position === Number(range);
 };
 
-
 // 🎯 Main function combining prize distribution and notifications
 export async function runPrizeDistributionWithNotifications(
   playerLimit?: number,
@@ -42,7 +41,7 @@ export async function runPrizeDistributionWithNotifications(
     if (playersWithPrizes.length === 0) {
       console.log('No players found for prize distribution');
       return {
-        players: []
+        players: [],
       };
     }
 
@@ -50,14 +49,12 @@ export async function runPrizeDistributionWithNotifications(
     await updatePrizesInDB(playersWithPrizes);
 
     // Step 3: Send congratulatory notifications
-    await sendCongratulatoryNotifications(
-      playersWithPrizes,
-    );
+    await sendCongratulatoryNotifications(playersWithPrizes);
 
     console.log('🎉 Prize distribution and notifications completed!');
 
     return {
-      players: playersWithPrizes
+      players: playersWithPrizes,
     };
   } catch (error) {
     console.error('Error in prize distribution with notifications:', error);
@@ -125,7 +122,7 @@ export const getLeaderboard = (limit = 50) =>
   User.find({ isAI: { $ne: true } })
     .sort({ points: -1 })
     .limit(limit)
-    .select('uid username points balance gamesWon avatar')
+    .select('_id username points balance gamesWon avatar')
     .lean();
 
 // 🚀 Main function to run everything (original function remains for backward compatibility)

@@ -111,7 +111,7 @@ export interface GameStake {
 }
 
 export interface PlayerInfo {
-  uid: string;
+  _id: string;
   username: string;
   avatar?: number;
   balance?: number;
@@ -153,7 +153,7 @@ export type ActionCardType = {
 
 export interface PlayerState {
   id: string;
-  uid: string;
+  _id: string;
   hand: CardType[];
   username: string;
   avatar: number;
@@ -230,13 +230,13 @@ export interface GameState {
 }
 
 export interface PlayerData {
-  ws: WebSocket & { uid: string };
+  ws: WebSocket & { _id: string };
   username: string;
   avatar: number;
   balance: number;
   stake: GameStake;
   lastActivity?: number;
-  uid: string;
+  _id: string;
   isAI?: boolean;
 }
 
@@ -294,18 +294,18 @@ export interface WsMoveDataProps {
 export interface IdentifyData extends PlayerData {
   gameStates: GameStatesMap;
   gameId?: string;
-  country?:string;
+  country?: string;
 }
 
 export interface HandleIdentifyProps {
-  ws: (WebSocket & { uid: string }) | any;
+  ws: (WebSocket & { _id: string }) | any;
   data: IdentifyData;
 }
 
 export interface ExtendedWebSocket extends WebSocket {
   isAlive?: boolean;
   pongTimeout?: NodeJS.Timeout; // Add this for custom ping/pong timeout handling
-  uid?: string; // Optional: store user ID directly on WebSocket
+  _id?: string; // Optional: store user ID directly on WebSocket
   lastPingTime?: number; // Optional: track when last ping was sent
 }
 

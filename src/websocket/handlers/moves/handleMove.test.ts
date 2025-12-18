@@ -41,11 +41,11 @@ const createTestCard = (value: number, suit: Suit): CardType => ({
 
 const createTestPlayer = (
   id: string,
-  uid: string = id,
+  _id: string = id,
   hand: CardType[] = [],
 ): PlayerState => ({
   id,
-  uid,
+  _id,
   hand,
   username: `Player${id}`,
   avatar: '1',
@@ -95,7 +95,7 @@ const setupTestEnvironment = (gameState: GameState) => {
   // Set up clients for each player
   Object.keys(gameState.players).forEach((playerId) => {
     const mockWs = new MockWebSocket() as any;
-    mockWs.uid = gameState.players[playerId].uid;
+    mockWs._id = gameState.players[playerId]._id;
 
     clients.set(playerId, {
       ws: mockWs,
@@ -103,7 +103,7 @@ const setupTestEnvironment = (gameState: GameState) => {
       avatar: gameState.players[playerId].avatar,
       balance: gameState.players[playerId].balance,
       stake: gameState.players[playerId].stake,
-      uid: gameState.players[playerId].uid,
+      _id: gameState.players[playerId]._id,
     });
   });
 
@@ -729,7 +729,7 @@ describe('handleMove', () => {
       ];
       const hand1 = [
         createTestCard(5, Suit.Hearts),
-        createTestCard(6, Suit.Clubs)
+        createTestCard(6, Suit.Clubs),
       ];
       const players = {
         player1: createTestPlayer('player1', 'player1', hand1),

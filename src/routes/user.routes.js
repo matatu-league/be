@@ -11,9 +11,9 @@ import { verifyToken } from '../middleware/auth';
 const router = express.Router();
 
 router.post('/', createUser);
-router.get('/:uid', getUser);
+router.get('/:id', getUser);
 router.get('/details/me', verifyToken, getUser);
-router.put('/:uid', updateUser);
+router.put('/:id', updateUser);
 router.get('/accounts/incomplete', getUsersWithoutAvatar);
 router.delete('/:email', deleteUser);
 

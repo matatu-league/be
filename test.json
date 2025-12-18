@@ -6,7 +6,7 @@
             "players": {
                 "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2": {
                     "id": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
-                    "uid": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
+                    "_id": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
                     "hand": [
                         {
                             "v": 10,
@@ -52,7 +52,7 @@
                 },
                 "ai_bot_cipher_002": {
                     "id": "ai_bot_cipher_002",
-                    "uid": "ai_bot_cipher_002",
+                    "_id": "ai_bot_cipher_002",
                     "hand": [
                         {
                             "v": 2,

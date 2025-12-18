@@ -16,7 +16,7 @@ interface AutoCreateTournamentGameProps {
 }
 
 export interface PlayerInfo {
-  uid: string;
+  _id: string;
   username: string;
   avatar?: number;
   balance?: number;
@@ -46,9 +46,9 @@ const getRequiredWins = (matchFormat: number): number => {
 const convertUserToPlayerInfo = (user: any, stake: GameStake): PlayerInfo => {
   // Find the active theme from the themes array
   const activeTheme = user.themes?.find((theme: any) => theme.active === true);
-  
+
   return {
-    uid: user.uid,
+    _id: user._id,
     username: user.username || `Player${user.accountId}`,
     avatar: user.avatar || 1,
     balance: user.balance || 0,
@@ -82,7 +82,7 @@ export const autoCreateTournamentGame = async ({
 
     // Get player and tournament data
     const [player, tournament] = await Promise.all([
-      User.findOne({ uid: playerId }),
+      User.findOne({ _id: playerId }),
       Tournament.findById(tournamentId),
     ]);
 
@@ -122,7 +122,7 @@ export const autoCreateTournamentGame = async ({
 
     const requiredWins = getRequiredWins(tournament.matchFormat);
     // Fixed: Use object property access instead of Map.get()
-    const playerWins = currentLevelData.scores[player.uid] || 0;
+    const playerWins = currentLevelData.scores[player._id] || 0;
     const opponentWins =
       currentLevelData.scores[currentLevelData.opponent.userId.toString()] || 0;
 
@@ -150,16 +150,16 @@ export const autoCreateTournamentGame = async ({
     }
 
     // Check if opponent is already in a game
-    if (playerGameMap.has(opponent.uid)) {
+    if (playerGameMap.has(opponent._id)) {
       console.log(
-        `Opponent ${opponent.uid} is already in a game, cannot auto-create tournament game`,
+        `Opponent ${opponent._id} is already in a game, cannot auto-create tournament game`,
       );
       return false;
     }
 
     // Check if both players are online
     const playerClient = clients.get(playerId);
-    const opponentClient = clients.get(opponent.uid);
+    const opponentClient = clients.get(opponent._id);
 
     if (
       !playerClient ||
@@ -168,7 +168,7 @@ export const autoCreateTournamentGame = async ({
       opponentClient.ws.readyState !== WebSocket.OPEN
     ) {
       console.log(
-        `One or both players are not online for auto-create: ${playerId}, ${opponent.uid}`,
+        `One or both players are not online for auto-create: ${playerId}, ${opponent._id}`,
       );
       return false;
     }
@@ -196,10 +196,10 @@ export const autoCreateTournamentGame = async ({
     const { gameState } = await initializeDeck(initParams);
 
     // Store game state
-    playerGameMap.set(player.uid, gameState.gameId);
-    playerGameMap.set(opponent.uid, gameState.gameId);
+    playerGameMap.set(player._id, gameState.gameId);
+    playerGameMap.set(opponent._id, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
-    createGameSession(gameState)
+    createGameSession(gameState);
 
     // Update current level status to "in_progress" if it was "pending"
     if (currentLevelData.status === 'pending') {
@@ -250,8 +250,8 @@ export const autoCreateTournamentGame = async ({
       console.error('Failed to send auto-created game message:', error);
 
       // Clean up if message sending fails
-      playerGameMap.delete(player.uid);
-      playerGameMap.delete(opponent.uid);
+      playerGameMap.delete(player._id);
+      playerGameMap.delete(opponent._id);
       gameStates.delete(gameState.gameId);
 
       return false;
@@ -316,8 +316,8 @@ export const attemptAutoCreateForBothPlayers = async (
   try {
     // Get both players' data
     const [winner, loser] = await Promise.all([
-      User.findOne({ uid: winnerId }),
-      User.findOne({ uid: loserId }),
+      User.findOne({ _id: winnerId }),
+      User.findOne({ _id: loserId }),
     ]);
 
     if (!winner || !loser) return;

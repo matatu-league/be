@@ -40,7 +40,7 @@ export const depositApi = async ({
 
     // Regular deposit - update balance and points
     const user = await User.findOneAndUpdate(
-      { uid: transaction.userUID },
+      { _id: transaction.userUID },
       {
         $inc: {
           balance: amount,
@@ -118,7 +118,7 @@ export const withdrawalApi = async ({
     }
 
     // Verify user has sufficient balance (this should have been checked earlier, but double-check)
-    const user = await User.findOne({ uid: transaction.userUID });
+    const user = await User.findOne({ _id: transaction.userUID });
 
     if (!user) {
       throw new Error('User not found');
@@ -128,17 +128,17 @@ export const withdrawalApi = async ({
       // Mark transaction as failed due to insufficient balance
       await Transaction.findOneAndUpdate(
         { transactionId },
-        { 
+        {
           status: 'FAILED',
-          description: 'Insufficient balance'
-        }
+          description: 'Insufficient balance',
+        },
       );
       throw new Error('Insufficient balance for withdrawal');
     }
 
     // Deduct amount from user's balance
     // const updatedUser = await User.findOneAndUpdate(
-    //   { uid: transaction.userUID },
+    //   { _id: transaction.userUID },
     //   {
     //     $inc: {
     //       balance: -amount, // Subtract the withdrawal amount
@@ -156,10 +156,7 @@ export const withdrawalApi = async ({
     console.error('Withdrawal processing error:', error);
 
     // Mark transaction as failed
-    await Transaction.findOneAndUpdate(
-      { transactionId }, 
-      { status: 'FAILED' }
-    );
+    await Transaction.findOneAndUpdate({ transactionId }, { status: 'FAILED' });
 
     throw error;
   }
@@ -168,7 +165,11 @@ export const withdrawalApi = async ({
 /**
  * Process failed withdrawal - refund balance if it was already deducted
  */
-export const withdrawalFailed = async ({ transactionId, provider, message }) => {
+export const withdrawalFailed = async ({
+  transactionId,
+  provider,
+  message,
+}) => {
   try {
     const transaction = await Transaction.findOneAndUpdate(
       { transactionId },
@@ -191,7 +192,7 @@ export const withdrawalFailed = async ({ transactionId, provider, message }) => 
     // Optional: Refund logic if needed
     // if (transaction.balanceDeducted) {
     //   await User.findOneAndUpdate(
-    //     { uid: transaction.userUID },
+    //     { _id: transaction.userUID },
     //     { $inc: { balance: transaction.amount } }
     //   );
     // }

@@ -26,6 +26,7 @@ import {
 } from './middleware/errorHandler';
 import { handleIdentify } from './websocket/handlers/handleIdentify';
 import { broadcastOnlineUsers } from './websocket/handlers/broadcastOnlineUsers';
+import { log } from 'console';
 
 // Handle uncaught exceptions BEFORE any other code
 handleUncaughtException();
@@ -87,17 +88,24 @@ wss.on('connection', (ws: ExtendedWebSocket, req) => {
       `http://${req.headers.host || 'localhost'}`,
     );
 
-    const uid = requestUrl.searchParams.get('uid');
+    console.log(
+      'WebSocket connection established for user:',
+      requestUrl.searchParams.toString(),
+    );
+
+    const _id = requestUrl.searchParams.get('_id');
     const country = requestUrl.searchParams.get('country');
 
-    ws.uid = uid || undefined;
+    ws._id = _id || undefined;
     // ws.country = country || undefined;
     ws.isAlive = true;
     ws.pongTimeout = undefined;
-    broadcastOnlineUsers(ws)
-    handleIdentify({ ws, data: { uid, country } });
+    broadcastOnlineUsers(ws);
 
-    handleWebSocketConnection(ws);
+    if (_id) {
+      handleIdentify({ ws, data: { _id, country } });
+      handleWebSocketConnection(ws);
+    }
   } catch (error) {
     console.error('WebSocket connection error:', error);
     ws.close(1011, 'Internal server error');
@@ -161,7 +169,7 @@ mongoose
     try {
       // Run seeders and initialization
       await seedDefaultPrize();
-      await createAIUsers();
+      // await createAIUsers();
       await ensurePublicTournament();
       await ensureTrialBattle();
       startHeartbeatCleanup();

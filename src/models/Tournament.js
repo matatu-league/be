@@ -12,7 +12,6 @@ const levelNameOptions = [
 
 const tournamentSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, unique: true },
     type: { type: String, enum: ['public', 'private'], default: 'public' },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
