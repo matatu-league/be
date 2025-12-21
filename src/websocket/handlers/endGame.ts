@@ -77,10 +77,6 @@ const getRequiredWins = (matchFormat: number): number => {
   return Math.floor(matchFormat / 2) + 1;
 };
 
-const isAIUser = (_id: string): boolean => {
-  return _id.includes('ai_bot');
-};
-
 // FIXED: Check for both zero stake and special free game
 const isZeroStake = (amount: number): boolean => {
   return amount === 0;
@@ -256,7 +252,7 @@ const calculatePlayerRewards = (
   let grandPrizeAwarded = false;
 
   // AI users: NO balance changes, ALWAYS get 0.2 points (winner or loser)
-  if (isAIUser(user._id)) {
+  if (user.isAI) {
     pointsChange = AI_POINTS_REWARD;
     console.log(
       `🤖 AI User ${user._id} - awarded ${AI_POINTS_REWARD} points, no balance change`,
@@ -696,8 +692,6 @@ export const endGame = async ({
   }
 
   gameStates.delete(gameId);
-
-  console.log('======', gameOverState);
 
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);

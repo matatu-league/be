@@ -19,14 +19,20 @@ import { sendToClient, clients } from '../websocket/wsUtil';
 
 export const processDeposit = async (req, res) => {
   try {
-    const { amount } = req.body;
+    const { _id, amount, phoneNumber } = req.body;
 
     // Build payment options dynamically
     const paymentOptions = {
       amount,
     };
 
-    const data = await mobileMoneyPayment(req.user, paymentOptions);
+    const data = await mobileMoneyPayment(
+      {
+        _id,
+        phoneNumber,
+      },
+      paymentOptions,
+    );
 
     return res.status(200).send({ status: 200, data });
   } catch (error) {
@@ -97,8 +103,14 @@ export const handlePaymentWebhook = async (req, res) => {
       return res.status(404).send('Transaction not found');
     }
 
+    // CHECK IF ALREADY PROCESSED - Prevent duplicate webhook processing
+    if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
+      console.log(`⚠️ Webhook received for already processed transaction ${customer_reference} - Status: ${transaction.status}`);
+      return res.status(200).send('Transaction already processed');
+    }
+
     const transactionType = transaction.type; // 'DEPOSIT' or 'WITHDRAW'
-    const userUID = transaction.userUID;
+    const userID = transaction.userID;
 
     if (status.toLowerCase() === 'success') {
       let result;
@@ -114,10 +126,16 @@ export const handlePaymentWebhook = async (req, res) => {
           transactionId: customer_reference,
         });
 
+        // If already processed by another webhook, skip notifications
+        if (result.alreadyProcessed) {
+          console.log(`⚠️ Withdrawal ${customer_reference} already processed, skipping notifications`);
+          return res.status(200).send('Transaction already processed');
+        }
+
         // WebSocket message for withdrawal success
         wsMessage = {
           type: WebSocketMessageType.TRANSACTION_COMPLETED,
-          accountId: userUID,
+          accountId: userID,
           transactionType: 'WITHDRAW',
           amount,
           transactionId: customer_reference,
@@ -134,7 +152,7 @@ export const handlePaymentWebhook = async (req, res) => {
         // Firebase notification for withdrawal
         fbMessage = {
           type: WebSocketMessageType.TRANSACTION_COMPLETED,
-          accountId: userUID,
+          accountId: userID,
           amount,
           transactionId: customer_reference,
           timestamp: new Date().toISOString(),
@@ -150,10 +168,16 @@ export const handlePaymentWebhook = async (req, res) => {
           transactionId: customer_reference,
         });
 
+        // If already processed by another webhook, skip notifications
+        if (result.alreadyProcessed) {
+          console.log(`⚠️ Deposit ${customer_reference} already processed, skipping notifications`);
+          return res.status(200).send('Transaction already processed');
+        }
+
         // WebSocket message for deposit success
         wsMessage = {
           type: WebSocketMessageType.TRANSACTION_COMPLETED,
-          accountId: userUID,
+          accountId: userID,
           transactionType: 'DEPOSIT',
           amount,
           transactionId: customer_reference,
@@ -171,7 +195,7 @@ export const handlePaymentWebhook = async (req, res) => {
         // Firebase notification for deposit
         fbMessage = {
           type: WebSocketMessageType.TRANSACTION_COMPLETED,
-          accountId: userUID,
+          accountId: userID,
           amount,
           transactionId: customer_reference,
           timestamp: new Date().toISOString(),
@@ -180,8 +204,10 @@ export const handlePaymentWebhook = async (req, res) => {
         };
       }
 
+      console.log('======ccc', userID, fbMessage);
+
       // Always send Firebase notification (for push notifications)
-      await sendTransactionNotification(userUID, fbMessage);
+      await sendTransactionNotification(userID, fbMessage);
     } else {
       // Handle failed transactions
       let failureResult;
@@ -194,6 +220,12 @@ export const handlePaymentWebhook = async (req, res) => {
           message,
           provider,
         });
+
+        // If already processed by another webhook, skip notifications
+        if (failureResult.alreadyProcessed) {
+          console.log(`⚠️ Withdrawal failure ${customer_reference} already processed, skipping notifications`);
+          return res.status(200).send('Transaction already processed');
+        }
 
         // WebSocket message for withdrawal failure
         wsMessage = {
@@ -232,6 +264,12 @@ export const handlePaymentWebhook = async (req, res) => {
           provider,
         });
 
+        // If already processed by another webhook, skip notifications
+        if (failureResult.alreadyProcessed) {
+          console.log(`⚠️ Deposit failure ${customer_reference} already processed, skipping notifications`);
+          return res.status(200).send('Transaction already processed');
+        }
+
         // WebSocket message for deposit failure
         wsMessage = {
           type: WebSocketMessageType.TRANSACTION_FAILED,
@@ -265,7 +303,7 @@ export const handlePaymentWebhook = async (req, res) => {
       }
 
       // Always send Firebase notification
-      await sendTransactionNotification(userUID, fbMessage);
+      await sendTransactionNotification(userID, fbMessage);
     }
 
     res.status(200).send('OK');
@@ -288,8 +326,8 @@ export const handlePaymentWebhook = async (req, res) => {
           transactionId: customer_reference,
         });
 
-        if (transaction?.userUID) {
-          await sendTransactionNotification(transaction.userUID, errorMessage);
+        if (transaction?.userID) {
+          await sendTransactionNotification(transaction.userID, errorMessage);
         }
       } catch (notificationError) {
         console.error('Error sending error notification:', notificationError);

@@ -6,14 +6,14 @@ import {
   getUsersWithoutAvatar,
   updateUser,
 } from '../controllers/user.controller';
-import { verifyToken } from '../middleware/auth';
+import { verifyToken, checkBlockStatus } from '../middleware/auth';
 
 const router = express.Router();
 
 router.post('/', createUser);
-router.get('/:id', getUser);
+router.get('/:id',checkBlockStatus, getUser);
 router.get('/details/me', verifyToken, getUser);
-router.put('/:id', updateUser);
+router.put('/:id', checkBlockStatus, updateUser);
 router.get('/accounts/incomplete', getUsersWithoutAvatar);
 router.delete('/:email', deleteUser);
 

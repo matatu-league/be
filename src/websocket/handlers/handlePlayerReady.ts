@@ -106,10 +106,6 @@ export const handlePlayerReady = async ({
     (player) => player.ready,
   );
 
-  // console.log('=======XXXXX==========',JSON.stringify() JSON.stringify(gameState.players,2));
-
-  // logger.info({ gameState }, '=======XXXXX========== Full game state');
-
   // If both players are ready and game hasn't started
   if (allPlayersReady && gameState?.status === 'ACTIVE') {
     gameState.status = 'STARTED';
@@ -125,9 +121,14 @@ export const handlePlayerReady = async ({
 
     const { waitTimeout, ...newGameState } = gameState;
 
-    if (gameState.currentTurn.match('ai_bot')) {
+    const currentPlayer = gameState.players[gameState.currentTurn];
+    
+    
+    if (currentPlayer?.isAI) {
+     
       manageAIMove({ data });
     }
+
     // Notify both players the game is starting
     broadcastToGame({
       gameId,

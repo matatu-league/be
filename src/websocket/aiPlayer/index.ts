@@ -132,8 +132,10 @@ export const stopGarbageCollection = () => {
 
 export const manageAIMove = async ({ data }) => {
   const gameState = gameStates.get(data.gameId);
+  const currentPlayer = gameState.players[gameState.currentTurn];
+
   if (
-    gameState?.currentTurn.match('ai_bot') &&
+    currentPlayer?.isAI &&
     gameState?.status !== 'GAME_OVER'
   ) {
     // Add random delay between 300 and 3000 ms
@@ -141,6 +143,7 @@ export const manageAIMove = async ({ data }) => {
     await new Promise((resolve) => setTimeout(resolve, delay));
 
     const moveData = await handleAIMove(gameState);
+
     await handleMove({ data: moveData });
   }
 };
@@ -346,7 +349,7 @@ export const handleAIGameRequest = async ({
       );
       return;
     }
-
+    
     const dbAIUser = await User.findOne({
       _id: data.opponent._id,
       isAI: true,
@@ -361,6 +364,8 @@ export const handleAIGameRequest = async ({
       );
       return;
     }
+
+
 
     const aiPlayer: PlayerInfo = convertAIUserToPlayerInfo(
       dbAIUser,
@@ -419,7 +424,7 @@ export const handleAIGameRequest = async ({
     }, 1000);
 
     console.log(
-      `${gameType} game created: ${gameState.gameId} vs ${aiPlayer.username}`,
+      `${gameType} game created: ${gameState.gameId} vs ${aiPlayer.username}`
     );
   } catch (error) {
     console.error(`Error creating AI game:`, error);
@@ -440,8 +445,8 @@ const convertAIUserToPlayerInfo = (
 ): PlayerInfo => {
   return {
     _id: dbAIUser._id,
-    username: data.opponent.username,
-    avatar: data.opponent.avatar || 1,
+    username: dbAIUser.username,
+    avatar: dbAIUser.avatar,
     balance: dbAIUser.balance,
     isAI: true,
     stake: stake,

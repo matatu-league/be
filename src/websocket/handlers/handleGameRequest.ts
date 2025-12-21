@@ -144,8 +144,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     );
   }
 
-  console.log('========requiredAmount======', requiredAmount);
-
   const userHasInsufficientBalance = user.balance < requiredAmount;
   const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
 

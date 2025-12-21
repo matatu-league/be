@@ -1,7 +1,9 @@
-import User from "../../models/User";
-import Tournament from "../../models/Tournament";
 import AppVersion from "../../models/VersionHistory";
 import mongoose from "mongoose";
+import User from "../../models/User"; 
+import Tournament from "../../models/Tournament";
+import Prize from "../../models/Prize"; // ✅ Imported Prize Model
+import { DateTime } from 'luxon';
 
 // -----------------------------------------------------------
 // 🏆 ENSURE PUBLIC TOURNAMENT EXISTS
@@ -162,12 +164,22 @@ export const handleNearbyPlayers = async (
   try {
     const roundPoints = (p) => (p % 1 < 0.5 ? Math.floor(p) : Math.floor(p) + 1);
 
-    // 1. Identify User
-    const isPhoneNumber = (str) => /^0\d{9}$/.test(str);
+    // 1. Identify User & Normalize Phone Number
     let userId = identifier;
+    let searchIdentifier = identifier;
+
+    if (typeof searchIdentifier === 'string') {
+      if (searchIdentifier.startsWith('+256')) {
+        searchIdentifier = '0' + searchIdentifier.slice(4);
+      } else if (searchIdentifier.startsWith('256')) {
+        searchIdentifier = '0' + searchIdentifier.slice(3);
+      }
+    }
+
+    const isPhoneNumber = (str) => /^0\d{9}$/.test(str);
     
-    if (isPhoneNumber(identifier)) {
-      const u = await User.findOne({ phoneNumber: identifier }).select('_id');
+    if (isPhoneNumber(searchIdentifier)) {
+      const u = await User.findOne({ phoneNumber: searchIdentifier }).select('_id');
       if (!u) throw new Error("User not found");
       userId = u._id.toString();
     }
@@ -195,43 +207,20 @@ export const handleNearbyPlayers = async (
     const currentId = userWithTournament._id;
     
     // -----------------------------------------------------------
-    // ⚡ OPTIMIZED FETCH: LEADERBOARD, VERSION, & MY BATTLE
+    // ⚡ OPTIMIZED FETCH
     // -----------------------------------------------------------
-    
-    const [myRankCount, playerAbove, playerBelow, latestAppVersion, myBattle] = await Promise.all([
-      // A: Calculate My Rank
+    const [myRankCount, playerAbove, playerBelow, latestAppVersion, myBattle, allPrizes] = await Promise.all([
       User.countDocuments({ points: { $gt: currentPoints } }),
-
-      // B: Find One User Above
-      User.findOne({ 
-        points: { $gte: currentPoints }, 
-        _id: { $ne: currentId } 
-      })
-      .sort({ points: 1 }) 
-      .select('username points _id'),
-
-      // C: Find One User Below
-      User.findOne({ 
-        points: { $lte: currentPoints }, 
-        _id: { $ne: currentId } 
-      })
-      .sort({ points: -1 }) 
-      .select('username points _id'),
-
-      // D: Fetch Latest Active App Version
+      User.findOne({ points: { $gte: currentPoints }, _id: { $ne: currentId } }).sort({ points: 1 }).select('username points _id'),
+      User.findOne({ points: { $lte: currentPoints }, _id: { $ne: currentId } }).sort({ points: -1 }).select('username points _id'),
       AppVersion.findOne({ isActive: true }).sort({ createdAt: -1 }),
-
-      // E: Fetch My Battle (Filtered fields)
-      Tournament.findOne({ userId: currentId })
-        .sort({ createdAt: -1 })
-        .select('grandPrize stake _id matchFormat') // ✅ Only specified fields selected
+      Tournament.findOne({ userId: currentId }).sort({ createdAt: -1 }).select('grandPrize stake _id matchFormat'),
+      Prize.find({}) 
     ]);
 
-    // Calculate actual positions
     const myPosition = myRankCount + 1;
     const nearby = [];
 
-    // Add Player Above
     if (playerAbove) {
       let aboveRank = myPosition - 1; 
       if (playerAbove.points === currentPoints) aboveRank = myPosition;
@@ -246,7 +235,6 @@ export const handleNearbyPlayers = async (
       });
     }
 
-    // Add Current Player
     nearby.push({
       userId: userWithTournament._id,
       username: userWithTournament.username,
@@ -255,7 +243,6 @@ export const handleNearbyPlayers = async (
       active: true
     });
 
-    // Add Player Below
     if (playerBelow) {
       let belowRank = myPosition + 1;
       if (playerBelow.points === currentPoints) belowRank = myPosition;
@@ -269,33 +256,17 @@ export const handleNearbyPlayers = async (
       });
     }
 
-    // -----------------------------------------------------------
-    // 📊 Update user rank (fire and forget)
-    // -----------------------------------------------------------
     User.updateOne(
       { _id: userId },
-      { 
-        $set: { 
-          rank: nearby, 
-          position: myPosition 
-        } 
-      }
+      { $set: { rank: nearby, position: myPosition } }
     ).exec().catch(e => console.error("Rank update failed", e));
 
-    // -----------------------------------------------------------
-    // 🏆 Get tournaments (no DB call)
-    // -----------------------------------------------------------
     const tournaments = getUserTournaments(userWithTournament);
 
-    // -----------------------------------------------------------
-    // 💰 Payment configuration
-    // -----------------------------------------------------------
     const payments = [];
-
     if (country === "UG" || true) {
       payments.push({ type: "DEPOSIT", min: 500 });
     }
-
     if (country === "UG") {
       payments.push({
         type: "WITHDRAW",
@@ -310,11 +281,26 @@ export const handleNearbyPlayers = async (
     }
 
     // -----------------------------------------------------------
+    // ⏰ CALCULATE NEXT BONUS (Sunday 23:59 EAT)
+    // -----------------------------------------------------------
+    const nairobiZone = 'Africa/Nairobi';
+    const now = DateTime.now().setZone(nairobiZone);
+
+    // Set target to this week's Sunday at 23:59:00
+    let nextBonusDate = now.set({ weekday: 7, hour: 23, minute: 59, second: 0, millisecond: 0 });
+
+    // If we have passed Sunday 23:59, move to next week's Sunday
+    if (nextBonusDate < now) {
+      nextBonusDate = nextBonusDate.plus({ weeks: 1 });
+    }
+
+    // -----------------------------------------------------------
     // 📦 FINAL RESPONSE
     // -----------------------------------------------------------
     const response = {
       _id: userWithTournament._id,
       username: userWithTournament.username,
+      avatar: userWithTournament.avatar,
       phoneNumber: userWithTournament.phoneNumber,
       points: roundPoints(userWithTournament.points || 0),
       balance: userWithTournament.balance,
@@ -326,7 +312,11 @@ export const handleNearbyPlayers = async (
       tournaments,
       myBattle: myBattle || null, 
       payments,
+      prizes: allPrizes,
       themes: userWithTournament.themes || [],
+      
+      // ✅ Returns timestamp in milliseconds (e.g., 1709499540000)
+      nextBonusIn: nextBonusDate.toMillis() 
     };
 
     return response;

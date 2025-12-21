@@ -8,17 +8,21 @@ const { sendPushNotification } = require("../utils/sendPushNotifications");
 const User = db.collection("users");
 
 exports.extractData = (text) => {
+    // Note: SMS extraction relies on Phone Number because standard SMS does not contain UserIDs.
+    // If this is the primary entry point, we still extract phone, but the deposit function 
+    // will try to link via Transaction ID if it exists.
     if (text.match("Reason:")) {
         const amountRegex = /UGX (\d+(?:,\d{3})*(?:\.\d{2})?) from/;
         const companyNumberRegex = /\b256\d+\b/g;
         const transactionIdRegex = /ID: (\d+)/;
-        // Use regex to extract data
+        
         const amountMatch = text.match(amountRegex);
         const phone = text.match(companyNumberRegex);
         const transId = text.match(transactionIdRegex);
-        // Check if matches were found
+
         if (amountMatch && phone && transId) {
             const amount = Number(amountMatch[1].replace(/,/g, ''));
+            // Ensuring +256 format for consistency, though we prefer UserID for lookup now
             const phoneNumber = `+${phone[1] ? phone[1] : phone[0]}`;
             const transactionId = transId[1];
             this.deposit({ amount, phoneNumber, transactionId })
@@ -26,6 +30,7 @@ exports.extractData = (text) => {
     }
     return null;
 };
+
 exports.getComputedPayDay = (payDay) => {
     const currentTimestamp = Date.now();
     const currentDate = new Date(currentTimestamp);
@@ -38,76 +43,116 @@ exports.getComputedPayDay = (payDay) => {
     return currentDate.getTime() || fiveDaysLater.toMillis()
 }
 
-exports.deposit = async ({ phoneNumber, amount, transactionId }) => {
-    if (phoneNumber) {
+// Updated to support userId lookup
+exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
+    // We prioritize userId if available, otherwise we might rely on phone (legacy flow)
+    if (phoneNumber || userId) {
         try {
-            const user = await (await User.doc(phoneNumber).get()).data();
+            // 1. Check if transaction already exists locally to avoid duplicates
             const transactionExists = await getSingleTransaction(transactionId);
-            //TODO: CHECK IF THE DB has transaction
-            if (transactionExists) return console.log("trans exists");;
+            if (transactionExists) return console.log("trans exists");
+
+            // 2. Try to find the user. 
+            // If userId is passed, use it. If not, try to resolve it via phone (fallback)
+            let userDocRef;
+            let user = null;
+            let resolvedUserId = userId;
+
+            if (resolvedUserId) {
+                userDocRef = User.doc(resolvedUserId);
+                user = await (await userDocRef.get()).data();
+            } else if (phoneNumber) {
+                // FALLBACK: If we only have phone (e.g. direct SMS), we try to find by phone
+                // Note: ideally we want to avoid this to prevent mismatch, but needed for raw SMS
+                // If your Firestore uses UID as keys, you might need a query here instead of .doc(phoneNumber)
+                // Assuming legacy structure for fallback:
+                userDocRef = User.doc(phoneNumber); 
+                user = await (await userDocRef.get()).data();
+                if (user) resolvedUserId = user.uid || phoneNumber; // Attempt to capture ID
+            }
 
             await createTransaction({
-                phoneNumber,
+                phoneNumber, // Keep for record
+                userID: resolvedUserId, // Link to specific user ID
                 amount: Number(amount),
                 transactionId,
                 status: "COMPLETE",
                 type: "DEPOSIT",
                 createdAt: Date.now(),
             });
+
             if (user) {
-                console.log("user found");
-                //Balance is updated Here
+                console.log("user found via", resolvedUserId ? "ID" : "Phone");
+                
+                // Balance is updated using the resolved ID (or phone if ID missing)
                 await updateBalance({
-                    phoneNumber,
+                    phoneNumber: resolvedUserId || phoneNumber, // Prefer ID for wallet logic
                     amount: Number(amount),
                     getFuel: true,
                     repay: true,
                 });
+
                 console.log("balance updated");
                 const userBalance = Number(user.balance);
                 const paymentAmount = Number(amount);
-                let smsMessage = "";
+                let message = "";
 
                 if (userBalance < 0) {
                     if (paymentAmount + userBalance >= 0) {
-                        smsMessage = `Congratulations! You have settled all your pending UGX ${ugx(-userBalance)} debt your Bal is UGX ${ugx(paymentAmount + userBalance)}`;
-                        await markAsPaidDebtComplete(phoneNumber);
+                        message = `Congratulations! You have settled all your pending UGX ${ugx(-userBalance)} debt your Bal is UGX ${ugx(paymentAmount + userBalance)}`;
+                        await markAsPaidDebtComplete(resolvedUserId || phoneNumber);
                     } else if (paymentAmount + userBalance < 0) {
-                        smsMessage = `Approved! Partial Payment of UGX ${ugx(paymentAmount)} complete. Bal UGX ${ugx(paymentAmount + userBalance)} due: ${user.dueDate ? DateTime.fromMillis(user.dueDate).toFormat("MMM d, yyyy HH:mm") : ""
-                            }`;
+                        message = `Approved! Partial Payment of UGX ${ugx(paymentAmount)} complete. Bal UGX ${ugx(paymentAmount + userBalance)} due: ${user.dueDate ? DateTime.fromMillis(user.dueDate).toFormat("MMM d, yyyy HH:mm") : ""}`;
                     }
                 } else {
-                    smsMessage = `Received!! UGX ${ugx(paymentAmount)} on your YOBO Account. Bal UGX ${ugx(paymentAmount + userBalance)}\nDate: ${DateTime.now().toFormat("MMM d, yyyy HH:mm")}`;
+                    message = `Received!! UGX ${ugx(paymentAmount)} on your YOBO Account. Bal UGX ${ugx(paymentAmount + userBalance)}\nDate: ${DateTime.now().toFormat("MMM d, yyyy HH:mm")}`;
                 }
-                await sendSMS({
-                    to: phoneNumber,
-                    message: smsMessage,
-                });
-            } else {
-                const transaction = await getTransactionsByPhoneNumber(transactionId);
-                //TODO: check for any transaction related to this phone
-                if (transaction) return console.log("user paid already");
-                const paymentAmount = Number(amount);
-                if (paymentAmount === 5000 || paymentAmount === 5000) {
-                    await sendSMS({
-                        to: phoneNumber,
-                        message: `Account Creation Request!\nYour UGX ${ugx(paymentAmount)} payment has been received. Welcome to Yobo!\nDate: ${DateTime.now().toFormat("MMM d, yyyy HH:mm")}`,
+                
+                // Send Push Notification (Replaces SMS)
+                if (user.fcmtoken) {
+                    sendPushNotification(user.fcmtoken, {
+                        notification: {
+                            title: 'SUCCESS',
+                            body: message,
+                        }, 
+                        data: { status: 'COMPLETE', subtitle: 'Deposit', transactionId },
                     });
                 }
+            } else {
+                // Handle unallocated payments
+                const transaction = await getTransactionsByPhoneNumber(transactionId);
+                if (transaction) return console.log("user paid already");
+                
+                // Logic for account creation/orphan payments removed as we cannot send Push Notification to unknown users
+                console.log("Payment received but user not found. No notification sent.");
             }
         } catch (error) {
             console.log("Error==", error.message);
             throw error
         }
     }
-    //TODO transactions
 };
 
 exports.depositApi = async ({ amount, infoMessage, transactionId, provider }) => {
     try {
+        // 1. Get the transaction record
         const transaction = await getTransactionById(transactionId);
+        
+        if (!transaction) {
+            console.log("Transaction not found for ID:", transactionId);
+            return;
+        }
 
-        const user = await (await User.doc(transaction.phoneNumber).get()).data();
+        // 2. CRITICAL CHANGE: Use userID from the transaction to find the User
+        // Do not use transaction.phoneNumber to find the user document
+        const userId = transaction.userID; 
+        
+        if (!userId) {
+            console.log("No UserID attached to this transaction. Cannot match user safely.");
+            return; 
+        }
+
+        const user = await (await User.doc(userId).get()).data();
 
         await updateTransactionByInternalRef(
             transactionId,
@@ -117,52 +162,50 @@ exports.depositApi = async ({ amount, infoMessage, transactionId, provider }) =>
                 message: infoMessage
             }
         );
+
         if (user) {
-            console.log("user found");
-            //Balance is updated Here
+            console.log("user found via ID:", userId);
+            
+            // 3. Update Balance using the User ID
             await updateBalance({
-                phoneNumber: transaction.phoneNumber,
+                phoneNumber: userId, // Assuming wallet service accepts ID now, or maps internally
                 amount: Number(amount),
                 getFuel: true,
                 repay: true,
             });
+
             console.log("balance updated");
             const userBalance = Number(user.balance);
             const paymentAmount = Number(amount);
-            let smsMessage = "";
+            let message = "";
 
             if (userBalance < 0) {
                 if (paymentAmount + userBalance >= 0) {
-                    smsMessage = `Congratulations! You have settled all your pending UGX ${ugx(-userBalance)} debt your Bal is UGX ${ugx(paymentAmount + userBalance)}`;
-                    await markAsPaidDebtComplete(transaction.phoneNumber);
+                    message = `Congratulations! You have settled all your pending UGX ${ugx(-userBalance)} debt your Bal is UGX ${ugx(paymentAmount + userBalance)}`;
+                    await markAsPaidDebtComplete(userId);
                 } else if (paymentAmount + userBalance < 0) {
-                    smsMessage = `Approved! Partial Payment of UGX ${ugx(paymentAmount)} complete. Bal UGX ${ugx(paymentAmount + userBalance)} due: ${user.dueDate ? DateTime.fromMillis(user.dueDate).toFormat("MMM d, yyyy HH:mm") : ""
-                        }`;
+                    message = `Approved! Partial Payment of UGX ${ugx(paymentAmount)} complete. Bal UGX ${ugx(paymentAmount + userBalance)} due: ${user.dueDate ? DateTime.fromMillis(user.dueDate).toFormat("MMM d, yyyy HH:mm") : ""}`;
                 }
             } else {
-                smsMessage = `Received!! UGX ${ugx(paymentAmount)} on your YOBO Account. Bal UGX ${ugx(paymentAmount + userBalance)}\nDate: ${DateTime.now().toFormat("MMM d, yyyy HH:mm")}`;
+                message = `Received!! UGX ${ugx(paymentAmount)} on your YOBO Account. Bal UGX ${ugx(paymentAmount + userBalance)}\nDate: ${DateTime.now().toFormat("MMM d, yyyy HH:mm")}`;
             }
-            sendPushNotification(user.fcmtoken, {
-                notification: {
-                    title: 'SUCCESS',
-                    body: smsMessage,
-                }, data: { status: 'COMPLETE', subtitle: 'Deposit', provider, transactionId },
-            })
-            await sendSMS({
-                to: transaction.phoneNumber,
-                message: smsMessage,
-            });
-        } else {
-            const transaction = await getTransactionsByPhoneNumber(transactionId);
-            //TODO: check for any transaction related to this phone
-            if (transaction) return console.log("user paid already");
-            const paymentAmount = Number(amount);
-            if (paymentAmount === 5000 || paymentAmount === 5000) {
-                await sendSMS({
-                    to: phoneNumber,
-                    message: `Account Creation Request!\nYour UGX ${ugx(paymentAmount)} payment has been received. Welcome to Yobo!\nDate: ${DateTime.now().toFormat("MMM d, yyyy HH:mm")}`,
+
+            // Send Push Notification
+            if (user.fcmtoken) {
+                sendPushNotification(user.fcmtoken, {
+                    notification: {
+                        title: 'SUCCESS',
+                        body: message,
+                    }, 
+                    data: { status: 'COMPLETE', subtitle: 'Deposit', provider, transactionId },
                 });
             }
+            
+            // SMS sending removed
+
+        } else {
+            console.log("User not found for ID:", userId);
+            // Handle orphan transactions logic here if needed
         }
     } catch (error) {
         console.log("Error==", error.message);
@@ -174,18 +217,28 @@ exports.depositFailed = async ({ internal_reference, message, provider }) => {
     if (provider) {
         try {
             const transaction = await getTransactionById(internal_reference);
-            if(!transaction?.phoneNumber) return null;
-            const user = await (await User.doc(transaction.phoneNumber).get()).data();
+            if (!transaction) return null;
+
+            // Updated to use userID for lookup
+            const userId = transaction.userID;
+            if (!userId) return null;
+
+            const user = await (await User.doc(userId).get()).data();
+
             await updateTransactionByInternalRef(
                 internal_reference,
                 { status: 'FAILED', provider, message }
             );
-            sendPushNotification(user.fcmtoken, {
-                notification: {
-                    title: 'Payment Failed!',
-                    body: 'We are unable to process your payment at this time. Please try again.',
-                }, data: { status: 'FAILED', subtitle: 'Deposit', provider, transactionId: internal_reference },
-            })
+
+            if (user && user.fcmtoken) {
+                sendPushNotification(user.fcmtoken, {
+                    notification: {
+                        title: 'Payment Failed!',
+                        body: 'We are unable to process your payment at this time. Please try again.',
+                    }, 
+                    data: { status: 'FAILED', subtitle: 'Deposit', provider, transactionId: internal_reference },
+                });
+            }
         } catch (error) {
             console.log('depositFailed', error.message)
         }

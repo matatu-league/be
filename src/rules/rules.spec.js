@@ -692,9 +692,6 @@ describe('Card Game Rules', () => {
         prevCard: card(50, 'R'),
         playedCard: card(50, 'B'), // Invalid suit
       });
-      console.log('====================================');
-      console.log(result);
-      console.log('====================================');
       // expectValid(result, NextActionType.END_TURN); // Same value match should still work
     });
 

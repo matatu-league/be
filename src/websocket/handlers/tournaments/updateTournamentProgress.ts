@@ -17,7 +17,7 @@ const userToPlayerInfo = (user: any, gameStake: GameStake): PlayerInfo => {
     avatar: user.avatar,
     balance: user.balance,
     stake: gameStake,
-    isAI: false,
+    isAI: user.isAI, // Updated: Map the isAI flag from the user object
   };
 };
 
@@ -410,8 +410,9 @@ export const handleTournamentContinuation = async (
       }
 
       // Check if the opponent is AI
-      const isOpponentAI = pendingRequest.opponent._id.match(/ai_bot/);
-      const isUserAI = pendingRequest.user._id.match(/ai_bot/);
+      // Updated: Check boolean flag instead of regex match
+      const isOpponentAI = pendingRequest.opponent.isAI;
+      const isUserAI = pendingRequest.user.isAI;
 
       // Determine the human player
       let humanPlayerUid: string;
@@ -430,7 +431,6 @@ export const handleTournamentContinuation = async (
       }
 
       if (humanPlayerClient && humanPlayerClient.ws) {
-        console.log('======pendingRequest', pendingRequest);
 
         if (isOpponentAI || isUserAI) {
           // Handle AI game
@@ -507,8 +507,9 @@ export const handleTournamentContinuation = async (
 
   pendingRequests.set(requestId, gameRequest);
 
-  const isLoserAI = loserUser._id.match(/ai_bot/);
-  const isWinnerAI = winnerUser._id.match(/ai_bot/);
+  // Updated: Check boolean flag instead of regex match
+  const isLoserAI = loserUser.isAI;
+  const isWinnerAI = winnerUser.isAI;
 
   if (isLoserAI || isWinnerAI) {
     let humanPlayerUid: string;

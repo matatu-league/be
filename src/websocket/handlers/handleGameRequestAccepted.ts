@@ -43,8 +43,6 @@ export const handleGameRequestAccepted = async ({
 
   const { user, opponent, gameType, stake } = request;
 
-  console.log('=====requestrequestrequest====', request);
-
   // ==========================================
   // CRITICAL: BALANCE CHECK - MUST BE FIRST
   // ==========================================

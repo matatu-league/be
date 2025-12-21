@@ -954,10 +954,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
 
       const move = await handleAIMove(gameState);
 
-      console.log('==============move======================');
-      console.log(move);
-      console.log('====================================');
-
       expect(move.cards).toEqual([{ type: 'PLAY', v: 3, s: 'C' }]);
       // expect(move.newSuit).toBeUndefined()
     });

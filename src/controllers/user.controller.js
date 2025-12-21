@@ -475,14 +475,12 @@ export const initializeTournaments = async () => {
 
 // Function to clean up invalid tournament progress entries
 export const cleanupInvalidTournamentProgress = async (user) => {
-  console.log('=========A===========');
-  
+
   try {
     if (!user.tournamentProgress || user.tournamentProgress.length === 0) {
       return user;
     }
-    console.log('=========B===========');
-
+ 
     const validProgressEntries = [];
     const invalidTournamentIds = [];
 
@@ -629,156 +627,6 @@ export const getUserTournaments = async (user) => {
     throw error;
   }
 };
-
-// const handleNearbyPlayers = async (
-//   id,
-//   deviceId = null,
-//   fcmToken = null,
-//   country = null,
-// ) => {
-//   try {
-//     // Helper function to round points
-//     const roundPoints = (points) => {
-//       const decimal = points % 1;
-//       const integer = Math.floor(points);
-
-//       // 0 - 0.5 stays as integer (rounds down)
-//       // 0.5 - 1 rounds up
-//       return decimal < 0.5 ? integer : integer + 1;
-//     };
-//     console.log('=====idACC=======xxx', id);
-
-//     // Fetch user
-//     const user = await User.findById(id);
-//     if (!user) {
-//       throw new Error('User not found');
-//     }
-
-//     // Prepare update object for device info
-//     const deviceUpdate = {};
-//     if (deviceId) {
-//       deviceUpdate.deviceId = deviceId;
-//     }
-//     if (fcmToken) {
-//       deviceUpdate.fcmToken = fcmToken;
-//       deviceUpdate.fcmTokenUpdatedAt = new Date();
-//     }
-
-//     // Update device info if provided
-//     if (Object.keys(deviceUpdate).length > 0) {
-//       await User.findByIdAndUpdate(
-//         user._id,
-//         { $set: deviceUpdate },
-//         { new: true },
-//       );
-//     }
-
-//     // Clean up invalid tournament progress and ensure user has default tournament progress
-//     const userWithTournament = await ensureUserTournamentProgress(user);
-
-//     // Fetch top players sorted by points
-//     const users = await User.find()
-//       .sort({ points: -1 })
-//       .select('_id username points')
-//       .exec();
-
-//     const currentIndex = users.findIndex(
-//       (u) => u._id.toString() === userWithTournament._id.toString(),
-//     );
-
-//     if (currentIndex === -1) {
-//       throw new Error('User not found in leaderboard');
-//     }
-
-//     const position = currentIndex + 1;
-//     const nearby = [];
-
-//     // Special handling for first position player - show 2 extra players below
-//     if (position === 1) {
-//       nearby.push({
-//         userId: userWithTournament._id,
-//         username: userWithTournament.username,
-//         points: roundPoints(userWithTournament.points),
-//         position: 1,
-//         active: true,
-//       });
-
-//       for (let i = 1; i <= 2 && currentIndex + i < users.length; i++) {
-//         const nextPlayer = users[currentIndex + i];
-//         nearby.push({
-//           userId: nextPlayer._id,
-//           username: nextPlayer.username,
-//           points: roundPoints(nextPlayer.points),
-//           position: currentIndex + i + 1,
-//           active: false,
-//         });
-//       }
-//     } else {
-//       // Standard nearby logic for non-first position players
-//       if (currentIndex > 0) {
-//         const prev = users[currentIndex - 1];
-//         nearby.push({
-//           userId: prev._id,
-//           username: prev.username,
-//           points: roundPoints(prev.points),
-//           position: currentIndex,
-//           active: false,
-//         });
-//       }
-
-//       nearby.push({
-//         userId: userWithTournament._id,
-//         username: userWithTournament.username,
-//         points: roundPoints(userWithTournament.points),
-//         position: position,
-//         active: true,
-//       });
-
-//       if (currentIndex < users.length - 1) {
-//         const next = users[currentIndex + 1];
-//         nearby.push({
-//           userId: next._id,
-//           username: next.username,
-//           points: roundPoints(next.points),
-//           position: currentIndex + 2,
-//           active: false,
-//         });
-//       }
-//     }
-
-//     // Get all tournaments for the user (this will be cleaned up)
-//     const tournaments = await getUserTournaments(userWithTournament);
-
-//     // Update user with rank and return with tournament data, excluding tournamentProgress
-//     const updated = await User.findByIdAndUpdate(
-//       userWithTournament._id,
-//       {
-//         $set: {
-//           rank: nearby,
-//           position,
-//         },
-//       },
-//       { new: true },
-//     ).select('-password -tournamentProgress');
-
-//     // Logic for permissions based on country
-//     const permissions =
-//       country === 'UG' ? ['DEPOSIT', 'WITHDRAW'] : ['DEPOSIT'];
-
-//     // Add tournaments and permissions to the response with rounded points
-//     const userResponse = {
-//       ...updated.toObject(),
-//       points: roundPoints(updated.points), // Round the main user points too
-//       tournaments: tournaments,
-//       payments: permissions,
-//     };
-
-//     return userResponse;
-//   } catch (error) {
-//     console.error('❌ Error in handleNearbyPlayers:', error);
-//     throw error;
-//   }
-// };
 
 // Helper function to validate and process referrals
 const validateAndProcessReferral = async (phoneNumber, userId, deviceId) => {

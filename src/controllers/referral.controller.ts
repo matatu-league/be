@@ -275,8 +275,7 @@ export const sendReferralRequest = async (req: Request, res: Response) => {
         } catch (finalError) {
           // Check again for duplicate error
           if (finalError.code === 11000 || finalError.message?.includes('duplicate')) {
-            console.log('=======', finalError.message);
-            
+
             return {
               phoneNumber: phoneData.original,
               localFormat: phoneData.localFormat,

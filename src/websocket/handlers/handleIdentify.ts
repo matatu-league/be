@@ -1,8 +1,6 @@
 // @ts-nocheck
-// websocket/handlers/identifyHandler.ts
-
 import { WebSocketMessageType } from '../../types/messageTypes';
-// import { broadcastOnlineUsers } from './broadcastOnlineUsers';
+import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import {
   clients,
   gameStates,
@@ -19,9 +17,11 @@ import {
   validateStakeForGame,
   getStakeCost,
   STAKE_LEVELS,
-  isZeroStake,
 } from '../../utils/stakeValidation';
 
+/**
+ * Handles adding a new user to the session and broadcasting their arrival.
+ */
 const handleNewUser = (
   ws: any,
   _id: string,
@@ -30,7 +30,10 @@ const handleNewUser = (
   validatedStake: any,
   stakeMessage?: string,
 ) => {
+  // 1. Set ID on the socket object
   ws._id = _id;
+  
+  // 2. Add to the Global Clients Map
   clients.set(_id, playerData);
 
   const responseData: any = {
@@ -48,11 +51,11 @@ const handleNewUser = (
     })),
   };
 
-  // Include warning message if stake was adjusted
   if (stakeMessage) {
     responseData.warning = stakeMessage;
   }
 
+  // 3. Send successful ID response to the user
   sendToClient({
     ws,
     message: {
@@ -62,13 +65,13 @@ const handleNewUser = (
   });
 
   console.log(
-    `✅ User ${_id} identified with stake ${
-      validatedStake.amount
-    } (cost: ${getStakeCost(validatedStake)}), balance: ${playerData.balance}`,
+    `✅ User ${_id} identified. Balance: ${playerData.balance}`
   );
+
+  // 4. Broadcast to ALL users
+  broadcastOnlineUsers();
 };
 
-// Main implementation
 export const handleIdentify = async ({
   ws,
   data,
@@ -76,11 +79,11 @@ export const handleIdentify = async ({
   const { _id, gameId } = data;
 
   try {
-    console.log('=====idAB=======xxx', data._id);
+    // 1. Fetch User Data First (Required for all paths)
     const user = await handleNearbyPlayers(data._id, data.country);
 
     if (!user) {
-      console.error(`❌ User with _id ${_id} not found in database`);
+      console.error(`❌ User ${_id} not found`);
       sendToClient({
         ws,
         message: {
@@ -91,22 +94,110 @@ export const handleIdentify = async ({
       return;
     }
 
-    // Validate stake against user balance
+    // ---------------------------------------------------------
+    // 2. PRIORITY CHECK: EXISTING GAME
+    // Check if user is in a game via Explicit ID or Map Lookup
+    // ---------------------------------------------------------
+    
+    // Check if we have a mapping for this player
+    const mappedGameId = playerGameMap.get(_id);
+    const targetGameId = gameId || mappedGameId;
+
+    if (targetGameId) {
+      const gameState = gameStates.get(targetGameId);
+
+      // Only reconnect if game exists and is NOT in a finalized game over state
+      if (gameState && !gameState.gameOverState) {
+        
+        // Construct player data for the client map using the GAME'S stake
+        const playerData = {
+          ws,
+          _id: user._id,
+          username: user.username,
+          balance: user.balance,
+          avatar: user.avatar,
+          stake: gameState.stake, // Use the active game's stake
+        };
+
+        // ALWAYS update ws._id
+        ws._id = _id;
+
+        // ALWAYS register/update in clients map
+        clients.set(_id, playerData);
+
+        // Run specific reconnection handlers
+        if (gameId) {
+            await handleReconnection(_id, gameId);
+        }
+
+        // Ensure the turn timer is active/managed
+        startTimeout(gameState.gameId);
+
+        // Prepare response data
+        const reconnectData: any = {
+          user,
+          gameState: encryptJSON(sanitizeGameState(gameState)),
+          stake: gameState.stake,
+        };
+
+        // Send IDENTIFY success with Game State
+        ws.send(JSON.stringify({
+          type: WebSocketMessageType.IDENTIFY,
+          data: reconnectData,
+        }));
+        
+        console.log(`🔄 User ${_id} reconnected to game ${targetGameId}`);
+        broadcastOnlineUsers(); 
+        return; // EXIT HERE - Do not proceed to stake validation or new user logic
+      } else {
+        // If map had an ID but game is gone/over, clean up the map
+        if (mappedGameId && !gameStates.has(mappedGameId)) {
+            playerGameMap.delete(_id);
+        }
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 3. CHECK MISSED RESULTS
+    // ---------------------------------------------------------
+    const missed = missedGameResults.get(_id);
+    if (missed) {
+      // ALWAYS set ws._id
+      ws._id = _id;
+
+      // ALWAYS register in clients map
+      clients.set(_id, {
+        ws,
+        _id: user._id,
+        username: user.username,
+        balance: user.balance,
+        avatar: user.avatar,
+        stake: missed.stake,
+      });
+
+      ws.send(JSON.stringify({
+        type: WebSocketMessageType.GAME_OVER,
+        data: { gameState: missed },
+      }));
+      
+      missedGameResults.delete(_id);
+      broadcastOnlineUsers();
+      return;
+    }
+
+    // ---------------------------------------------------------
+    // 4. NEW SESSION STAKE VALIDATION
+    // ---------------------------------------------------------
     const stakeValidation = validateStakeForGame(200, user.balance);
 
+    // Handle Insufficient Balance
     if (!stakeValidation.valid) {
-      console.error(
-        `❌ User ${_id} has insufficient balance: ${stakeValidation.message}`,
-      );
+      // ALWAYS set ws._id
+      ws._id = _id;
 
-      // Send identify response with zero stake and insufficient balance flag
       const responseData = {
         user: await handleNearbyPlayers(data._id, data.country),
-        stake: {
-          amount: 0,
-          charge: 0,
-          total: 0,
-        },
+        stake: { amount: 0, charge: 0, total: 0 },
         insufficientBalance: true,
         minimumRequired: getStakeCost(STAKE_LEVELS[0]),
         currentBalance: user.balance,
@@ -114,46 +205,35 @@ export const handleIdentify = async ({
           amount: s.amount,
           charge: s.charge,
           total: getStakeCost(s),
-          affordable: false, // All are unaffordable
+          affordable: false,
         })),
         message: stakeValidation.message,
       };
 
-      const playerData = {
+      // ALWAYS register in clients map as inactive/low-balance client
+      clients.set(_id, {
         ws,
         _id: user._id,
         username: user.username,
         balance: user.balance,
         avatar: user.avatar,
-        email: user.email,
-        photoURL: user.photoURL,
-        position: user.position,
-        points: user.points,
-        gamesPlayed: user.gamesPlayed,
-        gamesWon: user.gamesWon,
-        winRate: user.winRate,
-        rank: user.rank,
-        stake: { amount: 0, charge: 0 }, // Zero stake
-      };
-
-      clients.set(_id, playerData);
+        stake: { amount: 0, charge: 0 },
+      });
 
       sendToClient({
         ws,
-        message: {
-          type: WebSocketMessageType.IDENTIFY,
-          data: responseData,
-        },
+        message: { type: WebSocketMessageType.IDENTIFY, data: responseData },
       });
+
+      console.log(`⚠️ User ${_id} identified with insufficient balance`);
+      broadcastOnlineUsers();
       return;
     }
 
+    // ---------------------------------------------------------
+    // 5. REGISTER NEW USER
+    // ---------------------------------------------------------
     const validatedStake = stakeValidation.stake;
-
-    // Log if stake was adjusted
-    if (stakeValidation.message) {
-      console.warn(`⚠️ ${stakeValidation.message} for user ${_id}`);
-    }
 
     const playerData = {
       ws,
@@ -161,110 +241,26 @@ export const handleIdentify = async ({
       username: user.username,
       balance: user.balance,
       avatar: user.avatar,
-      email: user.email,
-      photoURL: user.photoURL,
-      position: user.position,
-      points: user.points,
-      gamesPlayed: user.gamesPlayed,
-      gamesWon: user.gamesWon,
-      winRate: user.winRate,
-      rank: user.rank,
-      stake: validatedStake, // Use validated stake
+      stake: validatedStake,
     };
 
-    clients.set(_id, playerData);
+    await handleNewUser(
+      ws,
+      _id,
+      playerData,
+      user,
+      validatedStake,
+      stakeValidation.message,
+    );
 
-    const client = clients.get(_id);
-
-    // Handle game reconnection
-    if (gameId) {
-      // Update stake in reconnection
-      if (client) {
-        client.stake = validatedStake;
-      }
-      return handleReconnection(_id, gameId);
-    }
-
-    // Check if user has an active game
-    if (!gameId) {
-      const gameMapId = playerGameMap.get(_id);
-      const gameState = gameStates.get(gameMapId);
-      if (gameState && !gameState?.gameOverState) {
-        startTimeout(gameState.gameId);
-
-        // console.log('=====IDENTIFY RECONNECTED===', {
-        //   gameId: gameState.gameId,
-        //   _id,
-        //   validatedStake: validatedStake.amount,
-        // });
-
-        const reconnectData: any = {
-          user,
-          gameState: encryptJSON(sanitizeGameState(gameState)),
-          stake: {
-            amount: validatedStake.amount,
-            charge: validatedStake.charge,
-            total: getStakeCost(validatedStake),
-          },
-        };
-
-        // Include warning if stake was adjusted
-        if (stakeValidation.message) {
-          reconnectData.warning = stakeValidation.message;
-        }
-
-        client.ws.send(
-          JSON.stringify({
-            type: WebSocketMessageType.IDENTIFY,
-            data: reconnectData,
-          }),
-        );
-        return;
-      }
-    }
-
-    // Check for missed game results
-    const missed = missedGameResults.get(_id);
-    if (missed) {
-      client.ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.GAME_OVER,
-          data: {
-            gameState: missed,
-          },
-        }),
-      );
-      missedGameResults.delete(_id);
-      return;
-    }
-
-    // New user or no valid game
-    if (!gameId) {
-      await handleNewUser(
-        ws,
-        _id,
-        playerData,
-        user,
-        validatedStake,
-        stakeValidation.message,
-      );
-    }
   } catch (error) {
-    console.error(`❌ Error handling identify for ${_id}:`, error);
-
-    try {
-      sendToClient({
-        ws,
-        message: {
-          type: WebSocketMessageType.ERROR,
-          data: {
-            message: 'Failed to process identification',
-            code: 'IDENTIFICATION_ERROR',
-          },
-        },
-      });
-    } catch (sendError) {
-      console.error(`❌ Failed to send error message to ${_id}:`, sendError);
-    }
+    console.error(`❌ Identify Error ${_id}:`, error);
+    sendToClient({
+      ws,
+      message: {
+        type: WebSocketMessageType.ERROR,
+        data: { message: 'Identification failed', code: 'IDENTIFICATION_ERROR' },
+      },
+    });
   }
 };

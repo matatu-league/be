@@ -6,7 +6,6 @@ export const sendMessage = async (sms) => {
 
   const { port5, port8 } = recipientsArray.reduce(
     (acc, num) => {
-      console.log('====num===', num);
       let clean = num?.trim();
       if (clean.startsWith('+256')) clean = '0' + clean.slice(4);
       else if (clean.startsWith('256')) clean = '0' + clean.slice(3);

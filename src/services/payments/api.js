@@ -67,7 +67,6 @@ exports.getYakaDetails = async (req, res) => {
   } finally {
     getRes(`*185%23`, 1);
   }
-  console.log('=======');
 };
 
 const getBalance = (text) => {
@@ -473,8 +472,6 @@ exports.payNow = async (req, res) => {
     // 10. Deduct total amount (amount + service charge) from user balance
     user.balance -= totalAmount;
     await user.save();
-
-    console.log('======Done=====',totalAmount, resp2);
 
     // 11. Update transaction to success
     transaction.status = 'SUCCESS';

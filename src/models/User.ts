@@ -71,6 +71,8 @@ const userSchema = new mongoose.Schema(
     isAI: { type: Boolean, default: false },
     nextBonusIn: { type: Number, default: null },
     lastStartedGame: { type: Number, default: null },
+    isBlocked: { type: Boolean, default: false },
+    blockReason: { type: String, default: '' },
     themes: {
       type: [ThemeSchema],
       default: DEFAULT_THEMES,
@@ -128,9 +130,12 @@ export function determineStartingPlayer(
   user: UserType,
   opponent: UserType,
 ): string {
+  // ✅ FIX: Use 0 instead of Date.now(). 
+  // If undefined, treat it as if they played in 1970 (priority to start).
   const userLastStart = user.lastStartedGame || 0;
   const opponentLastStart = opponent.lastStartedGame || 0;
 
+  // The player with the SMALLER timestamp (played longer ago) should start
   const startingPlayer =
     userLastStart <= opponentLastStart ? user._id : opponent._id;
     

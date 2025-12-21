@@ -9,6 +9,23 @@ export const depositApi = async ({
   metadata = {},
 }) => {
   try {
+    // Find the transaction first
+    const transaction = await Transaction.findOne({ transactionId });
+
+    if (!transaction) {
+      throw new Error('Transaction not found');
+    }
+
+    // Check if already processed (SUCCESS or FAILED)
+    if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
+      console.log(`⚠️ Transaction ${transactionId} already processed with status: ${transaction.status}`);
+      return {
+        ...transaction.toObject(),
+        userID: transaction.userID,
+        alreadyProcessed: true,
+      };
+    }
+
     // Calculate points based on deposit amount (only for regular deposits)
     let points = 0;
 
@@ -27,20 +44,25 @@ export const depositApi = async ({
       }
     }
 
-    // Find and update transaction status to SUCCESS
-    const transaction = await Transaction.findOneAndUpdate(
-      { transactionId },
+    // Update transaction status to SUCCESS
+    const updatedTransaction = await Transaction.findOneAndUpdate(
+      { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } }, // Only update if not already processed
       { status: 'SUCCESS', provider },
       { new: true },
     );
 
-    if (!transaction) {
-      throw new Error('Transaction not found');
+    if (!updatedTransaction) {
+      console.log(`⚠️ Transaction ${transactionId} was already processed by another request`);
+      return {
+        ...transaction.toObject(),
+        userID: transaction.userID,
+        alreadyProcessed: true,
+      };
     }
 
     // Regular deposit - update balance and points
     const user = await User.findOneAndUpdate(
-      { _id: transaction.userUID },
+      { _id: transaction.userID },
       {
         $inc: {
           balance: amount,
@@ -54,17 +76,22 @@ export const depositApi = async ({
       throw new Error('User not found');
     }
 
+    console.log(`✅ Deposit processed: ${transactionId} - Amount: ${amount} - Points: ${points}`);
+
     return {
-      ...transaction.toObject(),
-      userUID: transaction.userUID,
+      ...updatedTransaction.toObject(),
+      userID: updatedTransaction.userID,
       newBalance: user.balance,
       pointsEarned: points,
     };
   } catch (error) {
     console.error('Deposit processing error:', error);
 
-    // Mark transaction as failed
-    await Transaction.findOneAndUpdate({ transactionId }, { status: 'FAILED' });
+    // Only mark as failed if not already processed
+    await Transaction.findOneAndUpdate(
+      { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } },
+      { status: 'FAILED' }
+    );
 
     throw error;
   }
@@ -72,8 +99,26 @@ export const depositApi = async ({
 
 export const depositFailed = async ({ transactionId, provider, message }) => {
   try {
-    const transaction = await Transaction.findOneAndUpdate(
-      { transactionId },
+    // Find the transaction first
+    const transaction = await Transaction.findOne({ transactionId });
+
+    if (!transaction) {
+      throw new Error('Transaction not found');
+    }
+
+    // Check if already processed
+    if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
+      console.log(`⚠️ Transaction ${transactionId} already marked as ${transaction.status}`);
+      return {
+        ...transaction.toObject(),
+        userID: transaction.userID,
+        alreadyProcessed: true,
+      };
+    }
+
+    // Update to FAILED only if not already processed
+    const updatedTransaction = await Transaction.findOneAndUpdate(
+      { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } },
       {
         status: 'FAILED',
         provider,
@@ -82,13 +127,20 @@ export const depositFailed = async ({ transactionId, provider, message }) => {
       { new: true },
     ).populate('user');
 
-    if (!transaction) {
-      throw new Error('Transaction not found');
+    if (!updatedTransaction) {
+      console.log(`⚠️ Transaction ${transactionId} was already processed`);
+      return {
+        ...transaction.toObject(),
+        userID: transaction.userID,
+        alreadyProcessed: true,
+      };
     }
 
+    console.log(`❌ Transaction failed: ${transactionId} - Reason: ${message}`);
+
     return {
-      ...transaction.toObject(),
-      userUID: transaction.userUID,
+      ...updatedTransaction.toObject(),
+      userID: updatedTransaction.userID,
     };
   } catch (error) {
     console.error('Transaction failure update error:', error);
@@ -106,19 +158,25 @@ export const withdrawalApi = async ({
   metadata = {},
 }) => {
   try {
-    // Find and update transaction status to SUCCESS
-    const transaction = await Transaction.findOneAndUpdate(
-      { transactionId },
-      { status: 'SUCCESS', provider },
-      { new: true },
-    );
+    // Find the transaction first
+    const transaction = await Transaction.findOne({ transactionId });
 
     if (!transaction) {
       throw new Error('Transaction not found');
     }
 
-    // Verify user has sufficient balance (this should have been checked earlier, but double-check)
-    const user = await User.findOne({ _id: transaction.userUID });
+    // Check if already processed
+    if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
+      console.log(`⚠️ Withdrawal ${transactionId} already processed with status: ${transaction.status}`);
+      return {
+        ...transaction.toObject(),
+        userID: transaction.userID,
+        alreadyProcessed: true,
+      };
+    }
+
+    // Verify user has sufficient balance
+    const user = await User.findOne({ _id: transaction.userID });
 
     if (!user) {
       throw new Error('User not found');
@@ -127,7 +185,7 @@ export const withdrawalApi = async ({
     if (user.balance < amount) {
       // Mark transaction as failed due to insufficient balance
       await Transaction.findOneAndUpdate(
-        { transactionId },
+        { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } },
         {
           status: 'FAILED',
           description: 'Insufficient balance',
@@ -136,27 +194,45 @@ export const withdrawalApi = async ({
       throw new Error('Insufficient balance for withdrawal');
     }
 
-    // Deduct amount from user's balance
+    // Update transaction status to SUCCESS only if not already processed
+    const updatedTransaction = await Transaction.findOneAndUpdate(
+      { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } },
+      { status: 'SUCCESS', provider },
+      { new: true },
+    );
+
+    if (!updatedTransaction) {
+      console.log(`⚠️ Withdrawal ${transactionId} was already processed by another request`);
+      return {
+        ...transaction.toObject(),
+        userID: transaction.userID,
+        alreadyProcessed: true,
+      };
+    }
+
+    console.log(`✅ Withdrawal processed: ${transactionId} - Amount: ${amount}`);
+
+    // Note: Balance deduction should happen at withdrawal request time, not here
+    // Uncomment below if balance should be deducted at SUCCESS confirmation
     // const updatedUser = await User.findOneAndUpdate(
-    //   { _id: transaction.userUID },
-    //   {
-    //     $inc: {
-    //       balance: -amount, // Subtract the withdrawal amount
-    //     },
-    //   },
+    //   { _id: transaction.userID },
+    //   { $inc: { balance: -amount } },
     //   { new: true },
     // );
 
     return {
-      ...transaction.toObject(),
-      userUID: transaction.userUID,
+      ...updatedTransaction.toObject(),
+      userID: updatedTransaction.userID,
       // newBalance: updatedUser.balance,
     };
   } catch (error) {
     console.error('Withdrawal processing error:', error);
 
-    // Mark transaction as failed
-    await Transaction.findOneAndUpdate({ transactionId }, { status: 'FAILED' });
+    // Only mark as failed if not already processed
+    await Transaction.findOneAndUpdate(
+      { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } },
+      { status: 'FAILED' }
+    );
 
     throw error;
   }
@@ -171,8 +247,26 @@ export const withdrawalFailed = async ({
   message,
 }) => {
   try {
-    const transaction = await Transaction.findOneAndUpdate(
-      { transactionId },
+    // Find the transaction first
+    const transaction = await Transaction.findOne({ transactionId });
+
+    if (!transaction) {
+      throw new Error('Transaction not found');
+    }
+
+    // Check if already processed
+    if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
+      console.log(`⚠️ Withdrawal ${transactionId} already marked as ${transaction.status}`);
+      return {
+        ...transaction.toObject(),
+        userID: transaction.userID,
+        alreadyProcessed: true,
+      };
+    }
+
+    // Update to FAILED only if not already processed
+    const updatedTransaction = await Transaction.findOneAndUpdate(
+      { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } },
       {
         status: 'FAILED',
         provider,
@@ -181,25 +275,28 @@ export const withdrawalFailed = async ({
       { new: true },
     ).populate('user');
 
-    if (!transaction) {
-      throw new Error('Transaction not found');
+    if (!updatedTransaction) {
+      console.log(`⚠️ Withdrawal ${transactionId} was already processed`);
+      return {
+        ...transaction.toObject(),
+        userID: transaction.userID,
+        alreadyProcessed: true,
+      };
     }
 
-    // If balance was already deducted (transaction was in PENDING state with balance deducted),
-    // we should refund it. This would depend on your workflow.
-    // For safety, you might want to check if the transaction had a "balanceDeducted" flag
+    console.log(`❌ Withdrawal failed: ${transactionId} - Reason: ${message}`);
 
-    // Optional: Refund logic if needed
+    // Optional: Refund logic if balance was already deducted
     // if (transaction.balanceDeducted) {
     //   await User.findOneAndUpdate(
-    //     { _id: transaction.userUID },
+    //     { _id: transaction.userID },
     //     { $inc: { balance: transaction.amount } }
     //   );
     // }
 
     return {
-      ...transaction.toObject(),
-      userUID: transaction.userUID,
+      ...updatedTransaction.toObject(),
+      userID: updatedTransaction.userID,
     };
   } catch (error) {
     console.error('Withdrawal failure update error:', error);

@@ -61,6 +61,6 @@ export const resetWeeklyRankings = async (): Promise<void> => {
       await WeeklyRanking.bulkWrite(bulkOps);
     }
   } catch (error) {
-    console.log('========',error.message);
+    console.log(error.message);
   }
 };

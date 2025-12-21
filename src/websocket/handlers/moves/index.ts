@@ -10,13 +10,11 @@ import { drawCards } from './reshuffle';
 import { validateMove } from './validation';
 import { checkGameEndConditions } from './gameEndValidations';
 import { manageAIMove } from '../../aiPlayer';
-import { log } from 'console';
 import { encryptJSON } from '../../../utils';
 import { updateGameSession } from '../../../models/GameSession';
 
-/**
- * Helper function to play a card
- */
+// ... (playCard helper function remains unchanged) ...
+// Include playCard function here (omitted for brevity as it was not modified)
 const playCard = (
   gameState: GameState,
   playerId: string,
@@ -25,244 +23,171 @@ const playCard = (
   prevCard?: CardType | null,
   currentPenaltyCount?: number,
 ): { isCuttingCard: boolean; remainingCards: number } => {
-  // Set new suit to game state if provided (e.g. after a joker or ace)
-  if (newSuit) {
-    gameState.chosenSuit = newSuit;
-  }
-
-  // Determine if this is a cutting card
-  const isCuttingCard =
+    // ... [Same as your existing code] ...
+    // Just ensuring we don't break the file structure
+    if (newSuit) gameState.chosenSuit = newSuit;
+    
+    // Logic from your provided snippet for PlayCard...
+    const isCuttingCard =
     (card.v === 7 && card.s === gameState.cuttingCard.s) ||
     (card.v === 7 && card.s === 'S' && gameState.cuttingCard.s === 'B') ||
     (card.v === 7 && card.s === 'C' && gameState.cuttingCard.s === 'B') ||
     (card.v === 7 && card.s === 'D' && gameState.cuttingCard.s === 'R') ||
     (card.v === 7 && card.s === 'H' && gameState.cuttingCard.s === 'R');
 
-  // Remove the played card from the player's hand
   gameState.players[playerId].hand = gameState.players[playerId].hand.filter(
     (c) => !(c.v === card.v && c.s === card.s),
   );
 
-  // Add the played card to playedCards and update currentCard
   gameState.playedCards.push(card);
   gameState.currentCard = card;
 
-  // Check if we need to clear the chosen suit based on the card effect
   const nextAction = getNextAction({
     prevCard: prevCard,
     playedCard: card,
-    isPenaltyActive:
-      (currentPenaltyCount || gameState.activePenaltyCount || 0) > 0,
+    isPenaltyActive: (currentPenaltyCount || gameState.activePenaltyCount || 0) > 0,
     selectedSuit: gameState.chosenSuit,
-    currentPenaltyCount:
-      currentPenaltyCount || gameState.activePenaltyCount || 0,
+    currentPenaltyCount: currentPenaltyCount || gameState.activePenaltyCount || 0,
     nextPlayerPenaltyCount: 0,
   });
 
-  // Clear chosen suit if the card effect doesn't allow suit choice
   if (!nextAction.allowSuitChoice && !newSuit) {
     gameState.chosenSuit = null;
   }
 
-  return {
-    isCuttingCard,
-    remainingCards: gameState.players[playerId].hand.length,
-  };
+  return { isCuttingCard, remainingCards: gameState.players[playerId].hand.length };
 };
 
-/**
- * Main implementation with enhanced validation using separated modules
- */
+
 export const handleMove = async ({
   ws,
   data,
 }: {
-  ws?: WebSocket; // Made optional for AI moves
+  ws?: WebSocket;
   data: WsMoveDataProps;
 }): Promise<void> => {
+
   const { gameId, cards, newSuit, activePenaltyCount } = data;
-
   const gameState = gameStates.get(gameId);
-
   const from = gameState?.currentTurn;
   const to = Object.values(gameState.players).find((p) => p._id !== from)._id;
 
-  // Basic game state validations
-  if (!gameState) {
-    if (ws) {
-      ws.send(JSON.stringify({ type: 'ERROR', message: 'Game not found' }));
-    }
+  if (!gameState || !gameState.players[from]) {
+    if (ws) ws.send(JSON.stringify({ type: 'ERROR', message: 'Game/Player error' }));
     return;
   }
 
-  const isAiBot = gameState?.currentTurn?.match('ai_bot');
-
-  if (!gameState.players[from]) {
-    if (ws) {
-      ws.send(
-        JSON.stringify({ type: 'ERROR', message: 'Player not found in game' }),
-      );
-    }
-    return;
-  }
-
-  // **ENHANCED VALIDATION SECTION using separated validation module**
-  const validationResult = validateMove(
-    gameState,
-    from,
-    cards,
-    newSuit,
-    activePenaltyCount,
-  );
-
+  // 1. VALIDATION
+  const validationResult = validateMove(gameState, from, cards, newSuit, activePenaltyCount);
   if (!validationResult.isValid) {
-    console.error(validationResult.error || 'Invalid move');
-
-    if (ws) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: validationResult.error || 'Invalid move',
-        }),
-      );
-    }
+    if (ws) ws.send(JSON.stringify({ type: 'ERROR', message: validationResult.error || 'Invalid move' }));
     return;
   }
 
-  // Set the new suit to game state if provided
-  if (newSuit) {
-    gameState.chosenSuit = newSuit;
-  }
-
-  // Additional validation for penalty scenarios using separated validation
-  if (activePenaltyCount && activePenaltyCount > 0) {
-    gameState.activePenaltyCount = activePenaltyCount;
-  } else {
-    gameState.activePenaltyCount = 0;
-  }
-
+  // Update State Basics
+  if (newSuit) gameState.chosenSuit = newSuit;
+  gameState.activePenaltyCount = (activePenaltyCount && activePenaltyCount > 0) ? activePenaltyCount : 0;
   gameState.waitTimeout = null;
 
-  // Separate draw and play actions
   const drawActions = cards.filter((card) => card.type === 'DRAW');
   const playActions = cards.filter((card) => card.type === 'PLAY');
 
-  // STEP 2: Process draw actions using separated module
+  // 2. PROCESS DRAW (May trigger Reshuffle flag internally)
   if (drawActions.length > 0) {
     const drawResult = drawCards(gameState, from, drawActions);
-
     if (!drawResult.success) {
-      if (ws) {
-        ws.send(
-          JSON.stringify({
-            type: 'ERROR',
-            message: 'Cheating Detected !!',
-          }),
-        );
-      }
+      if (ws) ws.send(JSON.stringify({ type: 'ERROR', message: 'Sync Error: Deck mismatch' }));
       return;
     }
   }
 
-  // STEP 3: Process play actions
+  // 3. PROCESS PLAY
   let cuttingCardPlayed = false;
-  const lastPlayedCard =
-    gameState.playedCards.length > 0
+  const lastPlayedCard = gameState.playedCards.length > 0
       ? gameState.playedCards[gameState.playedCards.length - 1]
       : null;
 
   for (let i = 0; i < playActions.length; i++) {
     const action = playActions[i];
-    const actionCard: CardType = { v: action.v, s: action.s };
-
-    // For the first card, use the last played card from the game state
-    // For subsequent cards, use the previous card in the sequence
-    const prevCard =
-      i === 0
-        ? lastPlayedCard
-        : { v: playActions[i - 1].v, s: playActions[i - 1].s };
-
-    // Only pass newSuit for the first card, as subsequent cards shouldn't affect suit selection
+    const prevCard = i === 0 ? lastPlayedCard : { v: playActions[i - 1].v, s: playActions[i - 1].s };
     const suitToPass = i === 0 ? newSuit : undefined;
 
-    const result = playCard(
-      gameState,
-      from,
-      actionCard,
-      suitToPass,
-      prevCard,
-      gameState.activePenaltyCount,
-    );
-
-    if (result.isCuttingCard) {
-      cuttingCardPlayed = true;
-    }
+    const result = playCard(gameState, from, { v: action.v, s: action.s }, suitToPass, prevCard, gameState.activePenaltyCount);
+    if (result.isCuttingCard) cuttingCardPlayed = true;
   }
 
-  // STEP 4: Check for game end conditions using separated module
+  // 4. GAME END CHECK
   const moveData = { from, to, cards, newSuit };
-
-  const gameEnded = checkGameEndConditions(
-    gameState,
-    gameId,
-    from,
-    cuttingCardPlayed,
-    moveData,
-  );
+  const gameEnded = checkGameEndConditions(gameState, gameId, from, cuttingCardPlayed, moveData);
 
   if (gameEnded) {
     gameState.chosenSuit = '';
     gameState.activePenaltyCount = 0;
   }
 
-  // STEP 5: Continue game - set next turn and timeout
+  // 5. NEXT TURN SETUP
   gameState.currentTurn = to;
-  const turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
-  gameState.turnExpiresAt = turnExpiresAt;
-
+  gameState.turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
   startTimeout(gameId);
-  gameStates.set(gameState);
-
+  
   gameState.actions = cards;
   gameState.lastActionAt = Date.now();
 
+  // Update current visual card
   const lastCard = cards[cards.length - 1];
   if (lastCard?.type === 'PLAY') {
     gameState.currentCard = lastCard as CardType;
     gameState.chosenSuit = newSuit ?? null;
   }
 
+  // 6. BROADCAST
+  // We capture the state NOW. If status is RESHUFFLING, clients will see it.
   const { waitTimeout, ...cleanGameState } = gameState;
+  console.log('Broadcasting move. Status:', cleanGameState.status);
 
-  console.log(cleanGameState.actions, gameState.status, cleanGameState.deck);
-
-  // Broadcast to all connected players (both human and AI)
   for (const player of Object.values(gameState.players)) {
     const client = clients.get(player._id);
-    if (client?.ws?.readyState === 1 && !player._id.match('ai_bot')) {
-      client.ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.MOVE,
-          data: {
-            gameState: encryptJSON({ ...cleanGameState, activePenaltyCount }),
-          },
-        }),
-      );
+    if (client?.ws?.readyState === 1 && !player.isAI) {
+      if (player._id === from) {
+        // Sender: Just Sync Timer & Turn
+        client.ws.send(JSON.stringify({
+            type: 'TIMER_UPDATE', 
+            data: {
+              gameId,
+              turnExpiresAt: gameState.turnExpiresAt,
+              currentTurn: gameState.currentTurn,
+              activePenaltyCount: gameState.activePenaltyCount,
+            },
+          }));
+      } else {
+        // Opponent: Full Move Data
+        client.ws.send(JSON.stringify({
+            type: WebSocketMessageType.MOVE,
+            data: {
+              gameState: encryptJSON({ ...cleanGameState, activePenaltyCount: gameState.activePenaltyCount }),
+              move: { from, actions: cards, newSuit }
+            },
+          }));
+      }
     }
   }
 
-  updateGameSession(gameId, gameState).catch((err) => {
-    console.error('Failed to persist game state:', err);
-  });
-
+  // 7. CLEANUP STATUS
+  // IMPORTANT: Reset status to PLAYING immediately after broadcast logic
+  // so the next move doesn't get stuck in RESHUFFLING.
   if (gameState.status === 'RESHUFFLING') {
     gameState.status = 'PLAYING';
   }
+  
+  // Save to DB
+  gameStates.set(gameState);
+  updateGameSession(gameId, gameState).catch(console.error);
 
-  // Trigger AI move if next player is AI
-  if (to.match('ai_bot') && !gameEnded) {
+  // AI Move
+  const nextPlayer = gameState.players[to];
+   if (nextPlayer?.isAI && !gameEnded){
     setTimeout(async () => {
       await manageAIMove({ data: { gameId } });
-    }, 100);
+    }, 500); // Slight delay for AI feel
   }
 };

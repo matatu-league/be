@@ -1,19 +1,20 @@
 // routes/otp.routes.js
 import express from 'express';
 import Otp from '../models/Otp';
+import User from '../models/User';
 import {
-  sendWhatsAppOTP,
   sendSMSOTP,
-  isWhatsAppUser,
-  sendOTPSmart,
-} from '../services/whatsapp';
+} from '../services/whatsapp'; // Assuming this file still holds the SMS logic
 import { handleNearbyPlayers } from '../websocket/handlers/handleNearbyPlayers';
-// import { handleNearbyPlayers } from '../services/nearbyPlayers';
+import { checkBlockStatus } from '../middleware/auth';
 
 const router = express.Router();
 
 // Generate 4-digit code helper
 const generateOTP = () => Math.floor(1000 + Math.random() * 9000).toString();
+
+// Generate unique 8-digit Account ID
+const generateAccountId = () => Math.floor(10000000 + Math.random() * 90000000);
 
 // Helper function to normalize phone number to 07XXXXXXXX format
 const normalizePhoneNumber = (phoneNumber) => {
@@ -38,8 +39,8 @@ const normalizePhoneNumber = (phoneNumber) => {
   return cleaned;
 };
 
-// Helper function to convert 07xx to 256xxx for WhatsApp
-const convertToWhatsAppFormat = (phoneNumber) => {
+// Helper function to convert 07xx to 256xxx (Required for SMS provider)
+const convertToInternationalFormat = (phoneNumber) => {
   let cleaned = phoneNumber.replace(/[\s\-()]/g, '');
 
   if (cleaned.startsWith('0')) {
@@ -56,7 +57,7 @@ const convertToWhatsAppFormat = (phoneNumber) => {
 // POST /otp/send
 router.post('/send', async (req, res) => {
   try {
-    const { phoneNumber, channel } = req.body; // channel is optional now
+    const { phoneNumber } = req.body;
 
     if (!phoneNumber) {
       return res
@@ -64,7 +65,7 @@ router.post('/send', async (req, res) => {
         .json({ success: false, message: 'Phone number is required' });
     }
 
-    // Normalize phone number to 07XXXXXXXX format for database
+    // Normalize phone number to 07XXXXXXXX format for database storage
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
 
     // Validate format after normalization
@@ -79,47 +80,16 @@ router.post('/send', async (req, res) => {
     // 1. Generate 4 digits
     const code = generateOTP();
 
-    let usedChannel = channel;
-    let channelUsed = null;
+    // 2. Convert to 256xxx format for SMS sending
+    const smsPhone = convertToInternationalFormat(normalizedPhone);
 
-    // Convert to 256xxx format for WhatsApp sending
-    const whatsappPhone = convertToWhatsAppFormat(normalizedPhone);
-
-    // 2. Determine sending strategy
+    // 3. Send via SMS Only
     try {
-      if (!channel || channel === 'auto') {
-        // AUTO MODE: Check WhatsApp availability and send accordingly
-        console.log('Auto-detecting best channel for', normalizedPhone);
-        const result = await sendOTPSmart(whatsappPhone, code);
-        channelUsed = result.channel;
-      }
-      // else if (channel === 'whatsapp') {
-      //   // WHATSAPP MODE: Try WhatsApp, fallback to SMS if user not on WhatsApp
-      //   console.log('Attempting WhatsApp first for', normalizedPhone);
-      //   const onWhatsApp = await isWhatsAppUser(whatsappPhone);
+      console.log('Sending OTP via SMS to', normalizedPhone);
+      await sendSMSOTP(smsPhone, code);
+      const channelUsed = 'sms';
 
-      //   if (onWhatsApp) {
-      //     await sendWhatsAppOTP(whatsappPhone, code);
-      //     channelUsed = 'whatsapp';
-      //   } else {
-      //     console.log('User not on WhatsApp, falling back to SMS');
-      //     await sendSMSOTP(whatsappPhone, code);
-      //     channelUsed = 'sms';
-      //   }
-      // }
-      else if (channel === 'sms' || channel === 'whatsapp') {
-        // SMS MODE: Send via SMS directly
-        console.log('Sending via SMS to', normalizedPhone);
-        await sendSMSOTP(whatsappPhone, code);
-        channelUsed = 'sms';
-      } else {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid channel. Must be "whatsapp", "sms", or "auto"',
-        });
-      }
-
-      // 3. Save to Mongo after successful send (store in 07xx format)
+      // 4. Save to Mongo after successful send
       await Otp.findOneAndUpdate(
         { phoneNumber: normalizedPhone },
         {
@@ -136,55 +106,26 @@ router.post('/send', async (req, res) => {
         success: true,
         message: `OTP sent successfully via ${channelUsed}`,
         channel: channelUsed,
-        phoneNumber: normalizedPhone, // Return normalized number (07xx format) to client
+        phoneNumber: normalizedPhone, // Return normalized number to client
       });
     } catch (sendError) {
-      console.error(`Failed to send OTP:`, sendError);
-
-      // Last resort fallback
-      try {
-        const fallbackChannel = channelUsed === 'whatsapp' ? 'sms' : 'whatsapp';
-        console.log(`Attempting fallback to ${fallbackChannel}...`);
-
-        if (fallbackChannel === 'sms') {
-          await sendSMSOTP(whatsappPhone, code);
-        } else {
-          await sendWhatsAppOTP(whatsappPhone, code);
-        }
-
-        // Save to database (store in 07xx format)
-        await Otp.findOneAndUpdate(
-          { phoneNumber: normalizedPhone },
-          {
-            otp: code,
-            channel: fallbackChannel,
-            createdAt: new Date(),
-          },
-          { upsert: true, new: true },
-        );
-
-        return res.status(200).json({
-          success: true,
-          message: `OTP sent successfully via ${fallbackChannel} (fallback)`,
-          channel: fallbackChannel,
-          phoneNumber: normalizedPhone,
-        });
-      } catch (fallbackError) {
-        console.error('All sending methods failed:', fallbackError);
-        throw new Error('Failed to send OTP via all available channels');
-      }
+      console.error(`Failed to send SMS OTP:`, sendError);
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to send OTP message. Please try again later.',
+      });
     }
   } catch (error) {
     console.error('OTP Send Error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Error sending OTP. Please try again.',
+      message: 'Error processing request. Please try again.',
     });
   }
 });
 
 // POST /otp/verify
-router.post('/verify', async (req, res) => {
+router.post('/verify', checkBlockStatus, async (req, res) => {
   try {
     const { phoneNumber, code, country, deviceId, fcmToken } = req.body;
 
@@ -221,7 +162,7 @@ router.post('/verify', async (req, res) => {
       });
     }
 
-    // // 4. Verify code
+    // 4. Verify code
     if (record.otp !== code) {
       return res.status(400).json({
         success: false,
@@ -232,12 +173,66 @@ router.post('/verify', async (req, res) => {
     // 5. Success - Delete the OTP so it can't be reused
     await Otp.deleteOne({ _id: record._id });
 
-    console.log(`Phone number ${normalizedPhone} verified successfully`);
+    // -----------------------------------------------------------------
+    // NEW LOGIC: Ensure User Exists / Create Account Instantly
+    // -----------------------------------------------------------------
+    let createdOrFoundUser = null;
 
-    // 6. Get nearby players and user data
     try {
+      // FIX 1: Use findOne with phoneNumber instead of findById
+      let user = await User.findOne({ phoneNumber: normalizedPhone });
+
+      if (!user) {
+        console.log(`User ${normalizedPhone} not found, creating new account...`);
+
+        // Generate a random unique Account ID (User.ts requires this)
+        const newAccountId = generateAccountId();
+
+        // FIX 2: Create new user instantly without forcing _id
+        // This lets Mongo generate a valid ObjectId for _id
+        user = await User.create({
+          // _id: normalizedPhone, // <--- REMOVED THIS LINE
+          accountId: newAccountId,
+          username: `Player_${newAccountId}`, // Ensures uniqueness
+          phoneNumber: normalizedPhone,
+          balance: 1000, // Welcome bonus
+          country: country || 'UG',
+          deviceId: deviceId || '',
+          fcmToken: fcmToken || '',
+          isAI: false,
+          gamesPlayed: 0,
+          gamesWon: 0,
+          rank: {}, // Use empty object as schema expects Object
+          createdAt: new Date(),
+          lastActive: new Date(),
+        });
+      } else {
+        // Update existing user with new device tokens if provided
+        let updated = false;
+        if (deviceId && user.deviceId !== deviceId) {
+          user.deviceId = deviceId;
+          updated = true;
+        }
+        if (fcmToken && user.fcmToken !== fcmToken) {
+          user.fcmToken = fcmToken;
+          updated = true;
+        }
+        if (updated) await user.save();
+      }
+
+      createdOrFoundUser = user;
+    } catch (creationError) {
+      console.error('Error ensuring user account:', creationError);
+      // Don't crash here; try to proceed, but if user wasn't created, next steps might fail.
+    }
+
+    // 6. Get nearby players and user data (now that user definitely exists)
+    try {
+      // FIX 3: Pass the valid DB ObjectId if available, otherwise fallback to phone (though phone might fail in handleNearbyPlayers if it also does DB lookups)
+      const userIdForLookup = createdOrFoundUser ? createdOrFoundUser._id.toString() : normalizedPhone;
+
       const userData = await handleNearbyPlayers(
-        normalizedPhone, // Use phone number as _id
+        userIdForLookup,
         country || 'US',
         deviceId || null,
         fcmToken || null,
@@ -246,18 +241,19 @@ router.post('/verify', async (req, res) => {
       return res.status(200).json({
         success: true,
         message: 'Verification successful',
-        user: userData,
+        user: userData || createdOrFoundUser, // Ensure we return user
       });
     } catch (nearbyError) {
       console.error('Error fetching nearby players:', nearbyError);
 
-      // Return basic verification success even if nearby players fails
+      // Fallback: Return the user we just found/created
       return res.status(200).json({
         success: true,
         message: 'Verification successful',
-        user: {
+        user: createdOrFoundUser || {
           phoneNumber: normalizedPhone,
-          verified: true,
+          username: `Player`,
+          balance: 1000,
         },
       });
     }

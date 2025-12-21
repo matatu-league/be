@@ -6,6 +6,77 @@ import User from '../models/User';
 
 const client = new OAuth2Client(process.env.CLIENT_ID);
 
+const normalizePhoneNumber = (phone) => {
+  if (!phone) return '';
+  let p = phone.toString().replace(/\s+/g, ''); // Remove spaces
+  // Adjust this logic to match EXACTLY how you save to DB (e.g. 07... or +256...)
+  if (p.startsWith('+256')) p = '0' + p.slice(4);
+  else if (p.startsWith('256')) p = '0' + p.slice(3);
+  return p;
+};
+
+export const checkBlockStatus = async (req, res, next) => {
+  try {
+    // 1. Gather identifiers
+    const rawPhoneNumber = req.body.phoneNumber;
+    const deviceId = req.headers['x-device-id'] || req.body.deviceId;
+    const email = req.body.email;
+    const currentUserId = req.user ? req.user._id : null;
+
+    const matchConditions = [];
+
+    // 2. Strict Checks - Only add to query if value exists and is not empty
+    if (currentUserId) {
+      matchConditions.push({ _id: currentUserId });
+    }
+
+    if (deviceId && deviceId.trim() !== '') {
+      matchConditions.push({ deviceId: deviceId });
+    }
+
+    if (email && email.trim() !== '') {
+      matchConditions.push({ email: email });
+    }
+
+    if (rawPhoneNumber) {
+      const normalized = normalizePhoneNumber(rawPhoneNumber);
+      matchConditions.push({ phoneNumber: rawPhoneNumber }); // Check raw
+      if (normalized !== rawPhoneNumber) {
+        matchConditions.push({ phoneNumber: normalized }); // Check normalized
+      }
+    }
+
+    // 3. If no identifiers found, proceed (or block if you want strict security)
+    if (matchConditions.length === 0) {
+      return next(); 
+    }
+
+    // 4. The "Poisoned Source" Query
+    // Find ANY user who is blocked AND shares ANY of these identifiers
+    const blockedUser = await User.findOne({
+      isBlocked: true,
+      $or: matchConditions,
+    }).select('blockReason');
+
+    if (blockedUser) {
+      console.log(`⛔ Blocked Access Detected. Device: ${deviceId}, Phone: ${rawPhoneNumber}`);
+      return res.status(403).json({
+        success: false,
+        message: 'Access Denied: This account or device has been suspended.',
+        error: 'ACCOUNT_BLOCKED',
+        reason: blockedUser.blockReason || 'Violation of Terms of Service',
+      });
+    }
+
+    next();
+  } catch (error) {
+    console.error('❌ Block Middleware Error:', error);
+    // Fail Open: Let them pass if DB is down (better user experience)
+    // Fail Closed: return res.status(500) (better security)
+    next(); 
+  }
+};
+
 export const verifyToken = async (req, res, next) => {
   const authHeader = req.headers['authorization'];
 

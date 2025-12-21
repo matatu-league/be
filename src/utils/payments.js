@@ -61,14 +61,14 @@ const getApiHeaders = () => ({
 const createPendingTransaction = async (data) => {
   return await Transaction.create({
     transactionId: data.transactionId,
-    userUID: data.userUID,
+    userID: data.userID,
     msisdn: data.msisdn,
     amount: data.amount,
     meta: data.meta || {},
     currency: CURRENCY,
     status: 'PENDING',
     type: data.type,
-    user: data.userUID,
+    user: data.userID,
   });
 };
 
@@ -136,14 +136,13 @@ export const mobileMoneyPayment = async (
     // Create pending transaction
     await createPendingTransaction({
       transactionId,
-      userUID: user._id,
+      userID: user._id?.toString(),
       msisdn,
       amount,
       meta,
       type: 'DEPOSIT',
     });
 
-    console.log(`Creating ${type} transaction:`, transactionId);
 
     // Request payment from mobile money
     const response = await axios.post(
@@ -189,7 +188,7 @@ export const mobileMoneyPayment = async (
  * System sends money to user's mobile money account
  */
 export const sendPayment = async (
-  userUID,
+  userID,
   {
     amount,
     description = 'Send Payment',
@@ -201,7 +200,7 @@ export const sendPayment = async (
 
   try {
     // Fetch user
-    const user = await User.findOne({ _id: userUID });
+    const user = await User.findOne({ _id: userID });
     if (!user) {
       throw new Error('User not found');
     }
@@ -217,17 +216,16 @@ export const sendPayment = async (
       throw new Error('Invalid phone number');
     }
 
+
     // Create pending transaction
     await createPendingTransaction({
       transactionId,
-      userUID: user._id,
+      userID: user._id?.toString(),
       msisdn,
       amount,
       meta: { ...meta, description },
       type: 'WITHDRAWAL',
     });
-
-    console.log(`Creating ${type} transaction:`, transactionId);
 
     // Send payment via mobile money
     const response = await axios.post(
@@ -245,7 +243,7 @@ export const sendPayment = async (
 
     // Deduct balance after successful payment
     await User.findOneAndUpdate(
-      { _id: userUID },
+      { _id: userID },
       { $inc: { balance: -amount } },
       { new: true },
     );

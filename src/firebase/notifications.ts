@@ -13,11 +13,11 @@ interface Prize {
 
 interface Player {
   _id: string;
-  _id: string;
   username?: string;
   fcmToken?: string;
   position: number;
   prize?: Prize;
+  isAI?: boolean;
 }
 
 interface CongratsMessage {
@@ -65,7 +65,7 @@ interface BalanceUpdateParams {
 
 interface GameLostTimeoutParams {
   _id: string;
-  stake: GameStake;
+  isAI: boolean;
 }
 
 interface TransactionPayload {
@@ -77,10 +77,10 @@ interface TransactionPayload {
 
 interface UserDocument {
   _id: string;
-  _id: string;
   username: string;
   fcmToken?: string;
   avatar?: string;
+  isAI?: boolean; // Added isAI flag
 }
 
 interface AppUpdateParams {
@@ -124,8 +124,6 @@ const sendPushNotification = async ({
     // stringifiedData.type = type;
     stringifiedData.title = title || 'Notification';
     stringifiedData.body = body || '';
-
-    console.log('===========data', stringifiedData, data);
 
     // Convert all other data properties to strings
     Object.entries(data).forEach(([key, value]) => {
@@ -285,14 +283,17 @@ const sendCongratulatoryNotifications = async (
     const batch = players.slice(i, i + batchSize);
 
     const batchPromises = batch.map(async (player) => {
-      if (!player.fcmToken) {
+      // 🟢 Check if player is AI (if passed) or has no token
+      if (player.isAI || !player.fcmToken) {
         console.log(
-          `⚠️ Skipping ${player.username || player._id} - No FCM token`,
+          `⚠️ Skipping ${player.username || player._id} - ${
+            player.isAI ? 'AI Player' : 'No FCM token'
+          }`,
         );
         return {
           player: player.username,
           success: false,
-          reason: 'No FCM token',
+          reason: player.isAI ? 'AI Player' : 'No FCM token',
         };
       }
 
@@ -415,9 +416,12 @@ const sendGameRequestNotification = async ({
   NotificationResult | undefined
 > => {
   try {
-    const user = (await User.findOne({ _id })) as UserDocument | null;
+    const user = (await User.findById(_id)) as UserDocument | null;
 
-    if (user?._id.match('ai_bot')) {
+    console.log('Sending game request notification to user:', _id);
+
+    // 🟢 Updated: using the isAI property from the document
+    if (user?.isAI) {
       console.log('Skipping notification for bot user');
       return;
     }
@@ -501,26 +505,26 @@ const sendBalanceUpdateNotification = async ({
 /**
  * 4. Send game lost timeout notification
  */
-const sendGameLostTimeoutNotification = async ({
-  _id,
-  stake,
-}: GameLostTimeoutParams): Promise<NotificationResult> => {
+const sendGameLostTimeoutNotification = async (
+  user: GameLostTimeoutParams,
+  stake: GameStake,
+): Promise<NotificationResult> => {
   try {
-    if (_id.match('ai_bot')) {
+    if (user.isAI) {
       return { success: false, error: 'Bot user' };
     }
 
-    const user = (await User.findOne({ _id })) as UserDocument | null;
+    const foundUser = (await User.findById(user._id)) as UserDocument | null;
 
-    if (!user || !user.fcmToken) {
-      return;
+    if (!foundUser || !foundUser.fcmToken) {
+      return { success: false, error: 'User not found or no FCM token' };
     }
 
     return await sendPushNotification({
       type: 'GAME_LOST_TIMEOUT',
       title: 'Game Lost ⏱️',
-      body: `You lost ₡${stake.amount} due to timeout`,
-      token: user.fcmToken,
+      body: `You lost ${stake.amount} due to timeout`,
+      token: foundUser.fcmToken,
       data: {
         type: 'GAME_LOST_TIMEOUT',
         stake: stake.amount,
@@ -543,16 +547,22 @@ const sendTransactionNotification = async (
   userId: string,
   payload: TransactionPayload,
 ): Promise<void> => {
+  console.log('0:====',userId); 
   try {
     const user = (await User.findOne({ _id: userId })) as UserDocument | null;
-
+console.log('A:====',userId, user._id); 
     if (!user) {
       console.log('User not found for transaction notification');
       return;
     }
 
-    const client = clients.get(user._id);
+    console.log('B:====',userId, user._id); 
+
+    const client = clients.get(userId);
+
+    console.log('B:====',client, clients); 
     if (client?.ws) {
+      console.log('Sending transaction notification to client:====',userId, user._id); 
       client.ws.send(
         JSON.stringify({
           type: 'TRANSACTION_COMPLETED',
@@ -598,9 +608,10 @@ const sendAppUpdateNotification = async ({
   let failedCount = 0;
 
   try {
+    // 🟢 Updated: Filter by isAI boolean instead of regex match on _id
     const query: any = {
       fcmToken: { $exists: true, $ne: null },
-      _id: { $not: /ai_bot/ },
+      isAI: { $ne: true },
     };
 
     if (platform !== 'both') {
@@ -608,7 +619,7 @@ const sendAppUpdateNotification = async ({
     }
 
     const users = (await User.find(query).select(
-      '_id fcmToken username',
+      '_id fcmToken username isAI',
     )) as UserDocument[];
 
     console.log(`Found ${users.length} users to notify`);

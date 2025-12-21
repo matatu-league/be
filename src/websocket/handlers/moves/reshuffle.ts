@@ -1,8 +1,41 @@
 // @ts-nocheck
 import { GameState, CardType, ActionCardType } from '../../types';
-import { reshufflePlayedCards } from '../../../utils/cardUtils';
+
+// Helper: Fisher-Yates Shuffle
+function shuffleArray(array: CardType[]): CardType[] {
+  const shuffled = [...array];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
+
+export const reshufflePlayedCards = (
+  currentDeck: CardType[],
+  playedCards: CardType[],
+): { newDeck: CardType[]; shuffledPlayedCards: CardType[] } => {
+  if (playedCards.length === 0) {
+    return { newDeck: [...currentDeck], shuffledPlayedCards: [] };
+  }
+
+  const shuffledPlayedCards = shuffleArray([...playedCards]);
+
+  // Strategy: Add shuffled cards to the BOTTOM (start) of the deck.
+  // The current deck stays at the TOP (end). 
+  // This prevents sync issues because the "next card" the user expects is still there.
+  return {
+    newDeck: [...shuffledPlayedCards, ...currentDeck],
+    shuffledPlayedCards,
+  };
+};
 
 export const handleDeckReshuffle = (gameState: GameState): void => {
+  // We need at least 2 cards to reshuffle (1 to stay on table, others to shuffle)
+  if (gameState.playedCards.length <= 1) {
+    return;
+  }
+
   const topCard = gameState.playedCards[gameState.playedCards.length - 1];
   const cardsToReshuffle = gameState.playedCards.slice(0, -1);
 
@@ -11,29 +44,22 @@ export const handleDeckReshuffle = (gameState: GameState): void => {
     cardsToReshuffle,
   );
 
-  const reshuffledCount = cardsToReshuffle.length;
+  console.log(`[RESHUFFLE] Moving ${cardsToReshuffle.length} cards to deck bottom.`);
 
-  // New deck: reshuffled cards at the bottom, keep current deck cards on top
   gameState.deck = reshuffleResult.newDeck;
   gameState.playedCards = [topCard];
-  gameState.status = 'RESHUFFLING';
+  gameState.status = 'RESHUFFLING'; // Sets the flag for Frontend animation
 };
 
 function validateDrawActions(
   deck: { v: number; s: string }[],
   drawActions: ActionCardType[],
 ): boolean {
-  // Check if we have enough cards in the deck
   if (deck.length < drawActions.length) {
-    console.error(
-      `Not enough cards: need ${drawActions.length}, have ${deck.length}`,
-    );
     return false;
   }
 
-  // Validate each draw action matches the corresponding card from the top of deck
-  // drawActions[0] should match deck[deck.length - 1] (top card)
-  // drawActions[1] should match deck[deck.length - 2] (second from top)
+  // Check if requested cards match the top of the deck
   return drawActions.every((action, i) => {
     const cardFromTop = deck[deck.length - 1 - i];
     const matches =
@@ -43,12 +69,8 @@ function validateDrawActions(
       action.type === 'DRAW';
 
     if (!matches) {
-      console.log('========', deck);
-
       console.error(
-        `Draw action mismatch at index ${i}:`,
-        `Expected { v: ${cardFromTop?.v}, s: ${cardFromTop?.s} }`,
-        `Got { v: ${action.v}, s: ${action.s} }`,
+        `Draw mismatch at index ${i}: Expected ${cardFromTop?.v}${cardFromTop?.s}, Got ${action.v}${action.s}`
       );
       return false;
     }
@@ -61,7 +83,16 @@ export const drawCards = (
   playerId: string,
   drawActions: ActionCardType[],
 ): { success: boolean; drawnCards: CardType[]; error?: string } => {
-  // Validate we have enough cards
+
+  // 1. CHECK RESHUFFLE RULE (< 37 Cards)
+  // We check this BEFORE drawing. Since we add cards to the BOTTOM, 
+  // the top cards (which the user is trying to draw) remain valid.
+  if (gameState.deck.length < 35) {
+    console.log(`[Draw] Deck size ${gameState.deck.length} < 37. Triggering Reshuffle.`);
+    handleDeckReshuffle(gameState);
+  }
+
+  // 2. Validate Deck Count
   if (gameState.deck.length < drawActions.length) {
     return {
       success: false,
@@ -70,7 +101,7 @@ export const drawCards = (
     };
   }
 
-  // Validate the draw actions match the top cards of the deck
+  // 3. Validate Card Match (Security Check)
   if (!validateDrawActions(gameState.deck, drawActions)) {
     return {
       success: false,
@@ -79,34 +110,15 @@ export const drawCards = (
     };
   }
 
-  // Check if we need to reshuffle before drawing
-  if (gameState.deck.length <= 35) {
-    console.log('=====SHUFFLING====')
-    handleDeckReshuffle(gameState, drawActions);
-  }
-
-  // Draw from the TOP of the deck (END of array)
-  // For 1 card: removes deck[deck.length - 1]
-  // For 2 cards: removes deck[deck.length - 2] and deck[deck.length - 1]
+  // 4. Perform the Draw
+  // Remove from END of array (Top of deck)
   const drawnCards = gameState.deck.splice(-drawActions.length);
-
-  // drawnCards now contains cards in order from bottom to top of what we removed
-  // For drawing 2 cards: [second-from-top, top]
-  // We want: [top, second-from-top] (order they were drawn)
+  
+  // Reverse to match the order the player receives them
   drawnCards.reverse();
 
-  // Add to player's hand
+  // Add to Player Hand
   gameState.players[playerId].hand.push(...drawnCards);
 
   return { success: true, drawnCards };
-};
-export const validateDeckState = (
-  gameState: GameState,
-  requiredCards: number,
-): { isValid: boolean; error?: string } => {
-  if (gameState.deck.length <= requiredCards + requiredCards) {
-    handleDeckReshuffle(gameState);
-  }
-
-  return { isValid: true };
 };

@@ -41,6 +41,7 @@ interface TournamentOpponent {
   avatar: number;
   balance: number;
   currentLevel: number;
+  isAI?: boolean; // Added isAI flag
 }
 
 interface UserWithTournamentData {
@@ -48,7 +49,7 @@ interface UserWithTournamentData {
   username: string;
   avatar: number;
   balance: number;
-  _id: string;
+  isAI?: boolean; // Added isAI flag
   tournamentProgress?: Array<{
     tournamentId: string;
     currentLevel: number;
@@ -93,7 +94,6 @@ async function getTournamentById(
   try {
     const tournament = await Tournament.findById(tournamentId).lean();
     if (!tournament) {
-      console.log('=====', tournamentId);
       console.error(`Tournament not found: ${tournamentId}`);
       return null;
     }
@@ -141,8 +141,9 @@ async function getUserWithTournamentData(
   userId: string,
 ): Promise<UserWithTournamentData | null> {
   try {
+    // Included isAI in select
     const userDoc = await User.findOne({ _id: userId })
-      .select('_id username avatar balance _id tournamentProgress')
+      .select('_id username avatar balance isAI tournamentProgress')
       .lean();
 
     if (!userDoc) {
@@ -150,11 +151,11 @@ async function getUserWithTournamentData(
     }
 
     return {
-      _id: userDoc._id,
+      _id: userDoc._id.toString(),
       username: userDoc.username,
       avatar: userDoc.avatar,
       balance: userDoc.balance || 0,
-      _id: userDoc._id.toString(),
+      isAI: userDoc.isAI, // Map isAI property
       tournamentProgress:
         userDoc.tournamentProgress?.map((tp) => ({
           tournamentId: tp.tournamentId.toString(),
@@ -170,13 +171,6 @@ async function getUserWithTournamentData(
 }
 
 /**
- * Helper function to check if user is an AI bot
- */
-function isAiBot(_id: string): boolean {
-  return _id.includes('ai_bot_zenith_003') || _id.startsWith('ai_bot_');
-}
-
-/**
  * Validate user eligibility for tournament
  */
 function validateUserEligibility(
@@ -187,8 +181,8 @@ function validateUserEligibility(
   reason?: string;
   userBalance: number;
 } {
-  // Check if AI users are allowed and if this is an AI user
-  if (!allowAIUsers && isAiBot(user._id)) {
+  // Check if AI users are allowed using the isAI property
+  if (!allowAIUsers && user.isAI) {
     return {
       eligible: false,
       reason: 'AI users are not allowed to participate in tournaments',
@@ -267,22 +261,13 @@ async function findTournamentOpponents(
 
     // Get online users who are not in any game
     const onlineUserIds = Array.from(clients.keys());
-    console.log('=====onlineUserIds', onlineUserIds);
 
+    // Note: We no longer filter by ID string here. We send all eligible IDs to DB
+    // and let the DB filter based on the `isAI` field.
     let usersNotInGame = onlineUserIds.filter(
       (_id) => !playerGameMap.has(_id) && _id !== requestingUser._id,
     );
 
-    // Filter out AI users if not allowed
-    if (!allowAIUsers) {
-      usersNotInGame = usersNotInGame.filter((_id) => !isAiBot(_id));
-      console.log(
-        '=====AI users filtered out, remaining users:',
-        usersNotInGame.length,
-      );
-    }
-
-    console.log('=====usersNotInGame===', usersNotInGame);
 
     if (usersNotInGame.length === 0) {
       return [];
@@ -293,8 +278,14 @@ async function findTournamentOpponents(
       _id: { $in: usersNotInGame },
     };
 
-    // Credit requirements: For levels 1 and 2, allow AI bots regardless of credits (if AI allowed)
+    // If AI is globally disabled for tournaments, filter them out via DB property
+    if (!allowAIUsers) {
+      queryConditions.isAI = { $ne: true };
+    }
+
+    // Credit requirements
     if (currentLevel <= 2 && allowAIUsers) {
+      // For levels 1 and 2, allow AI bots regardless of credits (if AI allowed)
       queryConditions.$or = [
         {
           // Regular users with sufficient credits
@@ -303,7 +294,7 @@ async function findTournamentOpponents(
         },
         {
           // AI bots can bypass credits
-          _id: { $in: usersNotInGame.filter(isAiBot) },
+          isAI: true,
         },
       ];
     } else {
@@ -313,7 +304,11 @@ async function findTournamentOpponents(
 
     // For private tournaments, check allowed users
     if (tournament.type === 'private' && tournament.allowedUsers) {
-      queryConditions._id = { $in: tournament.allowedUsers.map((id) => id) };
+      // Merge with existing _id filter
+      const privateAllowed = tournament.allowedUsers.map((id) => id);
+      queryConditions._id = {
+        $in: usersNotInGame.filter((id) => privateAllowed.includes(id)),
+      };
     }
 
     // Exclude opponents already played
@@ -353,12 +348,11 @@ async function findTournamentOpponents(
       });
     }
 
+    // Included isAI in select
     const eligibleOpponents = await User.find(queryConditions)
-      .select('_id username avatar balance tournamentProgress')
+      .select('_id username avatar balance isAI tournamentProgress')
       .limit(10) // Reasonable limit
       .lean();
-
-    console.log('=======eligible opponents found:', eligibleOpponents);
 
     return eligibleOpponents.map((opponent) => {
       const tournamentData = opponent.tournamentProgress?.find(
@@ -366,10 +360,11 @@ async function findTournamentOpponents(
       );
 
       return {
-        _id: opponent._id,
+        _id: opponent._id.toString(),
         username: opponent.username,
         avatar: opponent.avatar,
         balance: opponent.balance,
+        isAI: opponent.isAI, // Pass isAI flag
         currentLevel: tournamentData?.currentLevel || 0,
       };
     });
@@ -398,7 +393,8 @@ async function sendTournamentRequestsToAll(
       const expiresAt = Date.now() + 10000;
 
       // 🟢 Special case: AI player (only if AI is allowed)
-      if (allowAIUsers && opponent._id.startsWith('ai_bot')) {
+      // Updated to use the isAI property instead of string matching
+      if (allowAIUsers && opponent.isAI) {
         const requesterClient = clients.get(user._id);
         if (!requesterClient) {
           console.error(`No WebSocket found for requester ${user._id}`);
@@ -579,7 +575,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     // Get tournament data
     const tournament = await getTournamentById(tournamentId);
     if (!tournament) {
-      console.log('=====', tournamentId);
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -937,3 +932,63 @@ export const getUserActiveBroadcasts = (userId: string): BroadcastRequest[] => {
   });
   return userBroadcasts;
 };
+
+export interface GameState {
+  gameId: string;
+  players: Record<string, PlayerState>;
+  userId: string;
+  currentTurn: string;
+  cuttingCard: CardType;
+  deck: CardType[];
+  ready: Set<string>;
+  playedCards: CardType[];
+  currentCard: CardType | null;
+  chosenSuit: string | null;
+  createdAt: Date;
+  pausedMoveTimeRemaining?: number;
+  turnExpiresAt?: number;
+  waitTimeout?: NodeJS.Timeout | null;
+  currentTimeoutId?: string | null;
+  stake: GameStake;
+  activePenaltyCount: number;
+  gameType: 'NORMAL' | 'TOURNAMENT';
+  actions: ActionCardType[];
+  gameOverState?: GameOverState;
+  lastActionAt?: number;
+  tournamentId?: string;
+  pendingRequestId?: string;
+  tournament?: {
+    id: string;
+    name: string;
+    type: string;
+    currentLevel: number | null;
+    stake: GameStake;
+    matchFormat: number;
+    grandPrize: number;
+    status: string;
+    levelNames: string[];
+  };
+  status:
+    | 'ACTIVE'
+    | 'PLAYING'
+    | 'STARTED'
+    | 'RESHUFFLING'
+    | 'READY'
+    | 'SUSPENDED'
+    | 'WAITING'
+    | 'GAME_OVER'
+    | 'ENDED'
+    | 'TIMEOUT'
+    | 'DISCONNECTED';
+}
+
+export interface PlayerData {
+  ws: WebSocket & { _id: string };
+  username: string;
+  avatar: number;
+  balance: number;
+  stake: GameStake;
+  lastActivity?: number;
+  _id: string;
+  isAI?: boolean;
+}

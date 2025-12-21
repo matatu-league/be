@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 const transactionSchema = new mongoose.Schema(
   {
     transactionId: { type: String, required: true, unique: true },
-    userUID: { type: String }, // Could be user ID or account number
+    userID: { type: String }, // Could be user ID or account number
     msisdn: { type: String, required: true },
     amount: { type: Number, required: true },
     currency: { type: String, default: 'UGX' },
