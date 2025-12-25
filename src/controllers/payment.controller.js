@@ -105,7 +105,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
     // CHECK IF ALREADY PROCESSED - Prevent duplicate webhook processing
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(`⚠️ Webhook received for already processed transaction ${customer_reference} - Status: ${transaction.status}`);
       return res.status(200).send('Transaction already processed');
     }
 
@@ -128,7 +127,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
         // If already processed by another webhook, skip notifications
         if (result.alreadyProcessed) {
-          console.log(`⚠️ Withdrawal ${customer_reference} already processed, skipping notifications`);
           return res.status(200).send('Transaction already processed');
         }
 
@@ -170,7 +168,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
         // If already processed by another webhook, skip notifications
         if (result.alreadyProcessed) {
-          console.log(`⚠️ Deposit ${customer_reference} already processed, skipping notifications`);
           return res.status(200).send('Transaction already processed');
         }
 
@@ -203,9 +200,6 @@ export const handlePaymentWebhook = async (req, res) => {
           title: "You've got money!",
         };
       }
-
-      console.log('======ccc', userID, fbMessage);
-
       // Always send Firebase notification (for push notifications)
       await sendTransactionNotification(userID, fbMessage);
     } else {
@@ -223,7 +217,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
         // If already processed by another webhook, skip notifications
         if (failureResult.alreadyProcessed) {
-          console.log(`⚠️ Withdrawal failure ${customer_reference} already processed, skipping notifications`);
           return res.status(200).send('Transaction already processed');
         }
 
@@ -266,7 +259,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
         // If already processed by another webhook, skip notifications
         if (failureResult.alreadyProcessed) {
-          console.log(`⚠️ Deposit failure ${customer_reference} already processed, skipping notifications`);
           return res.status(200).send('Transaction already processed');
         }
 

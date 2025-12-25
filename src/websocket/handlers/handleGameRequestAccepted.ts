@@ -43,12 +43,16 @@ export const handleGameRequestAccepted = async ({
 
   const { user, opponent, gameType, stake } = request;
 
+  // Convert IDs to strings immediately to ensure consistency
+  const userId = String(user._id);
+  const opponentId = String(opponent._id);
+
   // ==========================================
   // CRITICAL: BALANCE CHECK - MUST BE FIRST
   // ==========================================
   const [dbUser, dbOpponent] = await Promise.all([
-    User.findOne({ _id: user._id }).lean(),
-    User.findOne({ _id: opponent._id }).lean(),
+    User.findOne({ _id: userId }).lean(),
+    User.findOne({ _id: opponentId }).lean(),
   ]);
 
   if (!dbUser || !dbOpponent) {
@@ -62,13 +66,17 @@ export const handleGameRequestAccepted = async ({
     return;
   }
 
+  // Ensure DB objects also use string IDs
+  const dbUserId = String(dbUser._id);
+  const dbOpponentId = String(dbOpponent._id);
+
   // Calculate total required amount (stake + charge)
   const totalRequired = (stake?.amount || 0) + (stake?.charge || 0);
 
   // Validate user balance
   if (dbUser.balance < totalRequired) {
-    const fromPlayer = clients.get(user._id);
-    const toPlayer = clients.get(opponent._id);
+    const fromPlayer = clients.get(userId);
+    const toPlayer = clients.get(opponentId);
 
     const errorResponse = {
       type: 'ERRO',
@@ -93,15 +101,15 @@ export const handleGameRequestAccepted = async ({
 
     pendingRequests.delete(requestId);
     console.log(
-      `Game rejected: User ${dbUser._id} insufficient balance (${dbUser.balance} < ${totalRequired})`,
+      `Game rejected: User ${dbUserId} insufficient balance (${dbUser.balance} < ${totalRequired})`,
     );
     return;
   }
 
   // Validate opponent balance
   if (dbOpponent.balance < totalRequired) {
-    const fromPlayer = clients.get(user._id);
-    const toPlayer = clients.get(opponent._id);
+    const fromPlayer = clients.get(userId);
+    const toPlayer = clients.get(opponentId);
 
     const errorResponse = {
       type: 'ERRO',
@@ -125,21 +133,15 @@ export const handleGameRequestAccepted = async ({
     }
 
     pendingRequests.delete(requestId);
-    console.log(
-      `Game rejected: Opponent ${dbOpponent._id} insufficient balance (${dbOpponent.balance} < ${totalRequired})`,
-    );
     return;
   }
 
-  console.log(
-    `Balance check passed - User: ${dbUser.balance}, Opponent: ${dbOpponent.balance}, Required: ${totalRequired}`,
-  );
   // ==========================================
   // END BALANCE CHECK
   // ==========================================
 
-  const userCurrentGameId = playerGameMap.get(user._id);
-  const opponentCurrentGameId = playerGameMap.get(opponent._id);
+  const userCurrentGameId = playerGameMap.get(userId);
+  const opponentCurrentGameId = playerGameMap.get(opponentId);
 
   if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
     if (userCurrentGameId) {
@@ -158,8 +160,8 @@ export const handleGameRequestAccepted = async ({
           );
         });
 
-        const fromPlayer = clients.get(user._id);
-        const toPlayer = clients.get(opponent._id);
+        const fromPlayer = clients.get(userId);
+        const toPlayer = clients.get(opponentId);
 
         if (fromPlayer && toPlayer) {
           const response = {
@@ -205,8 +207,8 @@ export const handleGameRequestAccepted = async ({
           );
         });
 
-        const fromPlayer = clients.get(user._id);
-        const toPlayer = clients.get(opponent._id);
+        const fromPlayer = clients.get(userId);
+        const toPlayer = clients.get(opponentId);
 
         if (fromPlayer && toPlayer) {
           const response = {
@@ -240,8 +242,8 @@ export const handleGameRequestAccepted = async ({
     }
   }
 
-  const fromPlayer = clients.get(user._id);
-  const toPlayer = clients.get(opponent._id);
+  const fromPlayer = clients.get(userId);
+  const toPlayer = clients.get(opponentId);
 
   if (!fromPlayer || !toPlayer) {
     ws.send(
@@ -270,15 +272,15 @@ export const handleGameRequestAccepted = async ({
   }
 
   const { gameState } = await initializeDeck({
-    user: dbUser,
-    opponent: dbOpponent,
+    user: { ...dbUser, _id: dbUserId }, // Ensure _id passed to helper is string
+    opponent: { ...dbOpponent, _id: dbOpponentId }, // Ensure _id passed to helper is string
     stake: stake,
     gameType,
     tournamentId: request.tournamentId,
   });
 
-  playerGameMap.set(dbUser._id, gameState.gameId);
-  playerGameMap.set(dbOpponent._id, gameState.gameId);
+  playerGameMap.set(dbUserId, gameState.gameId);
+  playerGameMap.set(dbOpponentId, gameState.gameId);
   gameStates.set(gameState.gameId, gameState);
 
   const response = {
@@ -301,23 +303,23 @@ export const handleGameRequestAccepted = async ({
         await Promise.all([
           User.updateOne(
             {
-              _id: dbUser._id,
+              _id: dbUserId,
               'tournamentProgress.tournamentId': request.tournamentId,
             },
             {
               $addToSet: {
-                'tournamentProgress.$.opponentsPlayed': dbOpponent._id,
+                'tournamentProgress.$.opponentsPlayed': dbOpponentId,
               },
               $set: { 'tournamentProgress.$.lastUpdated': new Date() },
             },
           ),
           User.updateOne(
             {
-              _id: dbOpponent._id,
+              _id: dbOpponentId,
               'tournamentProgress.tournamentId': request.tournamentId,
             },
             {
-              $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbUser._id },
+              $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbUserId },
               $set: { 'tournamentProgress.$.lastUpdated': new Date() },
             },
           ),

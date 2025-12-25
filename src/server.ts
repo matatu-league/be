@@ -24,7 +24,7 @@ import {
   handleUnhandledRejection,
   handleSigterm,
 } from './middleware/errorHandler';
-// import { handleIdentify } from './websocket/handlers/handleIdentify'; // Not needed here anymore
+import { handleIdentify } from './websocket/handlers/handleIdentify'; // Uncommented
 import { broadcastOnlineUsers } from './websocket/handlers/broadcastOnlineUsers';
 import { log } from 'console';
 
@@ -69,7 +69,7 @@ app.use(
 app.use(express.json());
 
 // WebSocket connection handling
-wss.on('connection', (ws: ExtendedWebSocket, req) => {
+wss.on('connection', async (ws: ExtendedWebSocket, req) => {
   try {
     const requestUrl = new URL(
       req.url || '',
@@ -83,20 +83,41 @@ wss.on('connection', (ws: ExtendedWebSocket, req) => {
 
     const _id = requestUrl.searchParams.get('_id');
     const country = requestUrl.searchParams.get('country');
+    const gameId = requestUrl.searchParams.get('gameId');
 
     // Initialize basic properties
     ws._id = _id || undefined;
     ws.isAlive = true;
     ws.pongTimeout = undefined;
+    ws.isIdentified = false; // Initialize flag
 
-    
-
-    // ⚡️ REVISION: REMOVED AUTO-IDENTIFY
-    // We wait for the client to send the "IDENTIFY" message explicitly.
-    // This prevents the double-broadcast issue.
-    
-    // Always attach the message listeners
+    // Always attach the message listeners first
     handleWebSocketConnection(ws);
+
+    // ⚡️ REVISION: IMMEDIATE AUTO-IDENTIFY
+    // If we have an ID, we process identification instantly to allow immediate broadcasting.
+    // We set ws.isIdentified = true so the subsequent manual 'IDENTIFY' message is skipped.
+    if (_id) {
+        console.log(`Auto-identifying connection for ${_id}`);
+        // Mark as identified strictly BEFORE calling the handler to prevent race conditions
+        // if a message comes in while handler is awaiting DB.
+        ws.isIdentified = true;
+        
+        try {
+            await handleIdentify({
+                ws,
+                data: { 
+                    _id, 
+                    country: country || undefined,
+                    gameId: gameId || undefined
+                }
+            });
+        } catch (error) {
+            console.error(`Auto-identify failed for ${_id}`, error);
+            // If it failed, allow them to try again manually
+            ws.isIdentified = false;
+        }
+    }
     
   } catch (error) {
     console.error('WebSocket connection error:', error);

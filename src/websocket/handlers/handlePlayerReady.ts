@@ -108,6 +108,8 @@ export const handlePlayerReady = async ({
 
   // If both players are ready and game hasn't started
   if (allPlayersReady && gameState?.status === 'ACTIVE') {
+    console.log('===========================STARTED', gameState.status);
+    
     gameState.status = 'STARTED';
     gameState.turnExpiresAt = turnExpiresAt;
 

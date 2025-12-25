@@ -106,5 +106,3 @@ const outputPath = path.join(path.dirname(svgPath), `${componentName}.js`);
 const svgContent = fs.readFileSync(svgPath, 'utf8');
 const componentCode = convertSvgToComponent(svgContent, componentName);
 fs.writeFileSync(outputPath, componentCode);
-
-console.log(`✅ Converted to: ${outputPath}`);

@@ -12,15 +12,19 @@ export const handleGameRequestDeclined = async (payload: WsRequestProps) => {
     clearTimeout(request.timeout);
   }
 
-  const sender = clients.get(request.user._id);
+  // Convert IDs to strings ensuring consistency
+  const userId = String(request.user._id);
+  const opponentId = String(request.opponent._id);
+
+  const sender = clients.get(userId);
   if (sender) {
     sender.ws.send(
       JSON.stringify({
         type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-        to: request.opponent._id,
+        to: opponentId,
         gameType: request.gameType,
         tournamentId: request?.tournamentId,
-        from: request.user._id,
+        from: userId,
       }),
     );
   }

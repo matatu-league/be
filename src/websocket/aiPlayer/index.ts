@@ -6,7 +6,7 @@ import {
   missedGameResults,
   pendingRequests,
 } from '../state';
-import { PlayerInfo, GameStake, WsRequestProps } from '../types';
+import { PlayerInfo, GameStake, WsRequestProps, GameRequest } from '../types';
 import { initializeDeck } from '../../utils/cardUtils';
 import { encryptJSON, getTournamentStakeRequirement } from '../../utils';
 import User from '../../models/User';
@@ -35,9 +35,6 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
   console.log(`Cleaning up game ${gameId}: ${reason}`);
 
   // Clear any pending timeouts
-  if (game.waitTimeout) {
-    clearTimeout(game.waitTimeout);
-  }
   if (game.waitTimeout) {
     clearTimeout(game.waitTimeout);
   }
@@ -76,7 +73,8 @@ const isGameExpired = (game: any): { expired: boolean; reason?: string } => {
   // Check for inactivity
   if (game.lastActionAt) {
     const inactiveTime = now - game.lastActionAt;
-    if (inactiveTime > INACTIVE_GAME_TIME && game.status === 'PLAYING') {
+    // CRITICAL FIX: Do not expire 'PLAYING' games based on short inactivity
+    if (inactiveTime > INACTIVE_GAME_TIME && game.status !== 'PLAYING') {
       return { expired: true, reason: 'inactive' };
     }
   }
@@ -132,6 +130,8 @@ export const stopGarbageCollection = () => {
 
 export const manageAIMove = async ({ data }) => {
   const gameState = gameStates.get(data.gameId);
+  if (!gameState) return;
+  
   const currentPlayer = gameState.players[gameState.currentTurn];
 
   if (
@@ -152,7 +152,8 @@ export const handleAIGameRequest = async ({
   ws,
   data,
 }: WsRequestProps): Promise<void> => {
-  const humanPlayerId = data.user._id;
+  // Convert ID to string immediately
+  const humanPlayerId = String(data.user._id);
   const { gameType, tournamentId } = data;
 
   if (!humanPlayerId) {
@@ -187,7 +188,7 @@ export const handleAIGameRequest = async ({
 
           const gameRequest: GameRequest = {
             user: {
-              _id: humanPlayerId,
+              _id: humanPlayerId, // Already string
               username: data.user.username,
               avatar: data.user.avatar,
               balance: data.user.balance,
@@ -195,7 +196,7 @@ export const handleAIGameRequest = async ({
               stake: data.user.stake || data.stake,
             },
             opponent: {
-              _id: data.opponent._id,
+              _id: String(data.opponent._id), // Convert to string
               username: data.opponent.username,
               avatar: data.opponent.avatar,
               isAI: true,
@@ -350,8 +351,11 @@ export const handleAIGameRequest = async ({
       return;
     }
     
+    // Convert to string for query
+    const opponentId = String(data.opponent._id);
+
     const dbAIUser = await User.findOne({
-      _id: data.opponent._id,
+      _id: opponentId,
       isAI: true,
     }).lean();
 
@@ -365,8 +369,6 @@ export const handleAIGameRequest = async ({
       return;
     }
 
-
-
     const aiPlayer: PlayerInfo = convertAIUserToPlayerInfo(
       dbAIUser,
       data,
@@ -374,7 +376,7 @@ export const handleAIGameRequest = async ({
     );
 
     const humanPlayerInfo: PlayerInfo = {
-      _id: dbUser._id,
+      _id: String(dbUser._id), // Ensure string
       username: dbUser.username,
       avatar: dbUser.avatar || 1,
       balance: dbUser.balance,
@@ -444,7 +446,7 @@ const convertAIUserToPlayerInfo = (
   stake: GameStake,
 ): PlayerInfo => {
   return {
-    _id: dbAIUser._id,
+    _id: String(dbAIUser._id), // Ensure string
     username: dbAIUser.username,
     avatar: dbAIUser.avatar,
     balance: dbAIUser.balance,

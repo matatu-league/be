@@ -8,6 +8,7 @@ import {
   detectFraudulentReferrals,
 } from '../utils/referral.util';
 import { handleNearbyPlayers } from '../websocket/handlers/handleNearbyPlayers';
+import { clients } from '../websocket/state';
 
 export const getNewUsersPerDay = async (req, res) => {
   try {
@@ -405,7 +406,6 @@ export const ensureTrialBattle = async () => {
     if (existing) {
       // Delete the existing trial battle
       await Tournament.deleteOne({ _id: existing._id });
-      console.log('🗑️ Deleted existing trial battle:', existing._id);
     }
 
     // Create a fresh trial battle
@@ -422,7 +422,6 @@ export const ensureTrialBattle = async () => {
       status: 'active',
     });
 
-    console.log('✅ Created new trial battle:', trialBattle._id);
     return trialBattle;
   } catch (error) {
     console.error('❌ Error ensuring trial battle:', error);
@@ -1039,6 +1038,59 @@ export const updateUser = async (req, res) => {
     res.status(500).json({
       message: 'Error updating or creating user',
       error: err.message,
+    });
+  }
+};
+
+
+export const sendTestEmoji = async (req, res) => {
+  try {
+    const { userId, name, sound } = req.body;
+
+    if (!userId || !name) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Missing required fields: userId, name" 
+      });
+    }
+
+    console.log(`[TEST-EMOJI] Sending '${name}' with sound '${sound}' to user ${userId}`);
+
+    const client = clients.get(userId);
+
+    if (client?.ws) {
+      client.ws.send(
+        JSON.stringify({
+          type: 'EMOJI_MESSAGE',
+          data: {
+            name: name,
+            sound: sound
+          }
+        }),
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: "Emoji test command processed",
+        sentData: {
+          to: userId,
+          emoji: name,
+          sound: sound || "none"
+        }
+      });
+    } else {
+      console.warn(`[TEST-EMOJI] User ${userId} not found in active clients.`);
+      return res.status(404).json({
+        success: false,
+        message: "User not connected via WebSocket"
+      });
+    }
+
+  } catch (error) {
+    console.error("Error in sendTestEmoji:", error);
+    return res.status(500).json({ 
+      success: false, 
+      message: "Internal Server Error" 
     });
   }
 };

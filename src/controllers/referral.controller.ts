@@ -231,7 +231,6 @@ export const sendReferralRequest = async (req: Request, res: Response) => {
       } catch (error) {
         // Check if it's a duplicate key error from MongoDB
         if (error.code === 11000 || error.message?.includes('duplicate')) {
-          console.log('===vv====', error.message);
     
           return {
             phoneNumber: phoneData.original,

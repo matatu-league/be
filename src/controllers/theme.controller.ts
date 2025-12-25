@@ -139,8 +139,6 @@ export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
   }
 };
 
-// ============================================
-// utils/themeHelpers.ts (Optional utility functions)
 
 /**
  * Helper function to purchase a theme programmatically

@@ -12,11 +12,20 @@ import { handlePlayerReady } from './handlers/handlePlayerReady';
 import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { handleMove } from './handlers/moves';
 import { handleTournamentRequest } from './handlers/tournaments';
-import { ExtendedWebSocket } from './types';
+// import { ExtendedWebSocket } from './types'; // Defined locally below based on your snippet
 import { handlePongResponse } from './heartbeatCleanup';
 import { clients } from './state';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { handleDisconnect } from './wsUtil';
+
+// Define ExtendedWebSocket here to ensure the new property is available
+export interface ExtendedWebSocket extends WebSocket {
+  isAlive?: boolean;
+  pongTimeout?: NodeJS.Timeout; // Add this for custom ping/pong timeout handling
+  _id?: string; // Optional: store user ID directly on WebSocket
+  lastPingTime?: number; // Optional: track when last ping was sent
+  isIdentified?: boolean; // New flag to prevent double identification
+}
 
 // ... (Utility functions kept as is) ...
 const clearPongTimeout = (ws: ExtendedWebSocket) => {
@@ -81,9 +90,22 @@ type MessageHandler = (props: { ws: ExtendedWebSocket; data: any }) => Promise<v
 const messageHandlers: Record<string, MessageHandler> = {
   [WebSocketMessageType.IDENTIFY]: async ({ ws, data }) => {
     try {
+      // ⚡️ REVISION: Check if already identified via connection params
+      if (ws.isIdentified) {
+        console.log(`User ${ws._id || data._id} already identified via connection params. Skipping manual identify.`);
+        // Optional: If you want to ensure they get the latest state anyway, you could allow it,
+        // but to strictly prevent double-broadcast as requested:
+        return; 
+      }
+
       await handleIdentify({ ws, data });
+      
+      // Mark as identified so subsequent requests don't trigger it again
+      ws.isIdentified = true;
     } catch (error) {
       console.warn('Error in IDENTIFY handler:', error);
+      // If identification failed, allow them to try again (reset flag)
+      ws.isIdentified = false;
       sendErrorResponse(ws, 'Failed to identify user');
     }
   },

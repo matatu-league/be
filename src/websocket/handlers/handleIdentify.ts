@@ -7,7 +7,12 @@ import {
   playerGameMap,
   missedGameResults,
 } from '../state';
-import { sanitizeGameState, sendToClient, startTimeout } from '../wsUtil';
+import { 
+  sanitizeGameState, 
+  sendToClient, 
+  startTimeout, 
+  broadcastToGame 
+} from '../wsUtil';
 import { HandleIdentifyProps } from '../types';
 import User from '../../models/User';
 import { handleReconnection } from '../heartbeatCleanup';
@@ -76,11 +81,13 @@ export const handleIdentify = async ({
   ws,
   data,
 }: HandleIdentifyProps): Promise<void> => {
-  const { _id, gameId } = data;
+  // Ensure _id is a string from the start
+  const _id = String(data._id);
+  const { gameId } = data;
 
   try {
     // 1. Fetch User Data First (Required for all paths)
-    const user = await handleNearbyPlayers(data._id, data.country);
+    const user = await handleNearbyPlayers(_id, data.country);
 
     if (!user) {
       console.error(`❌ User ${_id} not found`);
@@ -93,6 +100,9 @@ export const handleIdentify = async ({
       });
       return;
     }
+
+    // Ensure user._id from DB is also treated as a string
+    const userId = String(user._id);
 
     // ---------------------------------------------------------
     // 2. PRIORITY CHECK: EXISTING GAME
@@ -112,7 +122,7 @@ export const handleIdentify = async ({
         // Construct player data for the client map using the GAME'S stake
         const playerData = {
           ws,
-          _id: user._id,
+          _id: userId,
           username: user.username,
           balance: user.balance,
           avatar: user.avatar,
@@ -133,20 +143,35 @@ export const handleIdentify = async ({
         // Ensure the turn timer is active/managed
         startTimeout(gameState.gameId);
 
+        // Prepare clean state for both the user and the broadcast
+        const cleanGameState = encryptJSON(sanitizeGameState(gameState));
+
         // Prepare response data
         const reconnectData: any = {
           user,
-          gameState: encryptJSON(sanitizeGameState(gameState)),
+          gameState: cleanGameState,
           stake: gameState.stake,
         };
 
-        // Send IDENTIFY success with Game State
+        // Send IDENTIFY success with Game State to the reconnecting user
         ws.send(JSON.stringify({
           type: WebSocketMessageType.IDENTIFY,
           data: reconnectData,
         }));
         
         console.log(`🔄 User ${_id} reconnected to game ${targetGameId}`);
+
+        // --- BROADCAST RECONNECTION TO GAME ---
+        // Sends updated full state to all players in the game (including opponent) to ensure sync.
+        // broadcastToGame handles iterating over gameState.players (which is an object map).
+        broadcastToGame({
+          gameId: targetGameId,
+          message: {
+            type: WebSocketMessageType.PLAYER_RECONNECTED,
+            data: { gameState: cleanGameState },
+          },
+        });
+        
         broadcastOnlineUsers(); 
         return; // EXIT HERE - Do not proceed to stake validation or new user logic
       } else {
@@ -168,7 +193,7 @@ export const handleIdentify = async ({
       // ALWAYS register in clients map
       clients.set(_id, {
         ws,
-        _id: user._id,
+        _id: userId,
         username: user.username,
         balance: user.balance,
         avatar: user.avatar,
@@ -196,7 +221,7 @@ export const handleIdentify = async ({
       ws._id = _id;
 
       const responseData = {
-        user: await handleNearbyPlayers(data._id, data.country),
+        user: await handleNearbyPlayers(_id, data.country),
         stake: { amount: 0, charge: 0, total: 0 },
         insufficientBalance: true,
         minimumRequired: getStakeCost(STAKE_LEVELS[0]),
@@ -213,7 +238,7 @@ export const handleIdentify = async ({
       // ALWAYS register in clients map as inactive/low-balance client
       clients.set(_id, {
         ws,
-        _id: user._id,
+        _id: userId,
         username: user.username,
         balance: user.balance,
         avatar: user.avatar,
@@ -237,7 +262,7 @@ export const handleIdentify = async ({
 
     const playerData = {
       ws,
-      _id: user._id,
+      _id: userId,
       username: user.username,
       balance: user.balance,
       avatar: user.avatar,

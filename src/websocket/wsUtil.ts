@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { WebSocket } from 'ws';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
-import { clients, gameStates, PLAY_TIMEOUT_DURATION } from './state';
+import { clients, gameStates, PLAY_TIMEOUT_DURATION, playerGameMap } from './state';
 import { ClientsMap, ExtendedWebSocket, GameState, PlayerData } from './types';
 import { endGame } from './handlers/endGame';
 import Prize from '../models/Prize';
@@ -71,7 +71,7 @@ export const broadcastToGame = ({
 
   for (const _id of Object.keys(gameState.players)) {
     const client = clients.get(_id);
-    if (client) {
+    if (client && client.ws.readyState === WebSocket.OPEN) {
       client.ws.send(JSON.stringify(message));
     }
   }
@@ -80,16 +80,22 @@ export const broadcastToGame = ({
 /**
  * Registers a client (User or AI) to the global clients map.
  * ⚡️ UPDATED: Uses playerData._id as source of truth to support AI mocks.
+ * ⚡️ UPDATED: Strictly converts _id to string.
  */
 export const registerClient = (playerData: PlayerData): void => {
   // Prioritize the explicit _id from data, fallback to ws._id if necessary
-  const id = playerData._id || playerData.ws?._id;
+  // Explicitly convert to String to handle ObjectId objects
+  const rawId = playerData._id || playerData.ws?._id;
+  const id = rawId ? String(rawId) : undefined;
 
   if (id) {
-    // 1. Add to Global Map
+    // 1. Update the data with the string ID
+    playerData._id = id;
+
+    // 2. Add to Global Map
     clients.set(id, playerData);
     
-    // 2. Ensure WS object has the ID attached (critical for message handling)
+    // 3. Ensure WS object has the string ID attached (critical for message handling)
     if (playerData.ws) {
       playerData.ws._id = id;
     }
@@ -105,21 +111,89 @@ interface SendToClientProps {
 
 export const sendToClient = ({ ws, message }: SendToClientProps): void => {
   // Simple check to ensure we don't crash on closed sockets or mocks
-  if (ws && typeof ws.send === 'function' && ws.readyState === 1) { // 1 = OPEN
+  if (ws && typeof ws.send === 'function' && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(message));
   }
 };
 
-interface HandleDisconnectProps {
-  ws: WebSocket & { _id?: string };
-  clients: ClientsMap;
-}
-
+/**
+ * Handles the disconnection of a user.
+ * ⚡️ CRITICAL FIX: Includes a check to ensure we don't disconnect 
+ * a user who has already reconnected on a new socket.
+ * ⚡️ UPDATED: Strictly converts _id to string.
+ */
 export const handleDisconnect = async (ws: ExtendedWebSocket) => {
-  if (ws?._id) {
-    clients.delete(ws._id);
-    console.log(`Player ${ws._id} disconnected`);
-    // Broadcast update to remaining users
+  const _id = ws._id ? String(ws._id) : undefined;
+  if (!_id) return;
+
+  // 1. Race Condition Check
+  // Retrieve the CURRENT active session for this user ID.
+  const currentSession = clients.get(_id);
+
+  // If the current session exists, but holds a DIFFERENT WebSocket object,
+  // it means the user has already reconnected. The 'ws' closing now is the OLD one.
+  // We MUST ignore this disconnect event to preserve the new connection.
+  if (currentSession && currentSession.ws !== ws) {
+    console.log(`⚠️ Ignoring disconnect for ${_id} - socket replaced by new connection`);
+    return;
+  }
+
+  // 2. Proceed with genuine disconnection
+  console.log(`🔴 Disconnection: ${_id}`);
+
+  // Clear pong timeout if it exists
+  if (ws.pongTimeout) {
+    clearTimeout(ws.pongTimeout);
+    ws.pongTimeout = undefined;
+  }
+
+  // Terminate if not closed
+  try {
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CLOSING) {
+      ws.terminate();
+    }
+  } catch (err) {
+    console.warn(`Error terminating socket ${_id}`, err);
+  }
+
+  // 3. Handle Game Logic vs Lobby Logic
+  const gameId = playerGameMap.get(_id);
+
+  if (gameId) {
+    // Player is in a game - Handle Grace Period logic
+    const gameState = gameStates.get(gameId);
+    if (gameState) {
+        console.log(`⏳ User ${_id} disconnected from game ${gameId} - Starting grace period`);
+        
+        startTimeout(gameId); // Ensure turn timers are managed
+
+        broadcastToGame({
+            gameId,
+            message: {
+              type: 'PLAYER_DISCONNECTED',
+              disconnectedPlayer: _id,
+              gracePeriod: Date.now() + PLAY_TIMEOUT_DURATION,
+            },
+        });
+        
+        // Mark status as disconnected but KEEP in map for potential reconnect
+        if (gameState.players[_id]) {
+            gameState.players[_id].status = 'DISCONNECTED';
+            gameState.players[_id].disconectedAt = Date.now();
+        }
+    } else {
+        // Game ID in map but no game state found - cleanup map
+        playerGameMap.delete(_id);
+    }
+    
+    // Even if in game, we remove from 'clients' map because 'clients' represents ONLINE socket connections.
+    // The 'playerGameMap' preserves the link to the game.
+    clients.delete(_id);
+  } else {
+    // Player is in Lobby - Remove completely
+    console.log(`🏠 Lobby user ${_id} disconnected - removing`);
+    clients.delete(_id);
+    playerGameMap.delete(_id); // Just in case
     broadcastOnlineUsers();
   }
 };
@@ -206,7 +280,12 @@ export const startTimeout = (gameId: string) => {
       return;
     }
 
-    const { _id, stake, isAI } = latestGameState.players[latestGameState.currentTurn];
+    // Ensure _id here is also treated as a string, though it comes from state which should be clean
+    const player = latestGameState.players[latestGameState.currentTurn];
+    const _id = String(player._id);
+    const stake = player.stake;
+    const isAI = player.isAI;
+
 
     // Notify player about lost timeout
     sendGameLostTimeoutNotification({_id, isAI}, stake);

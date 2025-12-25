@@ -12,21 +12,19 @@ test('Scrape Telegram chatlist with auto-scroll', async () => {
   let existingUsers = [];
   let existingPeerIds = new Set();
 
-  console.log(`📍 JSON file location: ${absolutePath}`);
+
   
   if (fs.existsSync(outputFile)) {
     try {
       const fileContent = fs.readFileSync(outputFile, 'utf-8');
       existingUsers = JSON.parse(fileContent);
       existingPeerIds = new Set(existingUsers.map(u => u.peerId));
-      console.log(`📂 Loaded ${existingUsers.length} existing users from file`);
     } catch (err) {
       console.error('⚠️  Error reading existing file:', err.message);
     }
   } else {
     // Create the file with an empty array if it doesn't exist
     fs.writeFileSync(outputFile, JSON.stringify([], null, 2), 'utf-8');
-    console.log(`✨ Created new JSON file at: ${absolutePath}`);
   }
   
   // Launch browser with persistent context
@@ -44,13 +42,11 @@ test('Scrape Telegram chatlist with auto-scroll', async () => {
   const infoElement = page.locator('.content .bottom .info');
   await infoElement.waitFor({ state: 'visible', timeout: 90000 });
   await infoElement.click();
-  console.log('✅ Info button clicked');
 
   await new Promise(resolve => setTimeout(resolve, 60000));
   
   // Wait for members chatlist to load
   await page.waitForSelector('.search-super-content-members .chatlist', { timeout: 90000 });
-  console.log('✅ Members chatlist loaded');
 
   // await page.pause()
  
@@ -93,7 +89,6 @@ test('Scrape Telegram chatlist with auto-scroll', async () => {
           // Save to file immediately after adding each user
           fs.writeFileSync(outputFile, JSON.stringify(users, null, 2), 'utf-8');
           
-          console.log(`📝 Added NEW: ${username} (${peerId}) - ${role}`);
           newItemsFound++;
         } else {
           console.log(`⏭️  Skipped: ${username} (${peerId}) - ${role}`);
