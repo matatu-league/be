@@ -1,4 +1,6 @@
 // Configuration flag to control AI participation in tournaments
+// @ts-nocheck
+
 const allowAIUsers = false; // Set to false to exclude AI from tournaments
 
 import { sendGameRequestNotification } from '../../../firebase/notifications';

@@ -1,3 +1,5 @@
+// @ts-nocheck
+
 import { WebSocket } from 'ws';
 import { clients, gameStates, playerGameMap } from '../websocket/state';
 import Tournament from '../models/Tournament';

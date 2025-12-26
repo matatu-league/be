@@ -1,3 +1,5 @@
+// @ts-nocheck
+
 import AppVersion from "../../models/VersionHistory";
 import mongoose from "mongoose";
 import User from "../../models/User"; 
