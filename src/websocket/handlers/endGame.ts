@@ -680,6 +680,9 @@ export const endGame = async ({
     ...additionalData,
   };
 
+  console.log('====================', gameState, gameOverState);
+  
+
   const allPlayers = Object.keys(gameState.players);
 
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;

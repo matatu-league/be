@@ -24,6 +24,13 @@ import {
   STAKE_LEVELS,
 } from '../../utils/stakeValidation';
 
+const validStakes = [
+  { amount: 50, charge: 0, points: 5, name: 'LOSER_PAY' },
+  { amount: 200, charge: 25, points: 2, name: 'ALL_PAY' },
+  { amount: 500, charge: 25, points: 2, name: 'ALL_PAY' },
+  { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' }
+];
+
 /**
  * Handles adding a new user to the session and broadcasting their arrival.
  */
@@ -47,6 +54,8 @@ const handleNewUser = (
       amount: validatedStake.amount,
       charge: validatedStake.charge,
       total: getStakeCost(validatedStake),
+      name: validatedStake.name, // Include extra fields if available
+      points: validatedStake.points
     },
     availableStakes: STAKE_LEVELS.map((s) => ({
       amount: s.amount,
@@ -258,7 +267,13 @@ export const handleIdentify = async ({
     // ---------------------------------------------------------
     // 5. REGISTER NEW USER
     // ---------------------------------------------------------
-    const validatedStake = stakeValidation.stake;
+    let finalStake = stakeValidation.stake;
+
+    // Find the full stake object (with name, points, etc.) that matches the validated amount
+    const matchedStake = validStakes.find((s) => s.amount === finalStake.amount);
+    if (matchedStake) {
+      finalStake = matchedStake;
+    }
 
     const playerData = {
       ws,
@@ -266,7 +281,7 @@ export const handleIdentify = async ({
       username: user.username,
       balance: user.balance,
       avatar: user.avatar,
-      stake: validatedStake,
+      stake: finalStake,
     };
 
     await handleNewUser(
@@ -274,7 +289,7 @@ export const handleIdentify = async ({
       _id,
       playerData,
       user,
-      validatedStake,
+      finalStake,
       stakeValidation.message,
     );
 
