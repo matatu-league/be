@@ -51,11 +51,20 @@ const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
   return cleanedCount;
 };
 
-// Helper to clean up all requests between two players
-const cleanupRequestsBetweenPlayers = (userId: string, opponentId: string) => {
+// Helper to clean up all requests between two players (excluding a specific request)
+const cleanupRequestsBetweenPlayers = (
+  userId: string,
+  opponentId: string,
+  excludeRequestId?: string
+) => {
   let cleanedCount = 0;
 
   for (const [reqId, request] of pendingRequests.entries()) {
+    // Skip the excluded request if specified
+    if (excludeRequestId && reqId === excludeRequestId) {
+      continue;
+    }
+
     const requestUserId = String(request.user._id);
     const requestOpponentId = String(request.opponent._id);
 
@@ -80,7 +89,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   // 1. Validation & ID Conversion
   if (!user || !user._id || !opponent || !opponent._id) {
-     ws.send(
+    ws.send(
       JSON.stringify({
         type: 'ERROR',
         message: 'Invalid request data: Missing user or opponent ID',
@@ -147,76 +156,76 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     const userGame = gameStates.get(userGameId);
 
     if (userGame) {
-        // For tournament games, allow registering as pending request
-        if (gameType === GAME_TYPES.TOURNAMENT) {
-          const requestId = generateId();
+      // For tournament games, allow registering as pending request
+      if (gameType === GAME_TYPES.TOURNAMENT) {
+        const requestId = generateId();
 
-          const expiryTimeout = setTimeout(() => {
-            pendingRequests.delete(requestId);
-          }, 10000);
+        const expiryTimeout = setTimeout(() => {
+          pendingRequests.delete(requestId);
+        }, 10000);
 
-          const gameRequest = {
-            user: { ...user, _id: userId }, // Store with string ID
-            opponent: { ...opponent, _id: opponentId }, // Store with string ID
-            stake,
-            tournamentId,
-            gameType,
-            timestamp: Date.now(),
-            timeout: expiryTimeout,
-          };
+        const gameRequest = {
+          user: { ...user, _id: userId }, // Store with string ID
+          opponent: { ...opponent, _id: opponentId }, // Store with string ID
+          stake,
+          tournamentId,
+          gameType,
+          timestamp: Date.now(),
+          timeout: expiryTimeout,
+        };
 
-          pendingRequests.set(requestId, gameRequest);
+        pendingRequests.set(requestId, gameRequest);
 
-          // Attach pending request to active game
-          userGame.pendingRequestId = requestId;
+        // Attach pending request to active game
+        userGame.pendingRequestId = requestId;
 
-          ws.send(
+        ws.send(
+          JSON.stringify({
+            type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
+            message:
+              'Tournament game request registered. Will start after current game completes.',
+            data: {
+              requestId,
+              tournamentId,
+              currentGameId: userGameId,
+              pending: true,
+            },
+          }),
+        );
+        // Notify opponent
+        const toPlayer = clients.get(opponentId);
+        if (toPlayer) {
+          toPlayer.ws.send(
             JSON.stringify({
-              type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-              message:
-                'Tournament game request registered. Will start after current game completes.',
+              type: WebSocketMessageType.GAME_REQUEST,
               data: {
                 requestId,
                 tournamentId,
-                currentGameId: userGameId,
+                user: { ...user, _id: userId },
+                opponent: { ...opponent, _id: opponentId },
+                stake,
+                gameType,
+                expiresAt: Date.now() + 10000,
                 pending: true,
               },
             }),
           );
-          // Notify opponent
-          const toPlayer = clients.get(opponentId);
-          if (toPlayer) {
-            toPlayer.ws.send(
-              JSON.stringify({
-                type: WebSocketMessageType.GAME_REQUEST,
-                data: {
-                  requestId,
-                  tournamentId,
-                  user: { ...user, _id: userId },
-                  opponent: { ...opponent, _id: opponentId },
-                  stake,
-                  gameType,
-                  expiresAt: Date.now() + 10000,
-                  pending: true,
-                },
-              }),
-            );
-          }
-          return;
         }
-
-        // For non-tournament games, REJECT STRICTLY
-        ws.send(
-          JSON.stringify({
-            type: 'ERROR',
-            message: 'You are already in an active game',
-            data: {
-              gameId: userGameId,
-              gameStatus: userGame.status,
-            },
-          }),
-        );
         return;
+      }
+
+      // For non-tournament games, REJECT STRICTLY
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'You are already in an active game',
+          data: {
+            gameId: userGameId,
+            gameStatus: userGame.status,
+          },
+        }),
+      );
+      return;
     } else {
       // Orphaned mapping - Map says they are in game, but GameState is missing.
       // This is the ONLY case we auto-cleanup.
@@ -229,30 +238,30 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     const opponentGame = gameStates.get(opponentGameId);
 
     if (opponentGame) {
-        // For tournament games with opponent busy
-        if (gameType === GAME_TYPES.TOURNAMENT) {
-          ws.send(
-            JSON.stringify({
-              type: 'ERROR',
-              message:
-                'Your opponent is currently in another game. Please try again later.',
-              data: {
-                opponentGameId,
-                gameStatus: opponentGame.status,
-              },
-            }),
-          );
-          return;
-        }
-
-        // For non-tournament games, REJECT STRICTLY
+      // For tournament games with opponent busy
+      if (gameType === GAME_TYPES.TOURNAMENT) {
         ws.send(
           JSON.stringify({
             type: 'ERROR',
-            message: 'One or both players are already in a game',
+            message:
+              'Your opponent is currently in another game. Please try again later.',
+            data: {
+              opponentGameId,
+              gameStatus: opponentGame.status,
+            },
           }),
         );
         return;
+      }
+
+      // For non-tournament games, REJECT STRICTLY
+      ws.send(
+        JSON.stringify({
+          type: 'ERROR',
+          message: 'One or both players are already in a game',
+        }),
+      );
+      return;
     } else {
       // Orphaned mapping
       playerGameMap.delete(opponentId);
@@ -272,13 +281,19 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     const requestUserId = String(request.user._id);
     const requestOpponentId = String(request.opponent._id);
 
+    // Normalize tournament IDs for comparison (handle null/undefined)
+    const requestTournamentId = request.tournamentId
+      ? String(request.tournamentId)
+      : '';
+    const currentTournamentId = tournamentId ? String(tournamentId) : '';
+
     if (
       requestUserId === opponentId &&
       requestOpponentId === userId &&
-      // FIX: Ensure numeric match for stake
+      // Ensure numeric match for stake
       Number(request.stake.amount) === Number(stake.amount) &&
       request.gameType === gameType &&
-      request.tournamentId === tournamentId
+      requestTournamentId === currentTournamentId
     ) {
       existingRequest = { id: reqId, ...request };
       break;
@@ -287,12 +302,16 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   // If there's a mutual request, auto-accept it
   if (existingRequest) {
+    // Clear the timeout to prevent auto-expiry
     if (existingRequest.timeout) {
       clearTimeout(existingRequest.timeout);
     }
 
-    // Clean up ALL pending requests between these two players before accepting
-    const cleanedCount = cleanupRequestsBetweenPlayers(userId, opponentId);
+    // Clean up OTHER pending requests between these players
+    // BUT exclude the one we're about to accept
+    cleanupRequestsBetweenPlayers(userId, opponentId, existingRequest.id);
+
+    // Now accept the request (handleGameRequestAccepted will handle its own cleanup)
     await handleGameRequestAccepted({
       ws,
       data: {

@@ -202,16 +202,13 @@ function findBestTournamentMatch(
   if (player.isAI) return null;
   
   const playerId = safeId(player._id);
-  console.log('=== Finding tournament for player:', playerId, '===');
 
   if (!player.tournaments?.length) {
-    console.log('Player has no tournaments');
     return null;
   }
 
   const eligibleStakes = getEligibleTournamentStakes(currentStake);
   if (!eligibleStakes.length) {
-    console.log('No eligible tournament stakes for current game stake');
     return null;
   }
 

@@ -41,7 +41,6 @@ export const ensurePublicTournament = async () => {
 // -----------------------------------------------------------
 export const ensureUserTournamentProgress = async (userId) => {
   try {
-
     const publicTournament = await ensurePublicTournament();
     if (!publicTournament)
       throw new Error('Failed to ensure public tournament exists');
@@ -228,17 +227,17 @@ export const handleNearbyPlayers = async (
     // -----------------------------------------------------------
     // ⚡ OPTIMIZED FETCH WITH ALPHABETICAL TIEBREAKER
     // -----------------------------------------------------------
-    
+
     // Calculate position: count users with higher points OR (same points AND alphabetically lower username)
     const myRankCount = await User.countDocuments({
       $or: [
         { points: { $gt: currentPoints } },
-        { 
-          points: currentPoints, 
+        {
+          points: currentPoints,
           username: { $lt: currentUsername },
-          _id: { $ne: currentId }
-        }
-      ]
+          _id: { $ne: currentId },
+        },
+      ],
     });
 
     const myPosition = myRankCount + 1;
@@ -247,12 +246,12 @@ export const handleNearbyPlayers = async (
     const playerAbove = await User.findOne({
       $or: [
         { points: { $gt: currentPoints } },
-        { 
-          points: currentPoints, 
-          username: { $lt: currentUsername }
-        }
+        {
+          points: currentPoints,
+          username: { $lt: currentUsername },
+        },
       ],
-      _id: { $ne: currentId }
+      _id: { $ne: currentId },
     })
       .sort({ points: 1, username: -1 }) // CHANGED: Sort by points ASC (to get closest), then username DESC
       .select('username points _id')
@@ -262,12 +261,12 @@ export const handleNearbyPlayers = async (
     const playerBelow = await User.findOne({
       $or: [
         { points: { $lt: currentPoints } },
-        { 
-          points: currentPoints, 
-          username: { $gt: currentUsername }
-        }
+        {
+          points: currentPoints,
+          username: { $gt: currentUsername },
+        },
       ],
-      _id: { $ne: currentId }
+      _id: { $ne: currentId },
     })
       .sort({ points: -1, username: 1 }) // Sort by points DESC (to get closest), then username ASC
       .select('username points _id')
@@ -279,12 +278,12 @@ export const handleNearbyPlayers = async (
       const aboveCount = await User.countDocuments({
         $or: [
           { points: { $gt: playerAbove.points } },
-          { 
-            points: playerAbove.points, 
+          {
+            points: playerAbove.points,
             username: { $lt: playerAbove.username },
-            _id: { $ne: playerAbove._id }
-          }
-        ]
+            _id: { $ne: playerAbove._id },
+          },
+        ],
       });
       aboveRank = aboveCount + 1;
     }
@@ -295,12 +294,12 @@ export const handleNearbyPlayers = async (
       const belowCount = await User.countDocuments({
         $or: [
           { points: { $gt: playerBelow.points } },
-          { 
-            points: playerBelow.points, 
+          {
+            points: playerBelow.points,
             username: { $lt: playerBelow.username },
-            _id: { $ne: playerBelow._id }
-          }
-        ]
+            _id: { $ne: playerBelow._id },
+          },
+        ],
       });
       belowRank = belowCount + 1;
     }
@@ -360,8 +359,8 @@ export const handleNearbyPlayers = async (
     // -----------------------------------------------------------
     const payments = [];
 
-    // Deposit is always allowed for UG (or currently 'true')
-    if (country === 'UG' || true) {
+    // Deposit is allowed for UG country
+    if (country === 'UG') {
       payments.push({ type: 'BUY', min: 500 });
     }
 
@@ -369,19 +368,27 @@ export const handleNearbyPlayers = async (
     const gamesPlayed = userWithTournament.gamesPlayed || 0;
     const winRate = userWithTournament.winRate || 0;
     const phoneNumber = userWithTournament.phoneNumber;
+    const isBlocked = userWithTournament.isBlocked || false;
 
     // Conditions to DISALLOW withdrawal:
-    // 1. Phone number is exactly '0712345678'
-    // 2. Games played is less than 5
-    // 3. Win rate is greater than 90%
+    // 1. Country is defined but not 'UG' (undefined country is allowed to pass)
+    // 2. User is blocked
+    // 3. Phone number is exactly '0712345678'
+    // 4. Games played is less than 5
+    // 5. Win rate is greater than 90%
     const isRestrictedNumber = phoneNumber === '0712345678';
     const hasPlayedEnough = gamesPlayed >= 5;
     const hasRealisticWinRate = winRate <= 90;
+    const hasValidCountry = !country || country === 'UG'; // Allow if country is undefined or 'UG'
 
     const canWithdraw =
-      !isRestrictedNumber && hasPlayedEnough && hasRealisticWinRate;
+      hasValidCountry &&
+      !isBlocked &&
+      !isRestrictedNumber &&
+      hasPlayedEnough &&
+      hasRealisticWinRate;
 
-    if (country === 'UG' && canWithdraw) {
+    if (canWithdraw) {
       payments.push({
         type: 'WITHDRAW',
         min: 3000,
@@ -393,7 +400,6 @@ export const handleNearbyPlayers = async (
         ],
       });
     }
-
     // -----------------------------------------------------------
     // ⏰ CALCULATE NEXT BONUS (Sunday 23:59 EAT)
     // -----------------------------------------------------------

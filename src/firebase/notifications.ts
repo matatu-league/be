@@ -547,20 +547,17 @@ const sendTransactionNotification = async (
   userId: string,
   payload: TransactionPayload,
 ): Promise<void> => {
-  console.log('0:====',userId); 
+
   try {
     const user = (await User.findOne({ _id: userId })) as UserDocument | null;
-console.log('A:====',userId, user._id); 
+
     if (!user) {
       console.log('User not found for transaction notification');
       return;
     }
 
-    console.log('B:====',userId, user._id); 
-
     const client = clients.get(userId);
 
-    console.log('B:====',client, clients); 
     if (client?.ws) {
       console.log('Sending transaction notification to client:====',userId, user._id); 
       client.ws.send(
