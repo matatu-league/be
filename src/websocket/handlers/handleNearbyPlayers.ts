@@ -359,10 +359,7 @@ export const handleNearbyPlayers = async (
     // -----------------------------------------------------------
     const payments = [];
 
-    // Deposit is allowed for UG country
-    if (country === 'UG') {
-      payments.push({ type: 'BUY', min: 500 });
-    }
+    payments.push({ type: 'BUY', min: 500 });
 
     // Withdrawal Restrictions
     const gamesPlayed = userWithTournament.gamesPlayed || 0;
@@ -378,7 +375,7 @@ export const handleNearbyPlayers = async (
     // 5. Win rate is greater than 90%
     const isRestrictedNumber = phoneNumber === '0712345678';
     const hasPlayedEnough = gamesPlayed >= 5;
-    const hasRealisticWinRate = winRate <= 90;
+    const hasRealisticWinRate = winRate <= 85;
     const hasValidCountry = !country || country === 'UG'; // Allow if country is undefined or 'UG'
 
     const canWithdraw =
@@ -390,7 +387,7 @@ export const handleNearbyPlayers = async (
 
     if (canWithdraw) {
       payments.push({
-        type: 'WITHDRAW',
+        type: 'SELL',
         min: 3000,
         charges: [
           { min: 3000, max: 5000, fee: 500 },
