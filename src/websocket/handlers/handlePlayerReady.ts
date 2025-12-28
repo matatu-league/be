@@ -25,7 +25,6 @@ export const handleNoShow = async ({
   reason,
 }: HandleNoShowProps): Promise<void> => {
   const gameState = gameStates.get(gameId);
-  console.log(`Handling no-show for game ${gameId}: ${reason}`);
 
   if (!gameState) return;
 
@@ -78,7 +77,6 @@ export const handleNoShow = async ({
   // Clean up game state after a short delay
   setTimeout(() => {
     gameStates.delete(gameId);
-    console.log(`Game ${gameId} cleaned up after no-show`);
   }, 3000);
 };
 
@@ -108,8 +106,6 @@ export const handlePlayerReady = async ({
 
   // If both players are ready and game hasn't started
   if (allPlayersReady && gameState?.status === 'ACTIVE') {
-    console.log('===========================STARTED', gameState.status);
-    
     gameState.status = 'STARTED';
     gameState.turnExpiresAt = turnExpiresAt;
 
@@ -158,11 +154,6 @@ export const handlePlayerReady = async ({
       const allPlayerIds = Object.keys(gameState.players);
       const readyPlayerId = _id; // The player who just became ready
       const noShowPlayerId = allPlayerIds.find((id) => id !== readyPlayerId)!;
-
-      console.log(
-        `Second player did not join in time for game ${gameId}`,
-        gameState.players,
-      );
 
       // Use the new no-show handler instead of endGame
       handleNoShow({

@@ -39,7 +39,6 @@ export async function runPrizeDistributionWithNotifications(
     );
 
     if (playersWithPrizes.length === 0) {
-      console.log('No players found for prize distribution');
       return {
         players: [],
       };
@@ -112,7 +111,6 @@ export async function updatePrizesInDB(
   }));
 
   await User.bulkWrite(ops);
-  console.log(`✅ Updated ${ops.length} players`);
 }
 
 export const resetPoints = () =>

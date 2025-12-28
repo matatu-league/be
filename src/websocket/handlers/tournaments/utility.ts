@@ -276,9 +276,6 @@ const sendTournamentRequest = (
     gameType: GAME_TYPES.TOURNAMENT,
   });
 
-  console.log(
-    `Tournament request sent to ${opponent.username} (ID: ${requestId})`,
-  );
   return requestId;
 };
 
@@ -417,10 +414,6 @@ export const handleTournamentAcceptance = async ({
       }),
     );
   }
-
-  console.log(
-    `Tournament request accepted: ${request.opponent.username} vs ${request.user.username}`,
-  );
 };
 
 // Export the main functions

@@ -451,7 +451,6 @@ export const ensurePublicTournament = async () => {
           value: 1000,
         },
       });
-      console.log('✅ Created public tournament:', publicTournament._id);
     }
 
     return publicTournament;
@@ -466,7 +465,6 @@ export const initializeTournaments = async () => {
   try {
     await ensureTrialBattle();
     await ensurePublicTournament();
-    console.log('✅ Tournament initialization complete');
   } catch (error) {
     console.error('❌ Error initializing tournaments:', error);
   }
@@ -492,19 +490,12 @@ export const cleanupInvalidTournamentProgress = async (user) => {
           validProgressEntries.push(progress);
         } else {
           invalidTournamentIds.push(progress.tournamentId);
-          console.log(
-            `🧹 Found invalid tournament reference: ${progress.tournamentId} for user: ${user.username}`,
-          );
         }
       }
     }
 
     // If we found invalid entries, update the user
     if (invalidTournamentIds.length > 0) {
-      console.log(
-        `🧹 Cleaning up ${invalidTournamentIds.length} invalid tournament entries for user: ${user.username}`,
-      );
-
       await User.findByIdAndUpdate(user._id, {
         $set: { tournamentProgress: validProgressEntries },
       });
@@ -525,8 +516,6 @@ export const ensureUserTournamentProgress = async (user) => {
   try {
     // First clean up any invalid tournament progress
     const cleanedUser = await cleanupInvalidTournamentProgress(user);
-
-    console.log('Ensuring tournament progress for user:=====', cleanedUser);
 
     const publicTournament = await ensurePublicTournament();
 
@@ -557,10 +546,6 @@ export const ensureUserTournamentProgress = async (user) => {
       ).populate(
         'tournamentProgress.tournamentId',
         'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
-      );
-
-      console.log(
-        `✅ Added public tournament progress for user: ${cleanedUser.username}`,
       );
       return updatedUser;
     }
@@ -993,30 +978,16 @@ export const updateUser = async (req, res) => {
       console.log('User not found');
       return res.status(404).json({ message: 'User not found' });
     } else {
-      console.log(`✅ Updated existing user: ${user.username}`);
-
       // Check if this is a new phone number being added or changed
       if (
         updateData.phoneNumber &&
         updateData.phoneNumber !== user.phoneNumber
       ) {
-        console.log(`📱 Phone number updated, checking for referral`);
-
         const referralResult = await validateAndProcessReferral(
           updateData.phoneNumber,
           user._id,
           deviceId,
         );
-
-        if (referralResult.success) {
-          console.log(
-            `✅ Referral processed successfully for updated user ${user.username}`,
-          );
-        } else if (referralResult.fraudDetected) {
-          console.log(
-            `⚠️ Fraud detected during phone number update for ${user.username}`,
-          );
-        }
       }
     }
 
@@ -1038,59 +1009,6 @@ export const updateUser = async (req, res) => {
     res.status(500).json({
       message: 'Error updating or creating user',
       error: err.message,
-    });
-  }
-};
-
-
-export const sendTestEmoji = async (req, res) => {
-  try {
-    const { userId, name, sound } = req.body;
-
-    if (!userId || !name) {
-      return res.status(400).json({ 
-        success: false, 
-        message: "Missing required fields: userId, name" 
-      });
-    }
-
-    console.log(`[TEST-EMOJI] Sending '${name}' with sound '${sound}' to user ${userId}`);
-
-    const client = clients.get(userId);
-
-    if (client?.ws) {
-      client.ws.send(
-        JSON.stringify({
-          type: 'EMOJI_MESSAGE',
-          data: {
-            name: name,
-            sound: sound
-          }
-        }),
-      );
-
-      return res.status(200).json({
-        success: true,
-        message: "Emoji test command processed",
-        sentData: {
-          to: userId,
-          emoji: name,
-          sound: sound || "none"
-        }
-      });
-    } else {
-      console.warn(`[TEST-EMOJI] User ${userId} not found in active clients.`);
-      return res.status(404).json({
-        success: false,
-        message: "User not connected via WebSocket"
-      });
-    }
-
-  } catch (error) {
-    console.error("Error in sendTestEmoji:", error);
-    return res.status(500).json({ 
-      success: false, 
-      message: "Internal Server Error" 
     });
   }
 };

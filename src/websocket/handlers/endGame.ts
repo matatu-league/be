@@ -102,9 +102,6 @@ const clearTournamentProgress = async (
     filtered.forEach((item) => user.tournamentProgress.push(item));
     await user.save();
 
-    console.log(
-      `Cleared tournament progress for user ${userId} in tournament ${tournamentId}`,
-    );
   } catch (err) {
     console.error(
       `Failed to clear tournament progress for user ${userId}:`,
@@ -254,9 +251,6 @@ const calculatePlayerRewards = (
   // AI users: NO balance changes, ALWAYS get 0.2 points (winner or loser)
   if (user.isAI) {
     pointsChange = AI_POINTS_REWARD;
-    console.log(
-      `🤖 AI User ${user._id} - awarded ${AI_POINTS_REWARD} points, no balance change`,
-    );
     return {
       balanceChange,
       pointsChange,
@@ -285,9 +279,6 @@ const calculatePlayerRewards = (
       gamesPlayedInc = 1;
       gamesWonInc = 1;
       balanceChange = 0;
-      console.log(
-        `🎮 Zero stake game won. Points awarded: ${points}. Stats updated for ${user._id}`,
-      );
       return {
         balanceChange,
         pointsChange,
@@ -302,9 +293,6 @@ const calculatePlayerRewards = (
       pointsChange = points;
       gamesPlayedInc = 1;
       gamesWonInc = 1;
-      console.log(
-        `🆓 Free game won. Points awarded: ${points}. Stats updated for ${user._id}`,
-      );
       return {
         balanceChange,
         pointsChange,
@@ -318,25 +306,18 @@ const calculatePlayerRewards = (
     if (gameType === GAME_TYPES.TOURNAMENT && tournamentPhase) {
       switch (tournamentPhase) {
         case TournamentPhase.TIMEOUT:
-          console.log(`⏱️ Tournament timeout - no rewards for ${user._id}`);
           break;
 
         case TournamentPhase.ROUND_COMPLETE:
           pointsChange = points;
           gamesPlayedInc = 1;
           gamesWonInc = 1;
-          console.log(
-            `🎯 Round complete. Winner ${user._id} awarded ${points} points`,
-          );
           break;
 
         case TournamentPhase.LEVEL_COMPLETE:
           pointsChange = points;
           gamesPlayedInc = 1;
           gamesWonInc = 1;
-          console.log(
-            `🎊 Level complete. Winner ${user._id} awarded ${points} points`,
-          );
           break;
 
         case TournamentPhase.TOURNAMENT_COMPLETE:
@@ -347,9 +328,6 @@ const calculatePlayerRewards = (
           if (tournamentData?.grandPrize?.value) {
             balanceChange = tournamentData.grandPrize.value;
             grandPrizeAwarded = true;
-            console.log(
-              `🏆 TOURNAMENT COMPLETE! Winner ${user._id} receives grand prize: ${tournamentData.grandPrize.value}`,
-            );
           }
           break;
       }
@@ -359,9 +337,6 @@ const calculatePlayerRewards = (
       pointsChange = points;
       gamesPlayedInc = 1;
       gamesWonInc = 1;
-      console.log(
-        `💵 Normal game won. Balance: +${balanceChange}, Points: +${points}`,
-      );
     }
   }
   // LOSER LOGIC
@@ -370,9 +345,6 @@ const calculatePlayerRewards = (
       pointsChange = points;
       gamesPlayedInc = 1;
       balanceChange = 0;
-      console.log(
-        `🎮 Zero stake game lost. Points awarded: ${points}. Stats updated for ${user._id}`,
-      );
       return {
         balanceChange,
         pointsChange,
@@ -386,11 +358,6 @@ const calculatePlayerRewards = (
     if (isNoShow) {
       if (gameType !== GAME_TYPES.TOURNAMENT) {
         balanceChange = -(amount + charge);
-        console.log(
-          `❌ No-show penalty for ${user._id}. Balance deducted: ${
-            amount + charge
-          }`,
-        );
       }
       return {
         balanceChange,
@@ -406,29 +373,12 @@ const calculatePlayerRewards = (
       if (tournamentPhase !== TournamentPhase.TIMEOUT) {
         pointsChange = points;
         gamesPlayedInc = 1;
-        console.log(
-          `🎮 Tournament lost. Points awarded: ${points} for ${user._id}`,
-        );
       }
     } else {
       // Normal/Battle games: deduct balance + charge
       balanceChange = -(amount + charge);
       pointsChange = points;
       gamesPlayedInc = 1;
-
-      if (freeGame) {
-        console.log(
-          `🆓 Free game lost. Balance deducted: ${
-            amount + charge
-          }, Points awarded: ${points}, Stats updated for ${user._id}`,
-        );
-      } else {
-        console.log(
-          `💸 Normal game lost. Balance deducted: ${
-            amount + charge
-          }, Points awarded: ${points} for ${user._id}`,
-        );
-      }
     }
   }
 
@@ -606,12 +556,9 @@ export const endGame = async ({
       loserUser;
 
     if (shouldContinueTournament) {
-      console.log('🔄 Continuing tournament to next round...');
 
       if (pendingRequestId) {
-        console.log(
-          `🧹 Cleaning up pendingRequestId: ${pendingRequestId} before continuation`,
-        );
+
         pendingRequests.delete(pendingRequestId);
       }
 
@@ -630,24 +577,15 @@ export const endGame = async ({
       tournamentPhase === TournamentPhase.TIMEOUT
     ) {
       if (pendingRequestId) {
-        console.log(
-          `🧹 Cleaning up pendingRequestId: ${pendingRequestId} on ${tournamentPhase}`,
-        );
         pendingRequests.delete(pendingRequestId);
       }
     } else if (gameType !== GAME_TYPES.TOURNAMENT && pendingRequestId) {
-      console.log(
-        `🧹 Cleaning up pendingRequestId: ${pendingRequestId} for non-tournament game`,
-      );
       pendingRequests.delete(pendingRequestId);
     }
   } catch (err) {
     console.error('❌ Failed to process endGame:', err);
 
     if (pendingRequestId) {
-      console.log(
-        `🧹 Emergency cleanup of pendingRequestId: ${pendingRequestId} due to error`,
-      );
       pendingRequests.delete(pendingRequestId);
     }
   }
@@ -680,17 +618,13 @@ export const endGame = async ({
     ...additionalData,
   };
 
-  console.log('====================', gameState, gameOverState);
-  
+
 
   const allPlayers = Object.keys(gameState.players);
 
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;
 
   if (pendingRequestId) {
-    console.log(
-      `🧹 Final cleanup of pendingRequestId: ${pendingRequestId} before gameState deletion`,
-    );
     pendingRequests.delete(pendingRequestId);
   }
 

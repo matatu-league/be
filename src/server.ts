@@ -75,12 +75,7 @@ wss.on('connection', async (ws: ExtendedWebSocket, req) => {
       req.url || '',
       `http://${req.headers.host || 'localhost'}`,
     );
-
-    console.log(
-      'WebSocket connection established for params:',
-      requestUrl.searchParams.toString(),
-    );
-
+  
     const _id = requestUrl.searchParams.get('_id');
     const country = requestUrl.searchParams.get('country');
     const gameId = requestUrl.searchParams.get('gameId');
@@ -98,7 +93,6 @@ wss.on('connection', async (ws: ExtendedWebSocket, req) => {
     // If we have an ID, we process identification instantly to allow immediate broadcasting.
     // We set ws.isIdentified = true so the subsequent manual 'IDENTIFY' message is skipped.
     if (_id) {
-        console.log(`Auto-identifying connection for ${_id}`);
         // Mark as identified strictly BEFORE calling the handler to prevent race conditions
         // if a message comes in while handler is awaiting DB.
         ws.isIdentified = true;

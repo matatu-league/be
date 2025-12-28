@@ -44,15 +44,8 @@ const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
         }
         pendingRequests.delete(reqId);
         cleanedCount++;
-        console.log(
-          `Cleaned up stale request ${reqId} for user ${userId}: ${reason}`,
-        );
       }
     }
-  }
-
-  if (cleanedCount > 0) {
-    console.log(`Total stale requests cleaned for ${userId}: ${cleanedCount}`);
   }
 
   return cleanedCount;
@@ -76,9 +69,6 @@ const cleanupRequestsBetweenPlayers = (userId: string, opponentId: string) => {
       }
       pendingRequests.delete(reqId);
       cleanedCount++;
-      console.log(
-        `Cleaned up request ${reqId} between ${userId} and ${opponentId}`,
-      );
     }
   }
 
@@ -87,9 +77,6 @@ const cleanupRequestsBetweenPlayers = (userId: string, opponentId: string) => {
 
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const { user, opponent, gameType, tournamentId, stake } = data;
-
-  console.log('A==========',{ user, opponent, gameType, tournamentId, stake });
-  
 
   // 1. Validation & ID Conversion
   if (!user || !user._id || !opponent || !opponent._id) {
@@ -155,15 +142,11 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const userGameId = playerGameMap.get(userId);
   const opponentGameId = playerGameMap.get(opponentId);
 
-  console.log('B==========', playerGameMap);
-
   // --- Handle User's Existing Game ---
   if (userGameId) {
     const userGame = gameStates.get(userGameId);
 
     if (userGame) {
-        console.log(`[GAME_REQUEST_BLOCK] User ${userId} blocked. Active Game: ${userGameId}. Status: ${userGame.status}. GameOverState: ${!!userGame.gameOverState}`);
-
         // For tournament games, allow registering as pending request
         if (gameType === GAME_TYPES.TOURNAMENT) {
           const requestId = generateId();
@@ -200,11 +183,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
               },
             }),
           );
-
-          console.log(
-            `Tournament request ${requestId} registered as pending for user ${userId}. Attached to game ${userGameId}`,
-          );
-
           // Notify opponent
           const toPlayer = clients.get(opponentId);
           if (toPlayer) {
@@ -242,7 +220,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     } else {
       // Orphaned mapping - Map says they are in game, but GameState is missing.
       // This is the ONLY case we auto-cleanup.
-      console.log(`[GAME_REQUEST_CLEANUP] Cleaning up orphaned player mapping for user ${userId} -> ${userGameId}`);
       playerGameMap.delete(userId);
     }
   }
@@ -252,8 +229,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     const opponentGame = gameStates.get(opponentGameId);
 
     if (opponentGame) {
-        console.log(`[GAME_REQUEST_BLOCK] Opponent ${opponentId} blocked. Active Game: ${opponentGameId}. Status: ${opponentGame.status}`);
-
         // For tournament games with opponent busy
         if (gameType === GAME_TYPES.TOURNAMENT) {
           ws.send(
@@ -280,7 +255,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         return;
     } else {
       // Orphaned mapping
-      console.log(`[GAME_REQUEST_CLEANUP] Cleaning up orphaned player mapping for opponent ${opponentId} -> ${opponentGameId}`);
       playerGameMap.delete(opponentId);
     }
   }
@@ -313,28 +287,18 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   // If there's a mutual request, auto-accept it
   if (existingRequest) {
-    console.log(
-      `Mutual request detected! Auto-accepting request ${existingRequest.id}`,
-    );
-
     if (existingRequest.timeout) {
       clearTimeout(existingRequest.timeout);
     }
 
     // Clean up ALL pending requests between these two players before accepting
     const cleanedCount = cleanupRequestsBetweenPlayers(userId, opponentId);
-    console.log(
-      `Cleaned up ${cleanedCount} pending requests between players before auto-accept`,
-    );
-
     await handleGameRequestAccepted({
       ws,
       data: {
         requestId: existingRequest.id,
       },
     });
-
-    console.log(`Auto-accepted mutual request (ID: ${existingRequest.id})`);
     return;
   }
 
@@ -348,7 +312,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       const request = pendingRequests.get(requestId);
       if (request) {
         pendingRequests.delete(requestId);
-        console.log(`Request ${requestId} expired and was cleaned up`);
       }
     }, 10000);
 
@@ -389,6 +352,4 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     tournamentId,
     gameType,
   });
-
-  console.log(`${gameType} game request sent (ID: ${requestId})`);
 };

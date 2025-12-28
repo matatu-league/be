@@ -16,8 +16,6 @@ import User from '../models/User';
 // ===== GET ALL PUBLIC BATTLES =====
 // Returns all public battles (tournaments with levels = 1)
 export const getBattles = async (req, res) => {
-  // const users = await User.find({ isAI: true });
-  // console.log(users);
 
   try {
     const battles = await Tournament.aggregate([

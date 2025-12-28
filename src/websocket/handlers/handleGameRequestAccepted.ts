@@ -100,9 +100,6 @@ export const handleGameRequestAccepted = async ({
     }
 
     pendingRequests.delete(requestId);
-    console.log(
-      `Game rejected: User ${dbUserId} insufficient balance (${dbUser.balance} < ${totalRequired})`,
-    );
     return;
   }
 
@@ -184,9 +181,6 @@ export const handleGameRequestAccepted = async ({
 
         pendingRequests.set(requestId, request);
 
-        console.log(
-          `Tournament request ${requestId} added to game ${userCurrentGameId} as pending`,
-        );
         return;
       }
     }
@@ -223,10 +217,6 @@ export const handleGameRequestAccepted = async ({
           fromPlayer.ws.send(JSON.stringify(response));
           toPlayer.ws.send(JSON.stringify(response));
         }
-
-        console.log(
-          `Tournament request ${requestId} added to game ${opponentCurrentGameId} as pending`,
-        );
         return;
       }
     }
@@ -331,6 +321,4 @@ export const handleGameRequestAccepted = async ({
     default:
       break;
   }
-
-  console.log(`${gameType} game started (Game ID: ${gameState.gameId})`);
 };

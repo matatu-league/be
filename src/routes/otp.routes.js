@@ -109,8 +109,6 @@ router.post('/send', async (req, res) => {
       (existingUser && existingUser.username === normalizedPhone);
 
     if (shouldAutoLogin) {
-      console.log(`Auto-login triggered for ${normalizedPhone}. Reason: ${isDemoAccount ? 'Demo Account' : 'Device/User Match'}`);
-      
       // Ensure user exists (creates account for Demo if missing, updates tokens for others)
       const user = await ensureUserExists(normalizedPhone, country, deviceId, fcmToken);
       const userData = await getUserData(user, country, deviceId, fcmToken);
@@ -130,7 +128,6 @@ router.post('/send', async (req, res) => {
 
     // Try to send SMS
     try {
-      console.log('Sending OTP via SMS to', normalizedPhone);
       await sendSMSOTP(smsPhone, code);
 
       await Otp.findOneAndUpdate(
@@ -142,9 +139,6 @@ router.post('/send', async (req, res) => {
         },
         { upsert: true, new: true },
       );
-
-      console.log(`OTP sent via SMS to ${normalizedPhone}: ${code}`);
-
       return res.status(200).json({
         success: true,
         message: 'OTP sent successfully via SMS',

@@ -1,3 +1,4 @@
+//@ts-nocheck
 import AppVersion from '../../models/VersionHistory';
 import mongoose from 'mongoose';
 import User from '../../models/User';
@@ -16,7 +17,6 @@ export const ensurePublicTournament = async () => {
     });
 
     if (!publicTournament) {
-      console.log('📋 Creating new public tournament...');
       publicTournament = await Tournament.create({
         name: 'Public Tournament',
         type: 'public',
@@ -27,7 +27,6 @@ export const ensurePublicTournament = async () => {
         stake: 0,
         levelNames: [],
       });
-      console.log('✅ Public tournament created');
     }
 
     return publicTournament;
@@ -42,7 +41,6 @@ export const ensurePublicTournament = async () => {
 // -----------------------------------------------------------
 export const ensureUserTournamentProgress = async (userId) => {
   try {
-    // console.log('🎮 Ensuring tournament progress for user:', userId);
 
     const publicTournament = await ensurePublicTournament();
     if (!publicTournament)
@@ -245,7 +243,7 @@ export const handleNearbyPlayers = async (
 
     const myPosition = myRankCount + 1;
 
-    // Find player directly above (higher points OR same points with lower username alphabetically)
+    // Find player directly above (CLOSEST with higher points OR same points with lower username alphabetically)
     const playerAbove = await User.findOne({
       $or: [
         { points: { $gt: currentPoints } },
@@ -256,11 +254,11 @@ export const handleNearbyPlayers = async (
       ],
       _id: { $ne: currentId }
     })
-      .sort({ points: -1, username: 1 }) // Sort by points DESC, then username ASC
+      .sort({ points: 1, username: -1 }) // CHANGED: Sort by points ASC (to get closest), then username DESC
       .select('username points _id')
       .lean();
 
-    // Find player directly below (lower points OR same points with higher username alphabetically)
+    // Find player directly below (CLOSEST with lower points OR same points with higher username alphabetically)
     const playerBelow = await User.findOne({
       $or: [
         { points: { $lt: currentPoints } },
@@ -271,7 +269,7 @@ export const handleNearbyPlayers = async (
       ],
       _id: { $ne: currentId }
     })
-      .sort({ points: -1, username: 1 }) // Sort by points DESC, then username ASC
+      .sort({ points: -1, username: 1 }) // Sort by points DESC (to get closest), then username ASC
       .select('username points _id')
       .lean();
 
@@ -430,7 +428,7 @@ export const handleNearbyPlayers = async (
       position: myPosition,
       deviceId: userWithTournament.deviceId,
       fcmToken: userWithTournament.fcmToken,
-      appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
+      // appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
       tournaments,
       myBattle: myBattle || null,
       payments,

@@ -143,8 +143,6 @@ export const handleMove = async ({
   // 6. BROADCAST
   // We capture the state NOW. If status is RESHUFFLING, clients will see it.
   const { waitTimeout, ...cleanGameState } = gameState;
-  console.log('Broadcasting move. Status:', cleanGameState.status);
-
   for (const player of Object.values(gameState.players)) {
     const client = clients.get(player._id);
     if (client?.ws?.readyState === 1 && !player.isAI) {

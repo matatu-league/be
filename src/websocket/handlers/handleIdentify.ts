@@ -78,10 +78,6 @@ const handleNewUser = (
     },
   });
 
-  console.log(
-    `✅ User ${_id} identified. Balance: ${playerData.balance}`
-  );
-
   // 4. Broadcast to ALL users
   broadcastOnlineUsers();
 };
@@ -167,8 +163,6 @@ export const handleIdentify = async ({
           type: WebSocketMessageType.IDENTIFY,
           data: reconnectData,
         }));
-        
-        console.log(`🔄 User ${_id} reconnected to game ${targetGameId}`);
 
         // --- BROADCAST RECONNECTION TO GAME ---
         // Sends updated full state to all players in the game (including opponent) to ensure sync.
@@ -258,8 +252,6 @@ export const handleIdentify = async ({
         ws,
         message: { type: WebSocketMessageType.IDENTIFY, data: responseData },
       });
-
-      console.log(`⚠️ User ${_id} identified with insufficient balance`);
       broadcastOnlineUsers();
       return;
     }

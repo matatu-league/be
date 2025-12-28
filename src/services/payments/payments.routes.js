@@ -14,17 +14,6 @@ router.get("/validate/:msisdn", validateNumber);
 router.post("/mobile-money", verifyToken, mobileMoneyPay);
 router.post('/webhook', async (req, res) => {
     const { status, message, customer_reference, internal_reference, msisdn, amount, currency, provider, charge } = req.body;
-    console.log('Webhook received:', {
-        status,
-        message,
-        customer_reference,
-        internal_reference,
-        msisdn,
-        amount,
-        currency,
-        provider,
-        charge,
-    });
     if (status.toLowerCase() === 'success') {
         await depositApi({ amount, infoMessage: message, provider, transactionId: internal_reference })
     } else  {

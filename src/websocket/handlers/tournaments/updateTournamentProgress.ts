@@ -344,25 +344,16 @@ export const updateTournamentProgress = async (
   if (removeWinnerTournamentProgress && !isGlobalChampionship) {
     winnerUser.tournamentProgress.splice(winnerTournamentProgressIndex, 1);
     winnerUser.markModified('tournamentProgress');
-    console.log(
-      `✅ Removed completed tournament from winner: ${winnerUser.username}`,
-    );
   } else if (removeWinnerTournamentProgress && isGlobalChampionship) {
-    console.log(
-      `🏆 Global Championship completed by ${winnerUser.username} - keeping in progress`,
-    );
+  
   }
 
   if (removeLoserTournamentProgress && !isGlobalChampionship) {
     loserUser.tournamentProgress.splice(loserTournamentProgressIndex, 1);
     loserUser.markModified('tournamentProgress');
-    console.log(
-      `✅ Removed completed tournament from loser: ${loserUser.username}`,
-    );
+    
   } else if (removeLoserTournamentProgress && isGlobalChampionship) {
-    console.log(
-      `🏆 Global Championship completed by ${loserUser.username} - keeping in progress`,
-    );
+
   }
 
   return {

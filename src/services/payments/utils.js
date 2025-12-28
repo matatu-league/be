@@ -91,7 +91,6 @@ exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
       });
 
       if (user) {
-        console.log('user found via', resolvedUserId ? 'ID' : 'Phone');
 
         // Balance is updated using the resolved ID (or phone if ID missing)
         await updateBalance({
@@ -101,7 +100,6 @@ exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
           repay: true,
         });
 
-        console.log('balance updated');
         const userBalance = Number(user.balance);
         const paymentAmount = Number(amount);
         let message = '';

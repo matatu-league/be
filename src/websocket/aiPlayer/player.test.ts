@@ -128,10 +128,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
 
       const move = await handleAIMove(gameState);
 
-      console.log('===============move=====================');
-      console.log(move);
-      console.log('====================================');
-
       expect(move.cards).toEqual([
         { type: 'DRAW', v: 8, s: 'D' },
         { type: 'PLAY', v: 8, s: 'D' },
@@ -278,8 +274,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
 
       const move = await handleAIMove(gameState);
 
-      console.log('====ccc====', move);
-
       expect(move.activePenaltyCount).toBe(5);
       expect(move.cards).toEqual([
         { type: 'DRAW', v: 8, s: 'D' },
@@ -408,8 +402,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       });
 
       const move = await handleAIMove(gameState);
-
-      console.log('================move==================', move);
 
       expect(move.cards.length).toBe(5);
       expect(move.activePenaltyCount).toBe(0);
@@ -774,8 +766,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
 
       const move = await handleAIMove(gameState);
 
-      console.log(move.cards);
-
       expect(move.cards).toEqual([
         { type: 'PLAY', v: 11, s: 'S' },
         { type: 'PLAY', v: 8, s: 'S' },
@@ -854,8 +844,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       });
 
       const move = await handleAIMove(gameState);
-
-      console.log('=====', move);
 
       expect(move.cards).toEqual([{ type: 'PLAY', v: 11, s: 'S' }]);
     });
@@ -990,10 +978,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
       });
 
       const move = await handleAIMove(gameState);
-
-      console.log('==============move======================');
-      console.log(move);
-      console.log('====================================');
 
       expect(move.cards).toEqual([
         { type: 'PLAY', v: 8, s: 'S' },
@@ -2008,8 +1992,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
 
       const move = await handleAIMove(gameState);
 
-      console.log('=====move====', move);
-
       // Should either play penalty card or draw penalty
       if (move.cards[0].type === 'PLAY') {
         expect([2, 3, 15, 50]).toContain(move.cards[0].v); // Penalty cards, master card, or joker
@@ -2079,7 +2061,6 @@ describe('Matatu AI - handleAIMove Function (Real Implementation)', () => {
 
       const move = await handleAIMove(gameState);
 
-      console.log('=======move===', move);
       expect(move.cards).toEqual([
         { type: 'DRAW', v: 15, s: 'H' },
         { type: 'PLAY', v: 15, s: 'H' },
@@ -2595,8 +2576,6 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
 
     const move = await handleAIMove(gameState);
 
-    console.log('move===', move);
-
     // expect(combos.suitRuns).toHaveLength(0); // Not enough valid in one suit
   });
 
@@ -2617,8 +2596,6 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
     });
 
     const move = await handleAIMove(gameState);
-
-    console.log('====50', move);
 
     expect(move.cards).toEqual([
       // { type: 'PLAY', v: 8, s: 'H' },
@@ -2661,8 +2638,6 @@ describe('Matatu AI - Additional Coverage for Untested Lines', () => {
     });
 
     const move = await handleAIMove(gameState);
-
-    console.log('====ccc====', move);
 
     expect(move.activePenaltyCount).toBe(5);
     expect(move.cards).toEqual([{ type: 'PLAY', v: 50, s: 'R' }]);

@@ -23,7 +23,6 @@ export const handleUpdateStake = ({ ws, data }: HandleIdentifyProps) => {
     if (matchedStake) {
       // Use the full matched object from our server-side source of truth
       client.stake = matchedStake;
-      console.log(`Updated stake for user ${_id} to`, matchedStake);
       broadcastOnlineUsers(ws); // notify all clients
     } else {
       console.warn(`Invalid stake amount received from user ${_id}:`, stake);

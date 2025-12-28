@@ -37,7 +37,6 @@ const getRes = async (ussd, port) => {
   const { data, config } = await axios.post(
     `${deviceUrl}&port=${port}&ussd=${ussd}`,
   );
-  console.log('body', data, config.url);
   return data;
 };
 
@@ -168,9 +167,7 @@ exports.payNow = async (req, res) => {
     // Calculate service charge based on the amount
     const serviceCharge = calculateServiceCharge(amount);
     const totalAmount = amount + serviceCharge;
-
-    console.log(`Amount: ${amount}, Service Charge: ${serviceCharge}, Total: ${totalAmount}`);
-
+    
     // Check if user has a phone number
     if (!user.phoneNumber) {
       return res.status(400).json({
@@ -437,8 +434,6 @@ exports.payNow = async (req, res) => {
       },
     });
 
-    // 9. Process Payment - ONLY send the base amount (not including service charge)
-    console.log('Processing payment...');
 
     const resp1 = await getRes(`*185*1*1%23`, port);
 

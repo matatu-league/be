@@ -34,8 +34,6 @@ export const resetWeeklyRankings = async (): Promise<void> => {
   try {
     const currentWeekStart = getWeekStart();
 
-    // // console.log(`Resetting weekly rankings for week starting ${currentWeekStart.toISOString()}`);
-
     // // Step 1: Get all users
     const users = await User.find().exec();
 
