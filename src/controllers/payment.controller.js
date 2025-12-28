@@ -108,7 +108,7 @@ export const handlePaymentWebhook = async (req, res) => {
       return res.status(200).send('Transaction already processed');
     }
 
-    const transactionType = transaction.type; // 'DEPOSIT' or 'WITHDRAW'
+    const transactionType = transaction.type; // 'BUY' or 'SELL'
     const userID = transaction.userID;
 
     if (status.toLowerCase() === 'success') {
@@ -117,7 +117,7 @@ export const handlePaymentWebhook = async (req, res) => {
       let fbMessage;
 
       // Handle based on transaction type
-      if (transactionType === 'WITHDRAW') {
+      if (transactionType === 'SELL') {
         // Process withdrawal
         result = await withdrawalApi({
           amount,
@@ -134,7 +134,7 @@ export const handlePaymentWebhook = async (req, res) => {
         wsMessage = {
           type: WebSocketMessageType.TRANSACTION_COMPLETED,
           accountId: userID,
-          transactionType: 'WITHDRAW',
+          transactionType: 'SELL',
           amount,
           transactionId: customer_reference,
           timestamp: new Date().toISOString(),
@@ -175,14 +175,14 @@ export const handlePaymentWebhook = async (req, res) => {
         wsMessage = {
           type: WebSocketMessageType.TRANSACTION_COMPLETED,
           accountId: userID,
-          transactionType: 'DEPOSIT',
+          transactionType: 'BUY',
           amount,
           transactionId: customer_reference,
           timestamp: new Date().toISOString(),
           message: `You have added UGX ${amount.toLocaleString()} to your Matatu Wallet`,
           title: "You've got money!",
           data: {
-            type: 'deposit',
+            type: 'buy',
             transactionId: customer_reference,
             newBalance: result.newBalance,
             pointsEarned: result.pointsEarned,
@@ -208,7 +208,7 @@ export const handlePaymentWebhook = async (req, res) => {
       let wsMessage;
       let fbMessage;
 
-      if (transactionType === 'WITHDRAW') {
+      if (transactionType === 'SELL') {
         failureResult = await withdrawalFailed({
           transactionId: customer_reference,
           message,
@@ -223,7 +223,7 @@ export const handlePaymentWebhook = async (req, res) => {
         // WebSocket message for withdrawal failure
         wsMessage = {
           type: WebSocketMessageType.TRANSACTION_FAILED,
-          transactionType: 'WITHDRAW',
+          transactionType: 'SELL',
           transactionId: customer_reference,
           reason: message,
           timestamp: new Date().toISOString(),
@@ -265,14 +265,14 @@ export const handlePaymentWebhook = async (req, res) => {
         // WebSocket message for deposit failure
         wsMessage = {
           type: WebSocketMessageType.TRANSACTION_FAILED,
-          transactionType: 'DEPOSIT',
+          transactionType: 'BUY',
           transactionId: customer_reference,
           reason: message,
           timestamp: new Date().toISOString(),
           message: 'Your payment didnt go through. Try again.',
           title: 'Deposit Failed!',
           data: {
-            type: 'deposit',
+            type: 'buy',
             transactionId: customer_reference,
             reason: message,
           },

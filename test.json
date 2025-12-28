@@ -1,324 +1,283 @@
 {
-    "type": "GAME_OVER",
-    "data": {
-        "gameState": {
-            "gameId": "68f0f527bac02809cf884da2",
-            "players": {
-                "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2": {
-                    "id": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
-                    "_id": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
-                    "hand": [
-                        {
-                            "v": 10,
-                            "s": "S"
-                        },
-                        {
-                            "v": 3,
-                            "s": "C"
-                        },
-                        {
-                            "v": 12,
-                            "s": "D"
-                        },
-                        {
-                            "v": 8,
-                            "s": "D"
-                        },
-                        {
-                            "v": 5,
-                            "s": "D"
-                        },
-                        {
-                            "v": 13,
-                            "s": "D"
-                        },
-                        {
-                            "v": 15,
-                            "s": "H"
-                        }
-                    ],
-                    "username": "swaibu",
-                    "avatar": 5,
-                    "balance": 3777275,
-                    "hasUsedLife": false,
-                    "ready": true,
-                    "stake": {
-                        "charge": 150,
-                        "amount": 5000,
-                        "points": 15
-                    },
-                    "lives": 1,
-                    "status": "PLAYING"
-                },
-                "ai_bot_cipher_002": {
-                    "id": "ai_bot_cipher_002",
-                    "_id": "ai_bot_cipher_002",
-                    "hand": [
-                        {
-                            "v": 2,
-                            "s": "C"
-                        },
-                        {
-                            "v": 5,
-                            "s": "C"
-                        },
-                        {
-                            "v": 5,
-                            "s": "H"
-                        },
-                        {
-                            "v": 2,
-                            "s": "H"
-                        },
-                        {
-                            "v": 6,
-                            "s": "D"
-                        },
-                        {
-                            "v": 50,
-                            "s": "R"
-                        }
-                    ],
-                    "username": "Ainebyona",
-                    "avatar": 48,
-                    "balance": 5332075,
-                    "hasUsedLife": false,
-                    "ready": true,
-                    "stake": {
-                        "charge": 150,
-                        "amount": 5000,
-                        "points": 15
-                    },
-                    "lives": 40,
-                    "status": "PLAYING"
-                }
-            },
-            "status": "GAME_OVER",
-            "userId": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
-            "currentTurn": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
-            "gameType": "TOURNAMENT",
-            "tournamentId": "68ed2c9b63bc2fd2934d2dac",
-            "cuttingCard": {
-                "v": 2,
-                "s": "D"
-            },
-            "deck": [
-                {
-                    "v": 10,
-                    "s": "C"
-                },
-                {
-                    "v": 4,
-                    "s": "H"
-                },
-                {
-                    "v": 7,
-                    "s": "H"
-                },
-                {
-                    "v": 13,
-                    "s": "H"
-                },
-                {
-                    "v": 8,
-                    "s": "S"
-                },
-                {
-                    "v": 4,
-                    "s": "S"
-                },
-                {
-                    "v": 9,
-                    "s": "D"
-                },
-                {
-                    "v": 8,
-                    "s": "C"
-                },
-                {
-                    "v": 6,
-                    "s": "S"
-                },
-                {
-                    "v": 6,
-                    "s": "H"
-                },
-                {
-                    "v": 10,
-                    "s": "D"
-                },
-                {
-                    "v": 10,
-                    "s": "H"
-                },
-                {
-                    "v": 3,
-                    "s": "D"
-                },
-                {
-                    "v": 7,
-                    "s": "S"
-                },
-                {
-                    "v": 15,
-                    "s": "C"
-                },
-                {
-                    "v": 7,
-                    "s": "D"
-                },
-                {
-                    "v": 13,
-                    "s": "S"
-                },
+    "gameId": "68eb75caba2d967fb90d62cc",
+    "players": {
+        "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2": {
+            "id": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
+            "uid": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
+            "hand": [
                 {
                     "v": 15,
                     "s": "S"
                 },
                 {
                     "v": 6,
+                    "s": "D"
+                },
+                {
+                    "v": 9,
+                    "s": "D"
+                },
+                {
+                    "v": 15,
+                    "s": "H"
+                },
+                {
+                    "v": 11,
                     "s": "C"
                 },
                 {
-                    "v": 3,
-                    "s": "S"
-                },
-                {
-                    "v": 2,
+                    "v": 7,
                     "s": "S"
                 },
                 {
                     "v": 8,
-                    "s": "H"
+                    "s": "D"
+                },
+                {
+                    "v": 4,
+                    "s": "C"
                 },
                 {
                     "v": 13,
-                    "s": "C"
-                },
-                {
-                    "v": 12,
-                    "s": "H"
-                },
-                {
-                    "v": 12,
-                    "s": "S"
-                },
-                {
-                    "v": 50,
-                    "s": "B"
-                },
-                {
-                    "v": 11,
-                    "s": "H"
-                },
-                {
-                    "v": 4,
-                    "s": "C"
-                },
-                {
-                    "v": 4,
-                    "s": "D"
-                },
-                {
-                    "v": 11,
-                    "s": "C"
-                },
-                {
-                    "v": 9,
-                    "s": "S"
-                },
-                {
-                    "v": 12,
-                    "s": "C"
-                },
-                {
-                    "v": 11,
-                    "s": "S"
-                },
-                {
-                    "v": 9,
-                    "s": "C"
-                },
-                {
-                    "v": 15,
                     "s": "D"
                 },
                 {
                     "v": 9,
-                    "s": "H"
-                },
-                {
-                    "v": 7,
-                    "s": "C"
-                },
-                {
-                    "v": 11,
-                    "s": "D"
-                },
-                {
-                    "v": 3,
-                    "s": "H"
+                    "s": "S"
                 }
             ],
-            "ready": {},
-            "playedCards": [
+            "username": "swaibu",
+            "avatar": 5,
+            "balance": 3657250,
+            "hasUsedLife": false,
+            "ready": true,
+            "stake": {
+                "amount": 25,
+                "charge": 0,
+                "points": 1
+            },
+            "lives": 0,
+            "status": "PLAYING"
+        },
+        "ai_bot_nova_001": {
+            "id": "ai_bot_nova_001",
+            "uid": "ai_bot_nova_001",
+            "hand": [
+                {
+                    "v": 10,
+                    "s": "D"
+                },
                 {
                     "v": 5,
-                    "s": "S"
+                    "s": "C"
+                },
+                {
+                    "v": 15,
+                    "s": "C"
                 }
             ],
-            "currentCard": {
-                "type": "PLAY",
-                "v": 5,
-                "s": "S"
-            },
-            "chosenSuit": "",
-            "createdAt": "2025-10-16T13:37:43.176Z",
+            "username": "Sheilah",
+            "avatar": 8,
+            "balance": 1631350,
+            "hasUsedLife": false,
+            "ready": true,
             "stake": {
-                "charge": 150,
-                "amount": 5000,
-                "points": 15
+                "amount": 25,
+                "charge": 0,
+                "points": 1
             },
-            "activePenaltyCount": 0,
-            "isBattle": false,
-            "actions": [],
-            "lastActionAt": 1760621876778,
-            "turnExpiresAt": 1760621911777,
-            "currentTimeoutId": null,
-            "gameOverState": {
-                "winner": "ai_bot_cipher_002",
-                "loser": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
-                "reason": "TIMEOUT",
-                "stake": {
-                    "charge": 150,
-                    "amount": 5000,
-                    "points": 15
-                },
-                "loserStake": null,
-                "isNoShowScenario": false,
-                "winnerUsedLife": false,
-                "loserUsedLife": false,
-                "gameType": "TOURNAMENT",
-                "tournamentData": {
-                    "id": "68ed2c9b63bc2fd2934d2dac",
-                    "name": "Test",
-                    "levels": 1,
-                    "grandPrize": {
-                        "type": "coins",
-                        "value": 10000
-                    }
-                },
-                "tournamentCompleted": true,
-                "grandPrizeAwarded": true,
-                "winnerNewLevel": null,
-                "loserResetToLevel": 1,
-                "currentScores": {
-                    "ai_bot_cipher_002": 2,
-                    "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2": 0
-                },
-                "isMatchComplete": true,
-                "matchWinner": "ai_bot_cipher_002"
-            }
+            "lives": 40,
+            "status": "PLAYING"
         }
-    }
+    },
+    "status": "GAME_OVER",
+    "userId": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
+    "currentTurn": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
+    "gameType": "NORMAL",
+    "cuttingCard": {
+        "v": 6,
+        "s": "H"
+    },
+    "deck": [
+        {
+            "v": 7,
+            "s": "C"
+        },
+        {
+            "v": 5,
+            "s": "S"
+        },
+        {
+            "v": 50,
+            "s": "R"
+        },
+        {
+            "v": 2,
+            "s": "S"
+        },
+        {
+            "v": 7,
+            "s": "D"
+        },
+        {
+            "v": 4,
+            "s": "S"
+        },
+        {
+            "v": 6,
+            "s": "S"
+        },
+        {
+            "v": 9,
+            "s": "C"
+        },
+        {
+            "v": 11,
+            "s": "S"
+        },
+        {
+            "v": 12,
+            "s": "S"
+        },
+        {
+            "v": 10,
+            "s": "S"
+        },
+        {
+            "v": 8,
+            "s": "H"
+        },
+        {
+            "v": 7,
+            "s": "H"
+        },
+        {
+            "v": 2,
+            "s": "C"
+        },
+        {
+            "v": 11,
+            "s": "D"
+        },
+        {
+            "v": 9,
+            "s": "H"
+        },
+        {
+            "v": 50,
+            "s": "B"
+        },
+        {
+            "v": 4,
+            "s": "D"
+        },
+        {
+            "v": 5,
+            "s": "D"
+        },
+        {
+            "v": 4,
+            "s": "H"
+        },
+        {
+            "v": 11,
+            "s": "H"
+        },
+        {
+            "v": 2,
+            "s": "H"
+        },
+        {
+            "v": 15,
+            "s": "D"
+        },
+        {
+            "v": 10,
+            "s": "H"
+        },
+        {
+            "v": 2,
+            "s": "D"
+        },
+        {
+            "v": 8,
+            "s": "C"
+        },
+        {
+            "v": 3,
+            "s": "C"
+        },
+        {
+            "v": 3,
+            "s": "D"
+        },
+        {
+            "v": 6,
+            "s": "C"
+        },
+        {
+            "v": 12,
+            "s": "D"
+        },
+        {
+            "v": 13,
+            "s": "S"
+        },
+        {
+            "v": 12,
+            "s": "H"
+        }
+    ],
+    "ready": [],
+    "playedCards": [
+        {
+            "v": 12,
+            "s": "C"
+        },
+        {
+            "v": 10,
+            "s": "C"
+        },
+        {
+            "v": 13,
+            "s": "C"
+        },
+        {
+            "v": 13,
+            "s": "H"
+        },
+        {
+            "v": 5,
+            "s": "H"
+        },
+        {
+            "v": 3,
+            "s": "H"
+        },
+        {
+            "v": 3,
+            "s": "S"
+        },
+        {
+            "v": 8,
+            "s": "S"
+        }
+    ],
+    "currentCard": {
+        "v": 8,
+        "s": "S"
+    },
+    "chosenSuit": "",
+    "createdAt": "2025-10-12T09:32:58.505Z",
+    "stake": {
+        "amount": 25,
+        "charge": 0,
+        "points": 1
+    },
+    "activePenaltyCount": 0,
+    "isBattle": false,
+    "actions": [],
+    "lastActionAt": 1760261672353,
+    "turnExpiresAt": 1760261707353,
+    "currentTimeoutId": null
 }

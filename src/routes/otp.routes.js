@@ -36,7 +36,7 @@ const ensureUserExists = async (normalizedPhone, country, deviceId, fcmToken) =>
       accountId: newAccountId,
       username: `Player_${newAccountId}`,
       phoneNumber: normalizedPhone,
-      balance: 1000,
+      balance: 500,
       country: country || 'US',
       deviceId: deviceId || '',
       fcmToken: fcmToken || '',

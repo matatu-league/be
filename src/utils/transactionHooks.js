@@ -5,7 +5,7 @@ export const depositApi = async ({
   amount,
   provider,
   transactionId,
-  type = 'DEPOSIT',
+  type = 'BUY',
   metadata = {},
 }) => {
   try {
@@ -18,7 +18,9 @@ export const depositApi = async ({
 
     // Check if already processed (SUCCESS or FAILED)
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(`⚠️ Transaction ${transactionId} already processed with status: ${transaction.status}`);
+      console.log(
+        `⚠️ Transaction ${transactionId} already processed with status: ${transaction.status}`,
+      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -29,7 +31,7 @@ export const depositApi = async ({
     // Calculate points based on deposit amount (only for regular deposits)
     let points = 0;
 
-    if (type === 'DEPOSIT') {
+    if (type === 'BUY') {
       points = 1;
 
       // Additional points for larger deposits
@@ -52,7 +54,9 @@ export const depositApi = async ({
     );
 
     if (!updatedTransaction) {
-      console.log(`⚠️ Transaction ${transactionId} was already processed by another request`);
+      console.log(
+        `⚠️ Transaction ${transactionId} was already processed by another request`,
+      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -76,7 +80,9 @@ export const depositApi = async ({
       throw new Error('User not found');
     }
 
-    console.log(`✅ Deposit processed: ${transactionId} - Amount: ${amount} - Points: ${points}`);
+    console.log(
+      `✅ Deposit processed: ${transactionId} - Amount: ${amount} - Points: ${points}`,
+    );
 
     return {
       ...updatedTransaction.toObject(),
@@ -90,7 +96,7 @@ export const depositApi = async ({
     // Only mark as failed if not already processed
     await Transaction.findOneAndUpdate(
       { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } },
-      { status: 'FAILED' }
+      { status: 'FAILED' },
     );
 
     throw error;
@@ -108,7 +114,9 @@ export const depositFailed = async ({ transactionId, provider, message }) => {
 
     // Check if already processed
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(`⚠️ Transaction ${transactionId} already marked as ${transaction.status}`);
+      console.log(
+        `⚠️ Transaction ${transactionId} already marked as ${transaction.status}`,
+      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -167,7 +175,9 @@ export const withdrawalApi = async ({
 
     // Check if already processed
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(`⚠️ Withdrawal ${transactionId} already processed with status: ${transaction.status}`);
+      console.log(
+        `⚠️ Withdrawal ${transactionId} already processed with status: ${transaction.status}`,
+      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -202,7 +212,9 @@ export const withdrawalApi = async ({
     );
 
     if (!updatedTransaction) {
-      console.log(`⚠️ Withdrawal ${transactionId} was already processed by another request`);
+      console.log(
+        `⚠️ Withdrawal ${transactionId} was already processed by another request`,
+      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -210,7 +222,9 @@ export const withdrawalApi = async ({
       };
     }
 
-    console.log(`✅ Withdrawal processed: ${transactionId} - Amount: ${amount}`);
+    console.log(
+      `✅ Withdrawal processed: ${transactionId} - Amount: ${amount}`,
+    );
 
     // Note: Balance deduction should happen at withdrawal request time, not here
     // Uncomment below if balance should be deducted at SUCCESS confirmation
@@ -231,7 +245,7 @@ export const withdrawalApi = async ({
     // Only mark as failed if not already processed
     await Transaction.findOneAndUpdate(
       { transactionId, status: { $nin: ['SUCCESS', 'FAILED'] } },
-      { status: 'FAILED' }
+      { status: 'FAILED' },
     );
 
     throw error;
@@ -256,7 +270,9 @@ export const withdrawalFailed = async ({
 
     // Check if already processed
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(`⚠️ Withdrawal ${transactionId} already marked as ${transaction.status}`);
+      console.log(
+        `⚠️ Withdrawal ${transactionId} already marked as ${transaction.status}`,
+      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,

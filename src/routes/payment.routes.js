@@ -12,10 +12,10 @@ const router = express.Router();
 
 export const transactionTypeMiddleware = async (req, res, next) => {
   switch (req.body.type?.toLowerCase()) {
-    case 'deposit':
+    case 'buy':
       req.controller = processDeposit;
       break;
-    case 'withdraw':
+    case 'sell':
       req.controller = withdrawMoney;
       break;
     default:

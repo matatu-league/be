@@ -33,7 +33,7 @@ exports.mobileMoneyPay = async (req, res) => {
             msisdn,
             charge: 0,
             status: "PENDING",
-            type: "DEPOSIT",
+            type: 'BUY',
             createdAt: Date.now(),
           });
         return res.status(200).send({ status: 200, data })

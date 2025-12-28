@@ -16,11 +16,10 @@ import {
 } from '../models/GameSession';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers'; 
 
-// ⚡️ HEARTBEAT CONFIGURATION
-const PING_INTERVAL = 2000; // Reduced for faster detection
-const PONG_TIMEOUT = 6000; // Slightly more lenient (3 pings worth)
-const MAX_PING_FAILURES = 3;
-const RECONNECT_GRACE_PERIOD = 30000; // 30 seconds to reconnect
+const PING_INTERVAL = 3000;        // Ping every 3 seconds
+const PONG_TIMEOUT = 9000;         // Allow 3 missed pings
+const MAX_PING_FAILURES = 3;       // Strike-based disconnect
+const RECONNECT_GRACE_PERIOD = 30000; // 30s to reconnect
 
 let pingInterval: NodeJS.Timeout | null = null;
 

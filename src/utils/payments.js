@@ -13,7 +13,7 @@ const BASE_URL = 'https://payments.relworx.com/api/mobile-money';
 const CURRENCY = 'UGX';
 
 const TRANSACTION_TYPES = {
-  DEPOSIT: 'DEPOSIT',
+  DEPOSIT: 'BUY',
   WITHDRAWAL: 'WITHDRAWAL',
   TRANSFER: 'TRANSFER',
   PAYMENT: 'PAYMENT',
@@ -140,9 +140,8 @@ export const mobileMoneyPayment = async (
       msisdn,
       amount,
       meta,
-      type: 'DEPOSIT',
+      type: 'BUY',
     });
-
 
     // Request payment from mobile money
     const response = await axios.post(
@@ -215,7 +214,6 @@ export const sendPayment = async (
     if (!msisdn) {
       throw new Error('Invalid phone number');
     }
-
 
     // Create pending transaction
     await createPendingTransaction({

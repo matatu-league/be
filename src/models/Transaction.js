@@ -17,8 +17,8 @@ const transactionSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['DEPOSIT', 'WITHDRAWAL', 'TRANSFER', 'THEME_PURCHASE'],
-      default: 'DEPOSIT',
+      enum: ['BUY', 'WITHDRAWAL', 'TRANSFER', 'THEME_PURCHASE'],
+      default: 'BUY',
     },
     meta: {
       type: mongoose.Schema.Types.Mixed,
