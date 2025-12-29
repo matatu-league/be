@@ -80,6 +80,9 @@ wss.on('connection', async (ws: ExtendedWebSocket, req) => {
     const country = requestUrl.searchParams.get('country');
     const gameId = requestUrl.searchParams.get('gameId');
 
+    console.log('==========',{ _id, country, gameId });
+    
+
     // Initialize basic properties
     ws._id = _id || undefined;
     ws.isAlive = true;

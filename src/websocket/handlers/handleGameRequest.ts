@@ -102,9 +102,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const userId = String(user._id);
   const opponentId = String(opponent._id);
 
-  // Clean up any stale requests for both players first
-  cleanupStaleRequests(userId);
-  cleanupStaleRequests(opponentId);
+  // [CHANGE] Removed cleanupStaleRequests from here to prevent deleting potential matches
 
   // 2. Balance Validation
   let requiredAmount = stake.amount;
@@ -120,6 +118,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
 
   if (userHasInsufficientBalance) {
+    // Optional: Clean up here since the request failed
+    cleanupStaleRequests(userId);
     ws.send(
       JSON.stringify({
         type: 'ERROR',
@@ -134,6 +134,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
 
   if (opponentHasInsufficientBalance) {
+    // Optional: Clean up here since the request failed
+    cleanupStaleRequests(opponentId);
     ws.send(
       JSON.stringify({
         type: 'ERROR',
@@ -215,6 +217,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }
 
       // For non-tournament games, REJECT STRICTLY
+      cleanupStaleRequests(userId); // Cleanup
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -255,6 +258,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }
 
       // For non-tournament games, REJECT STRICTLY
+      cleanupStaleRequests(opponentId); // Cleanup
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -276,16 +280,21 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   // 4. Mutual Request Check (Auto-Accept)
   let existingRequest = null;
+  
+  // [CHANGE] Robust handling for Tournament ID (handle 0 vs null)
+  const currentTournamentId = (tournamentId !== undefined && tournamentId !== null) 
+    ? String(tournamentId) 
+    : '';
+
   for (const [reqId, request] of pendingRequests.entries()) {
     // Ensure strict string comparison for stored requests
     const requestUserId = String(request.user._id);
     const requestOpponentId = String(request.opponent._id);
 
-    // Normalize tournament IDs for comparison (handle null/undefined)
-    const requestTournamentId = request.tournamentId
+    // [CHANGE] Robust handling for Stored Tournament ID
+    const requestTournamentId = (request.tournamentId !== undefined && request.tournamentId !== null)
       ? String(request.tournamentId)
       : '';
-    const currentTournamentId = tournamentId ? String(tournamentId) : '';
 
     if (
       requestUserId === opponentId &&
@@ -310,6 +319,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     // Clean up OTHER pending requests between these players
     // BUT exclude the one we're about to accept
     cleanupRequestsBetweenPlayers(userId, opponentId, existingRequest.id);
+    
+    // [CHANGE] Now that we secured the match, we can clean up other stale requests
+    cleanupStaleRequests(userId);
+    cleanupStaleRequests(opponentId);
 
     // Now accept the request (handleGameRequestAccepted will handle its own cleanup)
     await handleGameRequestAccepted({
@@ -320,6 +333,11 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     });
     return;
   }
+
+  // [CHANGE] If no mutual match found, NOW we clean up stale requests
+  // This ensures we don't clean up a request that was about to match
+  cleanupStaleRequests(userId);
+  cleanupStaleRequests(opponentId);
 
   // 5. Create New Request
   const toPlayer = clients.get(opponentId);

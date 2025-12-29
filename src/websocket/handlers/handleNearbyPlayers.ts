@@ -422,6 +422,7 @@ export const handleNearbyPlayers = async (
     // -----------------------------------------------------------
     const response = {
       _id: userWithTournament._id,
+      accountId: userWithTournament.accountId,
       username: userWithTournament.username,
       avatar: userWithTournament.avatar,
       phoneNumber: userWithTournament.phoneNumber,
@@ -431,7 +432,7 @@ export const handleNearbyPlayers = async (
       position: myPosition,
       deviceId: userWithTournament.deviceId,
       fcmToken: userWithTournament.fcmToken,
-      // appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
+      appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
       tournaments,
       myBattle: myBattle || null,
       payments,
