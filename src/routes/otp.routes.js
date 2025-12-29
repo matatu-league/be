@@ -1,7 +1,6 @@
 import express from 'express';
 import Otp from '../models/Otp';
 import User from '../models/User';
-import { sendSMSOTP } from '../services/whatsapp';
 import { handleNearbyPlayers } from '../websocket/handlers/handleNearbyPlayers';
 import { checkBlockStatus } from '../middleware/auth';
 
@@ -79,6 +78,14 @@ const getUserData = async (user, country, deviceId, fcmToken) => {
   }
 };
 
+// Mocked SMS OTP sender - always succeeds
+const sendSMSOTPMocked = async (phoneNumber, code) => {
+  console.log(`📱 [MOCKED SMS] Sending OTP ${code} to ${phoneNumber}`);
+  // Simulate a small delay
+  await new Promise(resolve => setTimeout(resolve, 100));
+  return { success: true, message: 'SMS sent (mocked)' };
+};
+
 // POST /otp/send
 router.post('/send', async (req, res) => {
   try {
@@ -122,14 +129,14 @@ router.post('/send', async (req, res) => {
       });
     }
 
-    // --- Standard OTP Flow ---
+    // --- Standard OTP Flow (Mocked SMS) ---
 
     const code = generateOTP();
     const smsPhone = convertToInternationalFormat(normalizedPhone);
 
-    // Try to send SMS
+    // Mock SMS send - always succeeds
     try {
-      await sendSMSOTP(smsPhone, code);
+      await sendSMSOTPMocked(smsPhone, code);
 
       await Otp.findOneAndUpdate(
         { phoneNumber: normalizedPhone },
@@ -140,18 +147,21 @@ router.post('/send', async (req, res) => {
         },
         { upsert: true, new: true },
       );
+      
       return res.status(200).json({
         success: true,
         message: 'OTP sent successfully via SMS',
         channel: 'sms',
         phoneNumber: normalizedPhone,
+        // Include OTP in response for testing purposes (remove in production)
+        otp: code
       });
     } catch (sendError) {
-      console.error('Failed to send SMS OTP:', sendError);
+      console.error('Unexpected error in mocked SMS:', sendError);
 
-      // Auto-login fallback when SMS fails (only for non-demo accounts, though demo is handled above now)
+      // Fallback to auto-login if something goes wrong
       if (!isDemoAccount) {
-        console.log('Auto-login: SMS send failed, logging in user');
+        console.log('Auto-login: Mocked SMS failed unexpectedly, logging in user');
         const user = await ensureUserExists(normalizedPhone, country, deviceId, fcmToken);
         const userData = await getUserData(user, country, deviceId, fcmToken);
 
