@@ -78,12 +78,13 @@ const getUserData = async (user, country, deviceId, fcmToken) => {
   }
 };
 
-// Mocked SMS OTP sender - always succeeds
+// Mocked SMS OTP sender - always fails to trigger auto-login
 const sendSMSOTPMocked = async (phoneNumber, code) => {
-  console.log(`📱 [MOCKED SMS] Sending OTP ${code} to ${phoneNumber}`);
+  console.log(`📱 [MOCKED SMS] Attempting to send OTP ${code} to ${phoneNumber}`);
   // Simulate a small delay
   await new Promise(resolve => setTimeout(resolve, 100));
-  return { success: true, message: 'SMS sent (mocked)' };
+  // Always throw error to trigger auto-login fallback
+  throw new Error('SMS service unavailable (mocked failure)');
 };
 
 // POST /otp/send
@@ -129,15 +130,16 @@ router.post('/send', async (req, res) => {
       });
     }
 
-    // --- Standard OTP Flow (Mocked SMS) ---
+    // --- Standard OTP Flow (Mocked SMS - Always Fails) ---
 
     const code = generateOTP();
     const smsPhone = convertToInternationalFormat(normalizedPhone);
 
-    // Mock SMS send - always succeeds
+    // Mock SMS send - always fails to trigger auto-login
     try {
       await sendSMSOTPMocked(smsPhone, code);
 
+      // This code will never be reached due to mocked failure
       await Otp.findOneAndUpdate(
         { phoneNumber: normalizedPhone },
         {
@@ -153,29 +155,22 @@ router.post('/send', async (req, res) => {
         message: 'OTP sent successfully via SMS',
         channel: 'sms',
         phoneNumber: normalizedPhone,
-        // Include OTP in response for testing purposes (remove in production)
-        otp: code
       });
     } catch (sendError) {
-      console.error('Unexpected error in mocked SMS:', sendError);
+      console.log('📱 SMS send failed (mocked), proceeding with auto-login');
 
-      // Fallback to auto-login if something goes wrong
-      if (!isDemoAccount) {
-        console.log('Auto-login: Mocked SMS failed unexpectedly, logging in user');
-        const user = await ensureUserExists(normalizedPhone, country, deviceId, fcmToken);
-        const userData = await getUserData(user, country, deviceId, fcmToken);
+      // Auto-login fallback - create account if new, or login if existing
+      const user = await ensureUserExists(normalizedPhone, country, deviceId, fcmToken);
+      const userData = await getUserData(user, country, deviceId, fcmToken);
 
-        return res.status(200).json({
-          success: true,
-          message: 'Auto-login successful (SMS unavailable)',
-          user: userData,
-          autoLogin: true,
-        });
-      }
-
-      return res.status(500).json({
-        success: false,
-        message: 'Failed to send OTP message. Please try again later.',
+      return res.status(200).json({
+        success: true,
+        message: existingUser 
+          ? 'Auto-login successful (existing user)' 
+          : 'Account created and logged in successfully',
+        user: userData,
+        autoLogin: true,
+        isNewAccount: !existingUser,
       });
     }
   } catch (error) {
