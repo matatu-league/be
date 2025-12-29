@@ -47,16 +47,17 @@ export const processDeposit = async (req, res) => {
 
 export const withdrawMoney = async (req, res) => {
   try {
-    const { amount } = req.body;
+    const {_id, amount } = req.body;
 
-    const data = await sendPayment(req.user._id, {
+    const data = await sendPayment(_id, {
       amount,
     });
     return res.status(200).send({ status: 200, data });
   } catch (error) {
+
     return res
       .status(422)
-      .send({ status: 422, error: 'Unable to process your transaction' });
+      .send({ status: 422, error: 'Unable to process your transaction99' });
   }
 };
 
@@ -69,6 +70,8 @@ export const checkBalance = async (req, res) => {
     });
     return res.status(200).send({ status: 200, data });
   } catch (error) {
+    
+    
     return res
       .status(422)
       .send({ status: 422, error: 'Unable to process your transaction' });
