@@ -34,6 +34,7 @@ const ensureUserExists = async (normalizedPhone, country, deviceId, fcmToken) =>
     const newAccountId = generateAccountId();
     user = await User.create({
       accountId: newAccountId,
+      uid: Date.now().toString(),
       username: `Player_${newAccountId}`,
       phoneNumber: normalizedPhone,
       balance: 500,

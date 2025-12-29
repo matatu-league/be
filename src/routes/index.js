@@ -18,6 +18,8 @@ import referralRoutes from './referral.routes';
 import WeeklyRanking from '../models/WeeklyRanking';
 import GameSession from '../models/GameSession';
 import otpRoutes from './otp.routes';
+import fs from 'fs';
+import path from 'path';
 
 const router = express.Router();
 
@@ -65,97 +67,148 @@ router.get("/ranking/:weekStart", async (req, res) => {
   }
 });
 
-router.get('/test', async (req, res) => {
-  // const res = await axios.post(
-  //   `${process.env.SMS_URL}&recipients=${sms.to}&port=${
-  //     sms.to.match(/25675|25670|25674|256200/) ? 8 : 1
-  //   }&sms=${sms.message}`,
-  // );
-
-  // export const sendMoMoExchangeSMS = async (req, res) => {
+router.post('/send-bonus-sms', async (req, res) => {
   try {
-    // Fetch users that have a valid phone number
-    const users = await User.find(
-      {
-        phoneNumber: {
-          $exists: true,
-          $ne: '',
-          $nin: ['+1234567893'],
-        },
-        gamesPlayed: { $gte: 5 },
-        balance: { $gt: 3000 },
+    const BONUS_AMOUNT = 1000;
+    const EXCLUDED_PHONES = ['0752652385', '0773498502'];
+    const TESTING_PHONES = ['0770383841', '0766389284'];
+    const TWO_DAYS_AGO = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+
+    // Fetch eligible users
+    const users = await User.find({
+      phoneNumber: {
+        $exists: true,
+        $ne: '',
+        $nin: [...EXCLUDED_PHONES, '+1234567893'],
       },
-      {
-        username: 1,
-        phoneNumber: 1,
-        balance: 1,
-        _id: 0,
+      $or: [
+        {
+          // Testing numbers - no restrictions
+          phoneNumber: { $in: TESTING_PHONES }
+        },
+        {
+          // Regular users with restrictions
+          lastPlayed: { $gte: TWO_DAYS_AGO },
+          isAI: { $ne: true }
+        }
+      ]
+    }).select('username phoneNumber balance lastPlayed isAI');
+
+    console.log(`Found ${users.length} eligible users for bonus SMS`);
+
+    const results = {
+      total: users.length,
+      successful: [],
+      failed: [],
+      testing: []
+    };
+
+    // Process each user independently
+    for (let i = 0; i < users.length; i++) {
+      const user = users[i];
+      const isTesting = TESTING_PHONES.includes(user.phoneNumber);
+      
+      try {
+        // Add bonus to user balance
+        user.balance += BONUS_AMOUNT;
+        await user.save();
+
+        // Format balance with commas
+        const formattedBalance = user.balance.toLocaleString('en-US');
+
+        // Prepare SMS message
+        const message = `You have received a ${BONUS_AMOUNT.toLocaleString('en-US')} UGX bonus on your Matatu League wallet 🎉. New balance: UGX ${formattedBalance}. Withdraw any time. Open the app now: https://bit.ly/_matatu`;
+
+        // Send SMS
+        await sendMessage(
+          {
+            to: [user.phoneNumber],
+            message: message
+          },
+          8
+        );
+
+        const resultData = {
+          username: user.username,
+          phoneNumber: user.phoneNumber,
+          oldBalance: user.balance - BONUS_AMOUNT,
+          newBalance: user.balance,
+          timestamp: new Date().toISOString(),
+          isTesting: isTesting
+        };
+
+        if (isTesting) {
+          results.testing.push(resultData);
+          console.log(`✅ [TEST] Sent bonus SMS to ${user.username} (${user.phoneNumber}) - ${i + 1}/${users.length}`);
+        } else {
+          results.successful.push(resultData);
+          console.log(`✅ Sent bonus SMS to ${user.username} (${user.phoneNumber}) - ${i + 1}/${users.length}`);
+        }
+
+        // Small delay between sends to avoid overwhelming the SMS service
+        if (i < users.length - 1) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+
+      } catch (error) {
+        console.error(`❌ Failed to send bonus SMS to ${user.username}:`, error.message);
+        
+        // Rollback balance if SMS failed
+        try {
+          user.balance -= BONUS_AMOUNT;
+          await user.save();
+        } catch (rollbackError) {
+          console.error(`⚠️ Failed to rollback balance for ${user.username}:`, rollbackError.message);
+        }
+
+        results.failed.push({
+          username: user.username,
+          phoneNumber: user.phoneNumber,
+          balance: user.balance,
+          error: error.message,
+          timestamp: new Date().toISOString(),
+          isTesting: isTesting
+        });
       }
-    );
-    
-
-    // Extract phone numbers into an array
-    const phoneNumbers = users.map((u) => u.phoneNumber);
-
-    console.log('Phone numbers:', phoneNumbers.length, phoneNumbers);
-
-    // Split phone numbers into batches of 5
-    const batchSize = 50;
-    const batches = [];
-    for (let i = 0; i < phoneNumbers.length; i += batchSize) {
-      batches.push(phoneNumbers.slice(i, i + batchSize));
     }
 
-    console.log(
-      `Sending ${batches.length} batches of up to ${batchSize} messages`,
-    );
+    // Write failed sends to JSON file
+    if (results.failed.length > 0) {
+      const logsDir = path.join(__dirname, '../logs');
+      if (!fs.existsSync(logsDir)) {
+        fs.mkdirSync(logsDir, { recursive: true });
+      }
 
-    // Send batches with 1 minute cooldown between each batch
-    const results = [];
-    // for (let i = 0; i < batches.length; i++) {
-    //   const batch = batches[i];
-
-    //   console.log(
-    //     `Sending batch ${i + 1}/${batches.length} with ${
-    //       batch.length
-    //     } recipients`,
-    //   );
-
-    //   try {
-    //     const result = await sendMessage(
-    //       {
-    //         to: batch,
-    //         message:
-    //           'You’re now eligible to widraw your matatu league coins via MoMo! 🎉\nLink: coinflex.up.railway.app\nLogin with your MATATU LEAGUE account Details.',
-    //       },
-    //       8, // your app ID / sender ID
-    //     );
-    //     results.push({ batch: i + 1, success: true, count: batch.length });
-    //   } catch (error) {
-    //     console.error(`Error sending batch ${i + 1}:`, error);
-    //     results.push({ batch: i + 1, success: false, error: error.message });
-    //   }
-
-    //   // Wait 60 seconds before sending next batch (except for the last batch)
-    //   if (i < batches.length - 1) {
-    //     console.log(`Waiting 60 seconds before next batch...`);
-    //     await new Promise((resolve) => setTimeout(resolve, 60000));
-    //   }
-    // }
+      const failedLogsPath = path.join(logsDir, `failed-bonus-sms-${Date.now()}.json`);
+      fs.writeFileSync(
+        failedLogsPath,
+        JSON.stringify(results.failed, null, 2),
+        'utf8'
+      );
+      console.log(`📝 Failed sends logged to: ${failedLogsPath}`);
+    }
 
     return res.status(200).json({
       success: true,
-      totalRecipients: phoneNumbers.length,
-      totalBatches: batches.length,
-      batchSize: batchSize,
-      results: phoneNumbers,
-      message: 'SMS batches sent with cooldown',
+      summary: {
+        total: results.total,
+        successful: results.successful.length,
+        failed: results.failed.length,
+        testing: results.testing.length
+      },
+      results: results,
+      message: `Bonus SMS campaign completed. ${results.successful.length + results.testing.length}/${results.total} sent successfully (${results.testing.length} testing numbers).`
     });
+
   } catch (error) {
-    console.error('Error fetching phone numbers:', error);
-    res.status(500).json({ success: false, error: 'Failed to send messages' });
+    console.error('Error in bonus SMS campaign:', error);
+    return res.status(500).json({ 
+      success: false, 
+      error: 'Failed to execute bonus SMS campaign',
+      details: error.message 
+    });
   }
-  return res.send('Test notification sent');
 });
+
 
 export default router;

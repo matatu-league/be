@@ -52,6 +52,7 @@ const DEFAULT_THEMES = [
 const userSchema = new mongoose.Schema(
   {
     accountId: { type: Number, required: true, unique: true },
+    uid: { type: String, required: true, unique: true },
     username: { type: String, required: true, unique: true },
     email: { type: String, default: '' },
     photoURL: { type: String, default: null },
