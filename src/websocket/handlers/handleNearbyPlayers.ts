@@ -376,10 +376,9 @@ export const handleNearbyPlayers = async (
     const isRestrictedNumber = phoneNumber === '0712345678';
     const hasPlayedEnough = gamesPlayed >= 5;
     const hasRealisticWinRate = winRate <= 85;
-    const hasValidCountry = !country || country === 'UG'; // Allow if country is undefined or 'UG'
+    // const hasValidCountry = !country || country === 'UG'; // Allow if country is undefined or 'UG'
 
     const canWithdraw =
-      hasValidCountry &&
       !isBlocked &&
       !isRestrictedNumber &&
       hasPlayedEnough &&

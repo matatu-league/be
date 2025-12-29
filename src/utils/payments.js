@@ -8,7 +8,7 @@ import { sendMessage } from '../services/payments/sms';
 // ============================================================================
 
 const API_KEY = 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
-const ACCOUNT_NO = 'REL0309E04069';
+const ACCOUNT_NO = 'REL30D14C8768';
 const BASE_URL = 'https://payments.relworx.com/api/mobile-money';
 const CURRENCY = 'UGX';
 
