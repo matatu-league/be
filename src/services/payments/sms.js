@@ -20,6 +20,11 @@ export const sendMessage = async (sms) => {
   const requests = [];
 
   if (port5.length > 0) {
+    console.log('====================');
+    console.log('Sending SMS via port 5');
+    console.log('Recipients:', port5);
+    console.log('Message:', sms.message);
+
     requests.push(
       axios.post(
         `${process.env.SMS_URL}&recipients=${port5.join(

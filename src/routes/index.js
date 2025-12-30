@@ -6,7 +6,6 @@ import prizesRoutes from './prizes.routes';
 import tournamentRoutes from './tournament.routes';
 import battleRoutes from './battle.routes';
 import { verifyToken } from '../middleware/auth';
-// import { sendPushNotification } from '../utils/pushNotifications';
 import { sendGameRequestNotification } from '../firebase/notifications';
 import Versions from './version';
 import themes from './theme.routes';
@@ -45,14 +44,14 @@ router.get("/ranking/:weekStart", async (req, res) => {
 
     const users = await User.find({
       updatedAt: { $gte: start, $lte: end },
-      position: { $ne: 0 }, // 🔥 Skip users with position 0
+      position: { $ne: 0 },
       balance: { 
-        $gt: 5000,  // 🔥 Greater than 5000
-        $lte: 10000 // 🔥 Less than or equal to 10000 (not greater than 10000)
+        $gt: 5000,
+        $lte: 10000
       }
     })
-      .sort({ updatedAt: 1 }) // 🔥 Sort by updatedAt ascending (oldest first)
-      .select("username balance position points updatedAt"); // 🔥 Include updatedAt to see the sort
+      .sort({ updatedAt: 1 })
+      .select("username balance position points updatedAt");
 
     const docs = await GameSession.find({
       gameState: {
@@ -73,6 +72,7 @@ router.post('/send-bonus-sms', async (req, res) => {
     const EXCLUDED_PHONES = ['0752652385', '0773498502'];
     const TESTING_PHONES = ['0770383841', '0766389284'];
     const TWO_DAYS_AGO = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const EXPIRY_HOURS = 24;
 
     // Fetch eligible users
     const users = await User.find({
@@ -92,7 +92,7 @@ router.post('/send-bonus-sms', async (req, res) => {
           isAI: { $ne: true }
         }
       ]
-    }).select('username phoneNumber balance lastPlayed isAI');
+    }).select('username phoneNumber balance lastPlayed isAI activeBonus');
 
     console.log(`Found ${users.length} eligible users for bonus SMS`);
 
@@ -100,7 +100,8 @@ router.post('/send-bonus-sms', async (req, res) => {
       total: users.length,
       successful: [],
       failed: [],
-      testing: []
+      testing: [],
+      skipped: []
     };
 
     // Process each user independently
@@ -109,15 +110,41 @@ router.post('/send-bonus-sms', async (req, res) => {
       const isTesting = TESTING_PHONES.includes(user.phoneNumber);
       
       try {
-        // Add bonus to user balance
-        user.balance += BONUS_AMOUNT;
-        await user.save();
+        // Check if user has an active unexpired bonus
+        if (user.activeBonus && 
+            user.activeBonus.status === 'pending' && 
+            new Date(user.activeBonus.expiresAt) > new Date()) {
+          results.skipped.push({
+            username: user.username,
+            phoneNumber: user.phoneNumber,
+            reason: 'Active bonus already exists',
+            existingBonus: {
+              amount: user.activeBonus.amount,
+              expiresAt: user.activeBonus.expiresAt
+            },
+            timestamp: new Date().toISOString()
+          });
+          console.log(`⏭️ Skipped ${user.username} - active bonus exists`);
+          continue;
+        }
 
-        // Format balance with commas
+        // Set expiry time (24 hours from now)
+        const expiresAt = new Date(Date.now() + EXPIRY_HOURS * 60 * 60 * 1000);
+
+        // Create active bonus object (don't add to balance yet)
+        user.activeBonus = {
+          amount: BONUS_AMOUNT,
+          expiresAt: expiresAt,
+          claimedAt: null,
+          status: 'pending',
+          sentAt: new Date()
+        };
+
+        // Format the current balance (not including bonus yet)
         const formattedBalance = user.balance.toLocaleString('en-US');
 
         // Prepare SMS message
-        const message = `You have received a ${BONUS_AMOUNT.toLocaleString('en-US')} UGX bonus on your Matatu League wallet 🎉. New balance: UGX ${formattedBalance}. Withdraw any time. Open the app now: https://bit.ly/_matatu`;
+        const message = `You’ve received 1,000 COINS bonus on your Matatu League wallet 🎉. Expires in 24 hours. Withdraw anytime & win weekly UGX 80K https://bit.ly/_matatu`;
 
         // Send SMS
         await sendMessage(
@@ -128,11 +155,15 @@ router.post('/send-bonus-sms', async (req, res) => {
           8
         );
 
+        // Save user with active bonus after successful SMS
+        await user.save();
+
         const resultData = {
           username: user.username,
           phoneNumber: user.phoneNumber,
-          oldBalance: user.balance - BONUS_AMOUNT,
-          newBalance: user.balance,
+          currentBalance: user.balance,
+          bonusAmount: BONUS_AMOUNT,
+          expiresAt: expiresAt.toISOString(),
           timestamp: new Date().toISOString(),
           isTesting: isTesting
         };
@@ -152,14 +183,6 @@ router.post('/send-bonus-sms', async (req, res) => {
 
       } catch (error) {
         console.error(`❌ Failed to send bonus SMS to ${user.username}:`, error.message);
-        
-        // Rollback balance if SMS failed
-        try {
-          user.balance -= BONUS_AMOUNT;
-          await user.save();
-        } catch (rollbackError) {
-          console.error(`⚠️ Failed to rollback balance for ${user.username}:`, rollbackError.message);
-        }
 
         results.failed.push({
           username: user.username,
@@ -194,10 +217,11 @@ router.post('/send-bonus-sms', async (req, res) => {
         total: results.total,
         successful: results.successful.length,
         failed: results.failed.length,
-        testing: results.testing.length
+        testing: results.testing.length,
+        skipped: results.skipped.length
       },
       results: results,
-      message: `Bonus SMS campaign completed. ${results.successful.length + results.testing.length}/${results.total} sent successfully (${results.testing.length} testing numbers).`
+      message: `Bonus SMS campaign completed. ${results.successful.length + results.testing.length}/${results.total} sent successfully (${results.testing.length} testing numbers, ${results.skipped.length} skipped).`
     });
 
   } catch (error) {
@@ -210,5 +234,89 @@ router.post('/send-bonus-sms', async (req, res) => {
   }
 });
 
+// Test endpoint to send bonus SMS to specific test number
+router.post('/test-bonus-sms', async (req, res) => {
+  try {
+    const TEST_PHONE = '0766389284';
+    const BONUS_AMOUNT = 1000;
+    const EXPIRY_HOURS = 24;
+
+    // Find the test user
+    const user = await User.findOne({ phoneNumber: TEST_PHONE });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: `Test user with phone ${TEST_PHONE} not found`
+      });
+    }
+
+    // Set expiry time (24 hours from now)
+    const expiresAt = new Date(Date.now() + EXPIRY_HOURS * 60 * 60 * 1000);
+
+    // Create active bonus object
+    user.activeBonus = {
+      amount: BONUS_AMOUNT,
+      expiresAt: expiresAt,
+      claimedAt: null,
+      status: 'pending',
+      sentAt: new Date()
+    };
+
+    // Format the current balance (not including bonus yet)
+    const formattedBalance = user.balance.toLocaleString('en-US');
+
+    // Prepare SMS message
+
+const message = `You’ve received 1,000 COINS bonus on your Matatu League wallet 🎉. Expires in 24 hours. Withdraw anytime & win weekly UGX 80K https://bit.ly/_matatu`;
+
+
+    try {
+      // Send actual SMS
+      await sendMessage(
+        {
+          to: [TEST_PHONE],
+          message: message
+        },
+        8
+      );
+
+      // Save user with active bonus after successful SMS
+      await user.save();
+
+      console.log(`✅ [TEST] Sent bonus SMS to ${user.username} (${TEST_PHONE})`);
+
+      return res.status(200).json({
+        success: true,
+        message: 'Test bonus SMS sent successfully',
+        testUser: {
+          username: user.username,
+          phoneNumber: user.phoneNumber,
+          currentBalance: user.balance,
+          bonusAmount: BONUS_AMOUNT,
+          expiresAt: expiresAt.toISOString(),
+          activeBonus: user.activeBonus
+        }
+      });
+
+    } catch (smsError) {
+      console.error(`❌ Failed to send test SMS:`, smsError.message);
+      
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to send SMS',
+        error: smsError.message
+      });
+    }
+
+  } catch (error) {
+    console.error('Error in test bonus SMS:', error);
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to execute test bonus SMS',
+      details: error.message
+    });
+  }
+});
 
 export default router;

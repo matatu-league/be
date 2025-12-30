@@ -9,6 +9,19 @@ const ThemeSchema = new mongoose.Schema({
   price: { type: Number, default: 0 },
 });
 
+// Active Bonus Schema
+const ActiveBonusSchema = new mongoose.Schema({
+  amount: { type: Number, required: true },
+  expiresAt: { type: Date, required: true },
+  claimedAt: { type: Date, default: null },
+  status: { 
+    type: String, 
+    enum: ['pending', 'claimed', 'expired'], 
+    default: 'pending' 
+  },
+  sentAt: { type: Date, default: Date.now },
+});
+
 // Default themes configuration
 const DEFAULT_THEMES = [
   { id: 'default', name: 'Default', price: 0, purchased: true, active: true },
@@ -52,7 +65,6 @@ const DEFAULT_THEMES = [
 const userSchema = new mongoose.Schema(
   {
     accountId: { type: Number, required: true, unique: true },
-    uid: { type: String, required: true, unique: true },
     username: { type: String, required: true, unique: true },
     email: { type: String, default: '' },
     photoURL: { type: String, default: null },
@@ -74,6 +86,10 @@ const userSchema = new mongoose.Schema(
     lastStartedGame: { type: Number, default: null },
     isBlocked: { type: Boolean, default: false },
     blockReason: { type: String, default: '' },
+    activeBonus: { 
+      type: ActiveBonusSchema, 
+      default: null 
+    },
     themes: {
       type: [ThemeSchema],
       default: DEFAULT_THEMES,

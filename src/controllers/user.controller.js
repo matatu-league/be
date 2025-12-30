@@ -825,10 +825,45 @@ export const getUser = async (req, res) => {
     const fcmToken = req.headers['x-fcm-token'] || null;
     const country = req.headers['x-country'] || '';
 
-    const user = await handleNearbyPlayers(id, country, deviceId, fcmToken,);
+    // First, get the user from database to check bonus
+    const userDoc = await User.findById(id);
+    if (!userDoc) return res.status(404).json({ message: 'User not found' });
+
+    let bonusClaimed = false;
+    let bonusAmount = 0;
+    let bonusExpired = false;
+
+    // Check if user has an active bonus
+    if (userDoc.activeBonus && userDoc.activeBonus.status === 'pending') {
+      // Check if bonus has expired
+      if (new Date(userDoc.activeBonus.expiresAt) < new Date()) {
+        userDoc.activeBonus.status = 'expired';
+        await userDoc.save();
+        bonusExpired = true;
+        console.log(`⏰ Bonus expired for user ${userDoc.username}`);
+      } else {
+        // Claim the bonus - add to balance
+        bonusAmount = userDoc.activeBonus.amount;
+        userDoc.balance += bonusAmount;
+        userDoc.activeBonus.claimedAt = new Date();
+        userDoc.activeBonus.status = 'claimed';
+        await userDoc.save();
+        bonusClaimed = true;
+        console.log(`🎉 Bonus claimed: ${userDoc.username} received ${bonusAmount} UGX`);
+      }
+    }
+
+    // Get user data with nearby players
+    const user = await handleNearbyPlayers(id, country, deviceId, fcmToken);
     if (!user) return res.status(404).json({ message: 'User not found' });
 
-    res.json(user);
+    // Add bonus information to response
+    res.json({
+      ...user,
+      bonusClaimed,
+      bonusAmount,
+      bonusExpired
+    });
   } catch (err) {
     console.error('❌ Error fetching user:', err);
     return res

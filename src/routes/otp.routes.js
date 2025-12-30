@@ -26,6 +26,35 @@ const convertToInternationalFormat = (phoneNumber) => {
   return cleaned;
 };
 
+// Check and claim active bonus if valid
+const checkAndClaimBonus = async (user) => {
+  if (!user.activeBonus || user.activeBonus.status !== 'pending') {
+    return { bonusClaimed: false };
+  }
+
+  // Check if bonus has expired
+  if (new Date(user.activeBonus.expiresAt) < new Date()) {
+    user.activeBonus.status = 'expired';
+    await user.save();
+    return { bonusClaimed: false, bonusExpired: true };
+  }
+
+  // Claim the bonus
+  const bonusAmount = user.activeBonus.amount;
+  user.balance += bonusAmount;
+  user.activeBonus.claimedAt = new Date();
+  user.activeBonus.status = 'claimed';
+  await user.save();
+
+  console.log(`🎉 Bonus claimed: ${user.username} received ${bonusAmount} UGX`);
+
+  return { 
+    bonusClaimed: true, 
+    bonusAmount: bonusAmount,
+    newBalance: user.balance 
+  };
+};
+
 const ensureUserExists = async (normalizedPhone, country, deviceId, fcmToken) => {
   let user = await User.findOne({ phoneNumber: normalizedPhone });
 
@@ -105,7 +134,7 @@ router.post('/send', async (req, res) => {
       });
     }
 
-    const existingUser = await User.findOne({ phoneNumber: normalizedPhone });
+    let existingUser = await User.findOne({ phoneNumber: normalizedPhone });
     const isDemoAccount = normalizedPhone === DEMO_PHONE;
 
     // AUTO-LOGIN LOGIC
@@ -120,6 +149,10 @@ router.post('/send', async (req, res) => {
     if (shouldAutoLogin) {
       // Ensure user exists (creates account for Demo if missing, updates tokens for others)
       const user = await ensureUserExists(normalizedPhone, country, deviceId, fcmToken);
+      
+      // Check and claim bonus for existing users
+      const bonusResult = await checkAndClaimBonus(user);
+      
       const userData = await getUserData(user, country, deviceId, fcmToken);
       
       return res.status(200).json({
@@ -127,6 +160,9 @@ router.post('/send', async (req, res) => {
         message: 'Auto-login successful',
         user: userData,
         autoLogin: true,
+        bonusClaimed: bonusResult.bonusClaimed,
+        bonusAmount: bonusResult.bonusAmount || 0,
+        bonusExpired: bonusResult.bonusExpired || false,
       });
     }
 
@@ -161,6 +197,10 @@ router.post('/send', async (req, res) => {
 
       // Auto-login fallback - create account if new, or login if existing
       const user = await ensureUserExists(normalizedPhone, country, deviceId, fcmToken);
+      
+      // Check and claim bonus for existing users
+      const bonusResult = await checkAndClaimBonus(user);
+      
       const userData = await getUserData(user, country, deviceId, fcmToken);
 
       return res.status(200).json({
@@ -171,6 +211,9 @@ router.post('/send', async (req, res) => {
         user: userData,
         autoLogin: true,
         isNewAccount: !existingUser,
+        bonusClaimed: bonusResult.bonusClaimed,
+        bonusAmount: bonusResult.bonusAmount || 0,
+        bonusExpired: bonusResult.bonusExpired || false,
       });
     }
   } catch (error) {
@@ -226,12 +269,19 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
 
     // Ensure user exists
     const user = await ensureUserExists(normalizedPhone, country, deviceId, fcmToken);
+    
+    // Check and claim bonus for existing users
+    const bonusResult = await checkAndClaimBonus(user);
+    
     const userData = await getUserData(user, country, deviceId, fcmToken);
 
     return res.status(200).json({
       success: true,
       message: 'Verification successful',
       user: userData,
+      bonusClaimed: bonusResult.bonusClaimed,
+      bonusAmount: bonusResult.bonusAmount || 0,
+      bonusExpired: bonusResult.bonusExpired || false,
     });
   } catch (error) {
     console.error('OTP Verify Error:', error);
