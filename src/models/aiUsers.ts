@@ -226,9 +226,6 @@ export const createAIUsers = async () => {
       });
 
       if (existingUser) {
-        console.log(
-          `⚠️ ${config.username} (Acc: ${config.accountId}) already exists. Registering...`,
-        );
 
         // Register existing database user as client
         await registerAIClient(existingUser, config.stakeAmount);

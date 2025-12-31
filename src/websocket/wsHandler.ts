@@ -93,9 +93,6 @@ const messageHandlers: Record<string, MessageHandler> = {
   try {
     // ⚡️ REVISION: Check if already identified via connection params
     if (ws.isIdentified) {
-
-      console.log(`User ${ws._id || data._id} already identified via connection params. Updating country only.`);
-      
       // Update only the country in database for already identified user
       const userId = ws._id || data._id;
       if (userId && data.country) {

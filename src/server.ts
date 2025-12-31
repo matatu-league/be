@@ -81,9 +81,6 @@ wss.on('connection', async (ws: ExtendedWebSocket, req) => {
     const country = requestUrl.searchParams.get('country');
     const gameId = requestUrl.searchParams.get('gameId');
 
-    console.log('==========',{ _id, country, gameId });
-    
-
     // Initialize basic properties
     ws._id = _id || undefined;
     ws.isAlive = true;
@@ -155,27 +152,12 @@ const seedDefaultPrize = async () => {
   }
 };
 
-// ✅ NEW: Function to drop the old uid index
-const dropOldUidIndex = async () => {
-  try {
-    await User.collection.dropIndex('uid_1');
-    console.log('✅ Successfully dropped uid_1 index');
-  } catch (error: any) {
-    // Code 27 means "IndexNotFound" - which is fine, it means it's already dropped
-    if (error.code === 27) {
-      console.log('ℹ️ Index uid_1 does not exist (already dropped or never existed)');
-    } else {
-      console.error('❌ Error dropping uid_1 index:', error);
-    }
-  }
-};
 
 mongoose
   .connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/matatu')
   .then(async () => {
     console.log('✅ Connected to MongoDB');
     try {
-      await dropOldUidIndex(); // ✅ Drop the old index first
       await seedDefaultPrize();
       await createAIUsers();
       await ensurePublicTournament();
