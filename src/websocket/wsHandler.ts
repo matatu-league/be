@@ -17,6 +17,7 @@ import { handlePongResponse } from './heartbeatCleanup';
 import { clients } from './state';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { handleDisconnect } from './wsUtil';
+import User from '../models/User';
 
 // Define ExtendedWebSocket here to ensure the new property is available
 export interface ExtendedWebSocket extends WebSocket {
