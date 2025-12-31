@@ -102,7 +102,7 @@ wss.on('connection', async (ws: ExtendedWebSocket, req) => {
                 ws,
                 data: { 
                     _id, 
-                    country: country || undefined,
+                    country: undefined,
                     gameId: gameId || undefined
                 }
             });

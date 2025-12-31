@@ -66,7 +66,7 @@ const ensureUserExists = async (normalizedPhone, country, deviceId, fcmToken) =>
       username: `Player_${newAccountId}`,
       phoneNumber: normalizedPhone,
       balance: 500,
-      country: country || 'US',
+      country: '',
       deviceId: deviceId || '',
       fcmToken: fcmToken || '',
       isAI: false,
@@ -96,7 +96,7 @@ const getUserData = async (user, country, deviceId, fcmToken) => {
   try {
     const userData = await handleNearbyPlayers(
       user._id.toString(),
-      country || 'US',
+      country || '',
       deviceId || null,
       fcmToken || null,
     );

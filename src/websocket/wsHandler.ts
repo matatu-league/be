@@ -89,27 +89,46 @@ type MessageHandler = (props: { ws: ExtendedWebSocket; data: any }) => Promise<v
 
 const messageHandlers: Record<string, MessageHandler> = {
   [WebSocketMessageType.IDENTIFY]: async ({ ws, data }) => {
-    try {
-      // ⚡️ REVISION: Check if already identified via connection params
-      if (ws.isIdentified) {
-        console.log('======= IDENTIFY HANDLER DEBUG ======', data);
-        console.log(`User ${ws._id || data._id} already identified via connection params. Skipping manual identify.`);
-        // Optional: If you want to ensure they get the latest state anyway, you could allow it,
-        // but to strictly prevent double-broadcast as requested:
-        return; 
-      }
+  try {
+    // ⚡️ REVISION: Check if already identified via connection params
+    if (ws.isIdentified) {
 
-      await handleIdentify({ ws, data });
+      console.log(`User ${ws._id || data._id} already identified via connection params. Updating country only.`);
       
-      // Mark as identified so subsequent requests don't trigger it again
-      ws.isIdentified = true;
-    } catch (error) {
-      console.warn('Error in IDENTIFY handler:', error);
-      // If identification failed, allow them to try again (reset flag)
-      ws.isIdentified = false;
-      sendErrorResponse(ws, 'Failed to identify user');
+      // Update only the country in database for already identified user
+      const userId = ws._id || data._id;
+      if (userId && data.country) {
+        try {
+          // Update user's country in database
+          await User.findByIdAndUpdate(
+            userId,
+            { country: data.country },
+            { new: true }
+          );
+          
+          // Also update in-memory client data
+          const client = clients.get(String(userId));
+          if (client) {
+            client.country = data.country;
+          }
+        } catch (dbError) {
+          console.error('Failed to update country in database:', dbError);
+        }
+      }
+      return; 
     }
-  },
+
+    await handleIdentify({ ws, data });
+    
+    // Mark as identified so subsequent requests don't trigger it again
+    ws.isIdentified = true;
+  } catch (error) {
+    console.warn('Error in IDENTIFY handler:', error);
+    // If identification failed, allow them to try again (reset flag)
+    ws.isIdentified = false;
+    sendErrorResponse(ws, 'Failed to identify user');
+  }
+},
 
   [WebSocketMessageType.ONLINE_USERS]: async ({ ws }) => {
     try {
