@@ -66,7 +66,7 @@ const ensureUserExists = async (normalizedPhone, country, deviceId, fcmToken) =>
       username: `Player_${newAccountId}`,
       phoneNumber: normalizedPhone,
       balance: 500,
-      country: '',
+      country: country,
       deviceId: deviceId || '',
       fcmToken: fcmToken || '',
       isAI: false,
@@ -80,6 +80,10 @@ const ensureUserExists = async (normalizedPhone, country, deviceId, fcmToken) =>
     let updated = false;
     if (deviceId && user.deviceId !== deviceId) {
       user.deviceId = deviceId;
+      updated = true;
+    }
+    if (country && user.country !== country) {
+      user.country = country;
       updated = true;
     }
     if (fcmToken && user.fcmToken !== fcmToken) {
