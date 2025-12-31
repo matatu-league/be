@@ -13,8 +13,6 @@ import { manageAIMove } from '../../aiPlayer';
 import { encryptJSON } from '../../../utils';
 import { updateGameSession } from '../../../models/GameSession';
 
-// ... (playCard helper function remains unchanged) ...
-// Include playCard function here (omitted for brevity as it was not modified)
 const playCard = (
   gameState: GameState,
   playerId: string,
@@ -23,12 +21,9 @@ const playCard = (
   prevCard?: CardType | null,
   currentPenaltyCount?: number,
 ): { isCuttingCard: boolean; remainingCards: number } => {
-    // ... [Same as your existing code] ...
-    // Just ensuring we don't break the file structure
-    if (newSuit) gameState.chosenSuit = newSuit;
-    
-    // Logic from your provided snippet for PlayCard...
-    const isCuttingCard =
+  if (newSuit) gameState.chosenSuit = newSuit;
+  
+  const isCuttingCard =
     (card.v === 7 && card.s === gameState.cuttingCard.s) ||
     (card.v === 7 && card.s === 'S' && gameState.cuttingCard.s === 'B') ||
     (card.v === 7 && card.s === 'C' && gameState.cuttingCard.s === 'B') ||
@@ -143,20 +138,36 @@ export const handleMove = async ({
   // 6. BROADCAST
   // We capture the state NOW. If status is RESHUFFLING, clients will see it.
   const { waitTimeout, ...cleanGameState } = gameState;
+  
+  // Check specifically if we are in a reshuffling state to notify the sender
+  const isReshuffling = gameState.status === 'RESHUFFLING';
+
   for (const player of Object.values(gameState.players)) {
     const client = clients.get(player._id);
     if (client?.ws?.readyState === 1 && !player.isAI) {
       if (player._id === from) {
-        // Sender: Just Sync Timer & Turn
-        client.ws.send(JSON.stringify({
-            type: 'TIMER_UPDATE', 
+        if (isReshuffling) {
+           // Sender: Send RESHUFFLING event so client can animate, but keep actions empty
+           // to prevent duplicate local animation of the played card.
+           client.ws.send(JSON.stringify({
+            type: WebSocketMessageType.MOVE,
             data: {
-              gameId,
-              turnExpiresAt: gameState.turnExpiresAt,
-              currentTurn: gameState.currentTurn,
-              activePenaltyCount: gameState.activePenaltyCount,
+              gameState: encryptJSON({ ...cleanGameState, activePenaltyCount: 0 }),
+              move: { from, actions: [], newSuit }
             },
           }));
+        } else {
+           // Sender: Just Sync Timer & Turn (Standard Move)
+           client.ws.send(JSON.stringify({
+              type: 'TIMER_UPDATE', 
+              data: {
+                gameId,
+                turnExpiresAt: gameState.turnExpiresAt,
+                currentTurn: gameState.currentTurn,
+                activePenaltyCount: gameState.activePenaltyCount,
+              },
+           }));
+        }
       } else {
         // Opponent: Full Move Data
         client.ws.send(JSON.stringify({

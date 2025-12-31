@@ -82,7 +82,7 @@ export const drawCards = (
   drawActions: ActionCardType[],
 ): { success: boolean; drawnCards: CardType[]; error?: string } => {
 
-  // 1. CHECK RESHUFFLE RULE (< 37 Cards)
+  // 1. CHECK RESHUFFLE RULE (< 6 Cards)
   // We check this BEFORE drawing. Since we add cards to the BOTTOM, 
   // the top cards (which the user is trying to draw) remain valid.
   if (gameState.deck.length < 6) {
