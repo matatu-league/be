@@ -230,8 +230,6 @@ export const clearAllTimeoutsForGame = (gameId: string): void => {
   }
 
   gameStates.set(gameId, gameState);
-
-  console.log(`🧹 Cleared all timeouts for game ${gameId}`);
 };
 
 export const startTimeout = (gameId: string) => {

@@ -190,7 +190,6 @@ function hasEnoughBalance(
 ): boolean {
   const total = stake + charge;
   const sufficient = playerBalance >= total;
-  console.log(`Balance check: ${playerBalance} >= ${total} -> ${sufficient}`);
   return sufficient;
 }
 

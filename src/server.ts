@@ -24,9 +24,10 @@ import {
   handleUnhandledRejection,
   handleSigterm,
 } from './middleware/errorHandler';
-import { handleIdentify } from './websocket/handlers/handleIdentify'; // Uncommented
+import { handleIdentify } from './websocket/handlers/handleIdentify';
 import { broadcastOnlineUsers } from './websocket/handlers/broadcastOnlineUsers';
 import { log } from 'console';
+import User from './models/User'; // Import User model
 
 // Handle uncaught exceptions BEFORE any other code
 handleUncaughtException();
@@ -87,17 +88,13 @@ wss.on('connection', async (ws: ExtendedWebSocket, req) => {
     ws._id = _id || undefined;
     ws.isAlive = true;
     ws.pongTimeout = undefined;
-    ws.isIdentified = false; // Initialize flag
+    ws.isIdentified = false;
 
     // Always attach the message listeners first
     handleWebSocketConnection(ws);
 
     // ⚡️ REVISION: IMMEDIATE AUTO-IDENTIFY
-    // If we have an ID, we process identification instantly to allow immediate broadcasting.
-    // We set ws.isIdentified = true so the subsequent manual 'IDENTIFY' message is skipped.
     if (_id) {
-        // Mark as identified strictly BEFORE calling the handler to prevent race conditions
-        // if a message comes in while handler is awaiting DB.
         ws.isIdentified = true;
         
         try {
@@ -111,7 +108,6 @@ wss.on('connection', async (ws: ExtendedWebSocket, req) => {
             });
         } catch (error) {
             console.error(`Auto-identify failed for ${_id}`, error);
-            // If it failed, allow them to try again manually
             ws.isIdentified = false;
         }
     }
@@ -159,13 +155,29 @@ const seedDefaultPrize = async () => {
   }
 };
 
+// ✅ NEW: Function to drop the old uid index
+const dropOldUidIndex = async () => {
+  try {
+    await User.collection.dropIndex('uid_1');
+    console.log('✅ Successfully dropped uid_1 index');
+  } catch (error: any) {
+    // Code 27 means "IndexNotFound" - which is fine, it means it's already dropped
+    if (error.code === 27) {
+      console.log('ℹ️ Index uid_1 does not exist (already dropped or never existed)');
+    } else {
+      console.error('❌ Error dropping uid_1 index:', error);
+    }
+  }
+};
+
 mongoose
   .connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/matatu')
   .then(async () => {
     console.log('✅ Connected to MongoDB');
     try {
+      await dropOldUidIndex(); // ✅ Drop the old index first
       await seedDefaultPrize();
-      await createAIUsers(); // Make sure AI users are created/registered
+      await createAIUsers();
       await ensurePublicTournament();
       await ensureTrialBattle();
       startHeartbeatCleanup();
@@ -187,7 +199,7 @@ mongoose.connection.on('disconnected', () => {
 
 // Weekly ranking reset with error handling
 cron.schedule(
-  '59 23 * * 0', // Runs at 23:59 every Sunday
+  '59 23 * * 0',
   async () => {
     try {
       await resetWeeklyRankings();
@@ -198,10 +210,9 @@ cron.schedule(
   },
   {
     scheduled: true,
-    timezone: 'Africa/Nairobi', // Standard EAT Timezone
+    timezone: 'Africa/Nairobi',
   },
 );
-
 
 const PORT = process.env.PORT || 3000;
 const serverInstance = server.listen(PORT, () => {

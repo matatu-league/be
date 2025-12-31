@@ -112,7 +112,7 @@ const sendPushNotification = async ({
   body,
   data = {},
 }: PushNotificationParams): Promise<NotificationResult> => {
-  if (!token) {
+  if (true) {
     return { success: false, error: 'No token provided' };
   }
 

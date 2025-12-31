@@ -61,7 +61,7 @@ const cleanupRequestsBetweenPlayers = (
 
   for (const [reqId, request] of pendingRequests.entries()) {
     // Skip the excluded request if specified
-    if (excludeRequestId && reqId === excludeRequestId) {
+    if (excludeRequestId && reqId === reqId) {
       continue;
     }
 
@@ -91,8 +91,13 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   if (!user || !user._id || !opponent || !opponent._id) {
     ws.send(
       JSON.stringify({
-        type: 'ERROR',
+        type: WebSocketMessageType.GAME_REQUEST_DECLINED,
         message: 'Invalid request data: Missing user or opponent ID',
+        reason: 'INVALID_DATA',
+        to: opponent?._id ? String(opponent._id) : null,
+        from: user?._id ? String(user._id) : null,
+        gameType,
+        tournamentId,
       }),
     );
     return;
@@ -101,8 +106,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   // Convert IDs to strings immediately to ensure consistency throughout function
   const userId = String(user._id);
   const opponentId = String(opponent._id);
-
-  // [CHANGE] Removed cleanupStaleRequests from here to prevent deleting potential matches
 
   // 2. Balance Validation
   let requiredAmount = stake.amount;
@@ -118,12 +121,16 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
 
   if (userHasInsufficientBalance) {
-    // Optional: Clean up here since the request failed
     cleanupStaleRequests(userId);
     ws.send(
       JSON.stringify({
-        type: 'ERROR',
+        type: WebSocketMessageType.GAME_REQUEST_DECLINED,
         message: "You don't have enough coins to join this game",
+        reason: 'INSUFFICIENT_BALANCE',
+        to: opponentId,
+        from: userId,
+        gameType,
+        tournamentId,
         data: {
           required: requiredAmount,
           current: user.balance,
@@ -134,14 +141,19 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
 
   if (opponentHasInsufficientBalance) {
-    // Optional: Clean up here since the request failed
     cleanupStaleRequests(opponentId);
     ws.send(
       JSON.stringify({
-        type: 'ERROR',
+        type: WebSocketMessageType.GAME_REQUEST_DECLINED,
         message: "Your opponent doesn't have enough coins to join this game",
+        reason: 'OPPONENT_INSUFFICIENT_BALANCE',
+        to: opponentId,
+        from: userId,
+        gameType,
+        tournamentId,
         data: {
           required: requiredAmount,
+          opponentBalance: opponent.balance,
         },
       }),
     );
@@ -217,11 +229,16 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }
 
       // For non-tournament games, REJECT STRICTLY
-      cleanupStaleRequests(userId); // Cleanup
+      cleanupStaleRequests(userId);
       ws.send(
         JSON.stringify({
-          type: 'ERROR',
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
           message: 'You are already in an active game',
+          reason: 'USER_IN_ACTIVE_GAME',
+          to: opponentId,
+          from: userId,
+          gameType,
+          tournamentId,
           data: {
             gameId: userGameId,
             gameStatus: userGame.status,
@@ -245,9 +262,14 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       if (gameType === GAME_TYPES.TOURNAMENT) {
         ws.send(
           JSON.stringify({
-            type: 'ERROR',
+            type: WebSocketMessageType.GAME_REQUEST_DECLINED,
             message:
               'Your opponent is currently in another game. Please try again later.',
+            reason: 'OPPONENT_IN_ACTIVE_GAME',
+            to: opponentId,
+            from: userId,
+            gameType,
+            tournamentId,
             data: {
               opponentGameId,
               gameStatus: opponentGame.status,
@@ -258,11 +280,20 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }
 
       // For non-tournament games, REJECT STRICTLY
-      cleanupStaleRequests(opponentId); // Cleanup
+      cleanupStaleRequests(opponentId);
       ws.send(
         JSON.stringify({
-          type: 'ERROR',
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
           message: 'One or both players are already in a game',
+          reason: 'OPPONENT_IN_ACTIVE_GAME',
+          to: opponentId,
+          from: userId,
+          gameType,
+          tournamentId,
+          data: {
+            opponentGameId,
+            gameStatus: opponentGame.status,
+          },
         }),
       );
       return;
@@ -281,7 +312,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   // 4. Mutual Request Check (Auto-Accept)
   let existingRequest = null;
   
-  // [CHANGE] Robust handling for Tournament ID (handle 0 vs null)
+  // Robust handling for Tournament ID (handle 0 vs null)
   const currentTournamentId = (tournamentId !== undefined && tournamentId !== null) 
     ? String(tournamentId) 
     : '';
@@ -291,7 +322,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     const requestUserId = String(request.user._id);
     const requestOpponentId = String(request.opponent._id);
 
-    // [CHANGE] Robust handling for Stored Tournament ID
+    // Robust handling for Stored Tournament ID
     const requestTournamentId = (request.tournamentId !== undefined && request.tournamentId !== null)
       ? String(request.tournamentId)
       : '';
@@ -320,7 +351,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     // BUT exclude the one we're about to accept
     cleanupRequestsBetweenPlayers(userId, opponentId, existingRequest.id);
     
-    // [CHANGE] Now that we secured the match, we can clean up other stale requests
+    // Now that we secured the match, we can clean up other stale requests
     cleanupStaleRequests(userId);
     cleanupStaleRequests(opponentId);
 
@@ -334,7 +365,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  // [CHANGE] If no mutual match found, NOW we clean up stale requests
+  // If no mutual match found, NOW we clean up stale requests
   // This ensures we don't clean up a request that was about to match
   cleanupStaleRequests(userId);
   cleanupStaleRequests(opponentId);

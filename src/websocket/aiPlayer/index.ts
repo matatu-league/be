@@ -424,10 +424,6 @@ export const handleAIGameRequest = async ({
         console.error('Failed to persist game state:', err);
       });
     }, 1000);
-
-    console.log(
-      `${gameType} game created: ${gameState.gameId} vs ${aiPlayer.username}`
-    );
   } catch (error) {
     console.error(`Error creating AI game:`, error);
     ws.send(

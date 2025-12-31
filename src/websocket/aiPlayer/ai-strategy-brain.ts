@@ -886,7 +886,6 @@ export const findBestPlayableCard = (
   if (hasCombo && comboSuit === currentSuit && hand.length <= 3) {
     const comboCard = comboCards.find(c => playableCards.includes(c));
     if (comboCard) {
-      console.log(`🎯 UNLEASHING reserved combo card: ${comboCard.v}${comboCard.s} - perfect finishing opportunity!`);
       return comboCard;
     }
   }
@@ -894,7 +893,6 @@ export const findBestPlayableCard = (
   if (hasCombo && minOpponentCards <= 3) {
     const urgentComboCard = comboCards.find(c => playableCards.includes(c));
     if (urgentComboCard) {
-      console.log(`🚨 Using reserved card defensively: ${urgentComboCard.v}${urgentComboCard.s} - opponent at ${minOpponentCards} cards!`);
       return urgentComboCard;
     }
   }
@@ -914,11 +912,6 @@ export const findBestPlayableCard = (
   scoredCards.sort((a, b) => b.score - a.score);
   
   const reservedCards = scoredCards.filter(sc => sc.isReserved);
-  if (reservedCards.length > 0) {
-    console.log('💎 Reserved cards for later:', reservedCards.map(sc => 
-      `${sc.card.v}${sc.card.s} - ${sc.reservationReason}`
-    ).join(', '));
-  }
   
   if (Math.random() < AI_CONFIG.errorRate) {
     const topCards = scoredCards.slice(0, Math.min(3, scoredCards.length));
