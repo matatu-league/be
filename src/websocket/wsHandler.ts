@@ -92,6 +92,7 @@ const messageHandlers: Record<string, MessageHandler> = {
     try {
       // ⚡️ REVISION: Check if already identified via connection params
       if (ws.isIdentified) {
+        console.log('======= IDENTIFY HANDLER DEBUG ======', data);
         console.log(`User ${ws._id || data._id} already identified via connection params. Skipping manual identify.`);
         // Optional: If you want to ensure they get the latest state anyway, you could allow it,
         // but to strictly prevent double-broadcast as requested:
