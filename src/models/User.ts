@@ -67,6 +67,7 @@ const userSchema = new mongoose.Schema(
     accountId: { type: Number, required: true, unique: true },
     username: { type: String, required: true, unique: true },
     email: { type: String, default: '' },
+    country: { type: String, default: '' },
     photoURL: { type: String, default: null },
     balance: { type: Number, default: 0 },
     position: { type: Number, default: 0 },
