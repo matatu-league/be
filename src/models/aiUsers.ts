@@ -273,7 +273,7 @@ export const createAIUsers = async () => {
     setTimeout(async () => {
       try {
         await broadcastOnlineUsers();
-        console.log('📡 Broadcasted all AI clients to all users');
+        console.log('📡 Broadcasted all AI clients to all users wow');
       } catch (error) {
         console.error('❌ Error broadcasting AI clients:', error);
       }
