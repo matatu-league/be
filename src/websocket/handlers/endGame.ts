@@ -17,6 +17,7 @@ import { clearAllTimeoutsForGame, validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 import { WebSocket } from 'ws';
 import { deleteGameSession } from '../../models/GameSession';
+import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 
 // ============================================
 // CONSTANTS
@@ -413,6 +414,17 @@ export const endGame = async ({
   playerGameMap.delete(winner);
   if (loser?._id) playerGameMap.delete(loser._id);
   clearAllTimeoutsForGame(gameId);
+
+  // Update InGame Status and Broadcast
+  const wClient = clients.get(winner);
+  if (wClient) wClient.inGame = false;
+
+  if (loser?._id) {
+    const lClient = clients.get(loser._id);
+    if (lClient) lClient.inGame = false;
+  }
+  
+  broadcastOnlineUsers();
 
   const { gameType, stake } = gameState;
   const isNoShow = reason === 'OPPONENT_NO_SHOW' || reason === 'PLAYER_NO_SHOW';

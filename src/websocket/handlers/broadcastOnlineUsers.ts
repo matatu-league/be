@@ -5,7 +5,9 @@ import { clients } from '../state';
 import { PlayerData } from '../types';
 import { sendToClient } from '../wsUtil';
 
-export type PublicPlayerData = Omit<PlayerData, 'ws'>;
+export interface PublicPlayerData extends Omit<PlayerData, 'ws'> {
+  inGame?: boolean;
+}
 
 /**
  * ⚡️ OPTIMIZATION: Single-pass List Builder
@@ -28,6 +30,7 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
         balance: clientData.balance,
         stake: clientData.stake,
         isAI: clientData.isAI || false,
+        inGame: clientData.inGame || false, // Included in broadcast
       };
 
       if (clientData.isAI) {
@@ -38,7 +41,27 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
     }
   }
 
-  return realUsers.concat(aiUsers);
+  const allUsers = realUsers.concat(aiUsers);
+
+  // Sorting Logic:
+  // 1. Available Users (Not Free, Not InGame) - TOP
+  // 2. InGame Users (Not Free) - MIDDLE
+  // 3. Free Users (Bottom)
+  return allUsers.sort((a, b) => {
+    // Helper to determine if "Free" (Stake amount is 0)
+    const isAFree = (a.stake?.amount || 0) === 0;
+    const isBFree = (b.stake?.amount || 0) === 0;
+
+    // 1. Free users at the very bottom
+    if (isAFree && !isBFree) return 1;
+    if (!isAFree && isBFree) return -1;
+
+    // 2. InGame users below available users (within their tier)
+    if (a.inGame && !b.inGame) return 1;
+    if (!a.inGame && b.inGame) return -1;
+
+    return 0; // Keep original order if status matches
+  });
 };
 
 // ----------------------------------------------------------------------
@@ -50,32 +73,26 @@ let broadcastTimer: NodeJS.Timeout | null = null;
 
 /**
  * Sends the list of online users to EVERY connected client.
- * * SUGGESTION: By default, this runs immediately. 
- * If you have high traffic, uncomment the debounce logic below
- * to update max once per second.
+ * ⚡️ PERFORMANCE FIX: Debouncing enabled.
+ * This collects all requests (game starts/ends) and sends only ONE update
+ * every 1000ms to prevent flooding the network.
  */
 export const broadcastOnlineUsers = () => {
+  // If a broadcast is already scheduled, do nothing.
+  // The scheduled one will pick up the latest state when it runs.
+  if (broadcastTimer) return; 
   
-  // --- OPTIONAL: DEBOUNCE LOGIC (Uncomment to enable) ---
-  /*
-  if (broadcastTimer) return; // A broadcast is already scheduled
   broadcastTimer = setTimeout(() => {
     broadcastTimer = null;
     performBroadcast();
-  }, 1000); 
-  */
-  // -------------------------------------------------------
-
-  // For now, run immediately to fix your issue
-  performBroadcast();
+  }, 1000); // 1 second buffer
 };
 
 const performBroadcast = () => {
   const publicUsers = getOptimizedUserList();
   
-  // Log for debugging
+  // Log for debugging (disable in production)
   // console.log(`📢 Broadcasting ${publicUsers.length} users to all clients.`);
-
 
   const message = {
     type: WebSocketMessageType.ONLINE_USERS,

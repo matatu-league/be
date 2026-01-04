@@ -5,6 +5,7 @@ import { WebSocketMessageType } from '../../types/messageTypes';
 import { encryptJSON } from '../../utils';
 import { initializeDeck } from '../../utils/cardUtils';
 import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
+import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 
 export const GAME_TYPES = {
   NORMAL: 'NORMAL',
@@ -272,6 +273,11 @@ export const handleGameRequestAccepted = async ({
   playerGameMap.set(dbUserId, gameState.gameId);
   playerGameMap.set(dbOpponentId, gameState.gameId);
   gameStates.set(gameState.gameId, gameState);
+
+  // Mark players as in-game and broadcast update
+  if (fromPlayer) fromPlayer.inGame = true;
+  if (toPlayer) toPlayer.inGame = true;
+  broadcastOnlineUsers();
 
   const response = {
     type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,

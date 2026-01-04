@@ -237,6 +237,7 @@ export interface PlayerData {
   stake: GameStake;
   lastActivity?: number;
   _id: string;
+  inGame?: boolean;
   isAI?: boolean;
 }
 
