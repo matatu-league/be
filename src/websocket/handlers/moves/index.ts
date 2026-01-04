@@ -145,19 +145,23 @@ export const handleMove = async ({
   for (const player of Object.values(gameState.players)) {
     const client = clients.get(player._id);
     if (client?.ws?.readyState === 1 && !player.isAI) {
-      if (player._id === from) {
+      
+      // CRITICAL FIX: Ensure strict string comparison for IDs to prevent logic fallthrough
+      const isSender = String(player._id) === String(from);
+
+      if (isSender) {
         if (isReshuffling) {
            // Sender: Send RESHUFFLING event so client can animate, but keep actions empty
            // to prevent duplicate local animation of the played card.
            client.ws.send(JSON.stringify({
             type: WebSocketMessageType.MOVE,
             data: {
-              gameState: encryptJSON({ ...cleanGameState, activePenaltyCount: 0 }),
-              move: { from, actions: [], newSuit }
+              gameState: encryptJSON({ ...cleanGameState, actions: [], activePenaltyCount: 0 }),
             },
           }));
         } else {
            // Sender: Just Sync Timer & Turn (Standard Move)
+           // They already animated locally.
            client.ws.send(JSON.stringify({
               type: 'TIMER_UPDATE', 
               data: {
@@ -174,7 +178,6 @@ export const handleMove = async ({
             type: WebSocketMessageType.MOVE,
             data: {
               gameState: encryptJSON({ ...cleanGameState, activePenaltyCount: gameState.activePenaltyCount }),
-              move: { from, actions: cards, newSuit }
             },
           }));
       }

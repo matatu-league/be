@@ -1,70 +1,75 @@
 {
-    "gameId": "68eb75caba2d967fb90d62cc",
+    "gameId": "6954e7d4d533241a5a1010bf",
     "players": {
-        "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2": {
-            "id": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
-            "uid": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
+        "6907a9aa4c4b4210b4f0b366": {
+            "id": "6907a9aa4c4b4210b4f0b366",
+            "_id": "6907a9aa4c4b4210b4f0b366",
             "hand": [
                 {
-                    "v": 15,
+                    "v": 2,
+                    "s": "C"
+                },
+                {
+                    "v": 13,
                     "s": "S"
-                },
-                {
-                    "v": 6,
-                    "s": "D"
-                },
-                {
-                    "v": 9,
-                    "s": "D"
                 },
                 {
                     "v": 15,
                     "s": "H"
                 },
                 {
-                    "v": 11,
-                    "s": "C"
+                    "v": 7,
+                    "s": "H"
                 },
                 {
-                    "v": 7,
-                    "s": "S"
+                    "v": 5,
+                    "s": "H"
                 },
                 {
                     "v": 8,
-                    "s": "D"
+                    "s": "S"
                 },
                 {
-                    "v": 4,
+                    "v": 10,
                     "s": "C"
+                }
+            ],
+            "username": "hamiee",
+            "avatar": 40,
+            "balance": 2100,
+            "ready": false,
+            "isAI": false,
+            "stake": {
+                "amount": 500,
+                "charge": 25,
+                "name": "ALL_PAY",
+                "points": 2
+            },
+            "status": "WAITING",
+            "activeTheme": {
+                "id": "default",
+                "price": 0,
+                "name": "Default"
+            }
+        },
+        "694c222a291a7e734ed22584": {
+            "id": "694c222a291a7e734ed22584",
+            "_id": "694c222a291a7e734ed22584",
+            "hand": [
+                {
+                    "v": 6,
+                    "s": "H"
                 },
                 {
-                    "v": 13,
-                    "s": "D"
+                    "v": 8,
+                    "s": "H"
+                },
+                {
+                    "v": 11,
+                    "s": "H"
                 },
                 {
                     "v": 9,
-                    "s": "S"
-                }
-            ],
-            "username": "swaibu",
-            "avatar": 5,
-            "balance": 3657250,
-            "hasUsedLife": false,
-            "ready": true,
-            "stake": {
-                "amount": 25,
-                "charge": 0,
-                "points": 1
-            },
-            "lives": 0,
-            "status": "PLAYING"
-        },
-        "ai_bot_nova_001": {
-            "id": "ai_bot_nova_001",
-            "uid": "ai_bot_nova_001",
-            "hand": [
-                {
-                    "v": 10,
                     "s": "D"
                 },
                 {
@@ -72,39 +77,88 @@
                     "s": "C"
                 },
                 {
-                    "v": 15,
+                    "v": 13,
                     "s": "C"
+                },
+                {
+                    "v": 3,
+                    "s": "D"
                 }
             ],
-            "username": "Sheilah",
-            "avatar": 8,
-            "balance": 1631350,
-            "hasUsedLife": false,
-            "ready": true,
+            "username": "kibet Daniel maneno",
+            "avatar": 24,
+            "balance": 3054,
+            "ready": false,
+            "isAI": false,
             "stake": {
-                "amount": 25,
-                "charge": 0,
-                "points": 1
+                "amount": 500,
+                "charge": 25,
+                "name": "ALL_PAY",
+                "points": 2
             },
-            "lives": 40,
-            "status": "PLAYING"
+            "status": "WAITING",
+            "activeTheme": {
+                "id": "default",
+                "price": 0,
+                "name": "Default"
+            }
         }
     },
-    "status": "GAME_OVER",
-    "userId": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
-    "currentTurn": "zy3OEw5wQNhGMLuxGZ3ekkYvY7X2",
+    "status": "ACTIVE",
+    "userId": "6907a9aa4c4b4210b4f0b366",
+    "currentTurn": "6907a9aa4c4b4210b4f0b366",
     "gameType": "NORMAL",
     "cuttingCard": {
-        "v": 6,
-        "s": "H"
+        "v": 11,
+        "s": "S"
     },
     "deck": [
         {
             "v": 7,
-            "s": "C"
+            "s": "S"
+        },
+        {
+            "v": 12,
+            "s": "S"
+        },
+        {
+            "v": 4,
+            "s": "H"
+        },
+        {
+            "v": 6,
+            "s": "D"
+        },
+        {
+            "v": 10,
+            "s": "S"
         },
         {
             "v": 5,
+            "s": "S"
+        },
+        {
+            "v": 7,
+            "s": "D"
+        },
+        {
+            "v": 2,
+            "s": "H"
+        },
+        {
+            "v": 13,
+            "s": "D"
+        },
+        {
+            "v": 9,
+            "s": "S"
+        },
+        {
+            "v": 4,
+            "s": "S"
+        },
+        {
+            "v": 15,
             "s": "S"
         },
         {
@@ -112,15 +166,59 @@
             "s": "R"
         },
         {
-            "v": 2,
+            "v": 3,
             "s": "S"
         },
         {
+            "v": 11,
+            "s": "D"
+        },
+        {
             "v": 7,
+            "s": "C"
+        },
+        {
+            "v": 11,
+            "s": "C"
+        },
+        {
+            "v": 6,
+            "s": "C"
+        },
+        {
+            "v": 2,
             "s": "D"
         },
         {
             "v": 4,
+            "s": "D"
+        },
+        {
+            "v": 13,
+            "s": "H"
+        },
+        {
+            "v": 3,
+            "s": "C"
+        },
+        {
+            "v": 12,
+            "s": "H"
+        },
+        {
+            "v": 15,
+            "s": "C"
+        },
+        {
+            "v": 10,
+            "s": "D"
+        },
+        {
+            "v": 8,
+            "s": "C"
+        },
+        {
+            "v": 2,
             "s": "S"
         },
         {
@@ -129,155 +227,73 @@
         },
         {
             "v": 9,
-            "s": "C"
-        },
-        {
-            "v": 11,
-            "s": "S"
-        },
-        {
-            "v": 12,
-            "s": "S"
-        },
-        {
-            "v": 10,
-            "s": "S"
-        },
-        {
-            "v": 8,
             "s": "H"
-        },
-        {
-            "v": 7,
-            "s": "H"
-        },
-        {
-            "v": 2,
-            "s": "C"
-        },
-        {
-            "v": 11,
-            "s": "D"
-        },
-        {
-            "v": 9,
-            "s": "H"
-        },
-        {
-            "v": 50,
-            "s": "B"
-        },
-        {
-            "v": 4,
-            "s": "D"
         },
         {
             "v": 5,
             "s": "D"
         },
         {
-            "v": 4,
-            "s": "H"
+            "v": 12,
+            "s": "D"
         },
         {
-            "v": 11,
-            "s": "H"
-        },
-        {
-            "v": 2,
-            "s": "H"
+            "v": 12,
+            "s": "C"
         },
         {
             "v": 15,
             "s": "D"
         },
         {
+            "v": 8,
+            "s": "D"
+        },
+        {
+            "v": 4,
+            "s": "C"
+        },
+        {
+            "v": 50,
+            "s": "B"
+        },
+        {
+            "v": 3,
+            "s": "H"
+        },
+        {
             "v": 10,
             "s": "H"
         },
         {
-            "v": 2,
-            "s": "D"
-        },
-        {
-            "v": 8,
+            "v": 9,
             "s": "C"
-        },
-        {
-            "v": 3,
-            "s": "C"
-        },
-        {
-            "v": 3,
-            "s": "D"
-        },
-        {
-            "v": 6,
-            "s": "C"
-        },
-        {
-            "v": 12,
-            "s": "D"
-        },
-        {
-            "v": 13,
-            "s": "S"
-        },
-        {
-            "v": 12,
-            "s": "H"
         }
     ],
     "ready": [],
-    "playedCards": [
-        {
-            "v": 12,
-            "s": "C"
-        },
-        {
-            "v": 10,
-            "s": "C"
-        },
-        {
-            "v": 13,
-            "s": "C"
-        },
-        {
-            "v": 13,
-            "s": "H"
-        },
-        {
-            "v": 5,
-            "s": "H"
-        },
-        {
-            "v": 3,
-            "s": "H"
-        },
-        {
-            "v": 3,
-            "s": "S"
-        },
-        {
-            "v": 8,
-            "s": "S"
-        }
-    ],
-    "currentCard": {
-        "v": 8,
-        "s": "S"
-    },
-    "chosenSuit": "",
-    "createdAt": "2025-10-12T09:32:58.505Z",
+    "playedCards": [],
+    "currentCard": null,
+    "chosenSuit": null,
+    "createdAt": "2025-12-31T09:07:32.519Z",
     "stake": {
-        "amount": 25,
-        "charge": 0,
-        "points": 1
+        "amount": 500,
+        "charge": 25,
+        "name": "ALL_PAY",
+        "points": 2
     },
     "activePenaltyCount": 0,
     "isBattle": false,
     "actions": [],
-    "lastActionAt": 1760261672353,
-    "turnExpiresAt": 1760261707353,
-    "currentTimeoutId": null
+    "activeTheme": {
+        "id": "default",
+        "price": 0,
+        "name": "Default"
+    },
+    "tournamentMatch": {
+        "shouldRequestTournament": false,
+        "requestingPlayer": null,
+        "targetPlayer": null,
+        "matchedTournament": null
+    },
+    "userTournamentProgress": null
 }
