@@ -10,14 +10,15 @@ jobs:
     
     steps:
     - name: Deploy to Server
-      uses: appleboy/ssh-action@master
+      uses: appleboy/ssh-action@v0.1.6
       with:
         host: ${{ secrets.SSH_HOST }}
         username: ${{ secrets.SSH_USER }}
         key: ${{ secrets.SSH_PRIVATE_KEY }}
         script: |
           cd /root/matatu-api
+          git reset --hard
           git pull origin main
-          npm install
+          npm ci
           npm run build
-          pm2 restart matatu-api
+          pm2 restart matatu-api --update-env
