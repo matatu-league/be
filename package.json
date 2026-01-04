@@ -57,6 +57,8 @@
     "jest": "^30.0.5",
     "jsonwebtoken": "^9.0.2",
     "luxon": "^3.6.1",
+    "mangodb": "^1.0.0",
+    "mongodb": "^7.0.0",
     "mongoose": "^8.0.3",
     "node-cron": "^3.0.3",
     "pino": "^9.11.0",
