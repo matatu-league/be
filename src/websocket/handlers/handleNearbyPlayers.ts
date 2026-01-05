@@ -379,7 +379,7 @@ export const handleNearbyPlayers = async (
     const hasValidCountry = country === 'UG' || !country; // Allow if country is undefined or 'UG'
 
     const canWithdraw =
-      hasValidCountry &&
+      // hasValidCountry &&
       !isBlocked &&
       !isRestrictedNumber &&
       hasPlayedEnough &&
