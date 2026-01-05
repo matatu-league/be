@@ -85,7 +85,7 @@ export const drawCards = (
   // 1. CHECK RESHUFFLE RULE (< 6 Cards)
   // We check this BEFORE drawing. Since we add cards to the BOTTOM, 
   // the top cards (which the user is trying to draw) remain valid.
-  if (gameState.deck.length < 36) {
+  if (gameState.deck.length < 6) {
     handleDeckReshuffle(gameState);
   }
 
