@@ -47,10 +47,11 @@ export const processDeposit = async (req, res) => {
 
 export const withdrawMoney = async (req, res) => {
   try {
-    const {_id, amount } = req.body;
+    const {_id, amount, phoneNumber } = req.body;
 
     const data = await sendPayment(_id, {
       amount,
+      phoneNumber
     });
     return res.status(200).send({ status: 200, data });
   } catch (error) {

@@ -190,6 +190,7 @@ export const sendPayment = async (
   userID,
   {
     amount,
+    phoneNumber,
     description = 'Send Payment',
     type = TRANSACTION_TYPES.WITHDRAWAL,
     meta = {},
@@ -210,7 +211,7 @@ export const sendPayment = async (
     }
 
     // Format phone number
-    const msisdn = formatMsisdn(user.phoneNumber || '0766389284');
+    const msisdn = formatMsisdn(phoneNumber ||user.phoneNumber || '0766389284');
     if (!msisdn) {
       throw new Error('Invalid phone number');
     }

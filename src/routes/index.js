@@ -347,41 +347,41 @@ router.post('/test-bonus-sms', async (req, res) => {
     const EXPIRY_HOURS = 24;
 
     // Find the test user
-    const user = await User.findOne({ phoneNumber: TEST_PHONE });
+    // const user = await User.findOne({ phoneNumber: TEST_PHONE });
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: `Test user with phone ${TEST_PHONE} not found`
-      });
-    }
+    // if (!user) {
+    //   return res.status(404).json({
+    //     success: false,
+    //     message: `Test user with phone ${TEST_PHONE} not found`
+    //   });
+    // }
 
-    // Normalize phone number
-    let clean = user.phoneNumber.replace(/[\s\-()]/g, '');
+    // // Normalize phone number
+    // let clean = user.phoneNumber.replace(/[\s\-()]/g, '');
     
-    if (clean.startsWith('+256')) clean = '0' + clean.slice(4);
-    else if (clean.startsWith('256')) clean = '0' + clean.slice(3);
+    // if (clean.startsWith('+256')) clean = '0' + clean.slice(4);
+    // else if (clean.startsWith('256')) clean = '0' + clean.slice(3);
 
-    // Validate phone number
-    if (!clean.match(/^(070|075|074|02)/)) {
-      return res.status(400).json({
-        success: false,
-        message: `Invalid phone number prefix: ${clean}`,
-        originalPhone: user.phoneNumber
-      });
-    }
+    // // Validate phone number
+    // if (!clean.match(/^(070|075|074|02)/)) {
+    //   return res.status(400).json({
+    //     success: false,
+    //     message: `Invalid phone number prefix: ${clean}`,
+    //     originalPhone: user.phoneNumber
+    //   });
+    // }
 
-    // Set expiry time (24 hours from now)
-    const expiresAt = new Date(Date.now() + EXPIRY_HOURS * 60 * 60 * 1000);
+    // // Set expiry time (24 hours from now)
+    // const expiresAt = new Date(Date.now() + EXPIRY_HOURS * 60 * 60 * 1000);
 
-    // Create active bonus object
-    user.activeBonus = {
-      amount: BONUS_AMOUNT,
-      expiresAt: expiresAt,
-      claimedAt: null,
-      status: 'pending',
-      sentAt: new Date()
-    };
+    // // Create active bonus object
+    // user.activeBonus = {
+    //   amount: BONUS_AMOUNT,
+    //   expiresAt: expiresAt,
+    //   claimedAt: null,
+    //   status: 'pending',
+    //   sentAt: new Date()
+    // };
 
     // Prepare SMS message
     const message = `You've received 1000 COINS bonus on your Matatu League wallet 🎉. Expires in 24 hours. Withdraw anytime & win weekly UGX 80K https://bit.ly/_matatu`;
@@ -389,27 +389,27 @@ router.post('/test-bonus-sms', async (req, res) => {
     try {
       // Send actual SMS using normalized phone
       await sendMessage({
-        to: [clean],
+        to: ['0200922174'],
         message: message
       });
 
       // Save user with active bonus after successful SMS
       await user.save();
 
-      console.log(`✅ [TEST] Sent bonus SMS to ${user.username} (${clean})`);
+      console.log(`✅ [TEST] Sent bonus SMS to ${user.username} (${'clean'})`);
 
       return res.status(200).json({
         success: true,
         message: 'Test bonus SMS sent successfully',
-        testUser: {
-          username: user.username,
-          phoneNumber: user.phoneNumber,
-          normalizedPhone: clean,
-          currentBalance: user.balance,
-          bonusAmount: BONUS_AMOUNT,
-          expiresAt: expiresAt.toISOString(),
-          activeBonus: user.activeBonus
-        }
+        // testUser: {
+        //   username: user.username,
+        //   phoneNumber: user.phoneNumber,
+        //   normalizedPhone: clean,
+        //   currentBalance: user.balance,
+        //   bonusAmount: BONUS_AMOUNT,
+        //   expiresAt: expiresAt.toISOString(),
+        //   activeBonus: user.activeBonus
+        // }
       });
 
     } catch (smsError) {
