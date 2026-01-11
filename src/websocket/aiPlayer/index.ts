@@ -5,6 +5,7 @@ import {
   playerGameMap,
   missedGameResults,
   pendingRequests,
+  clients,
 } from '../state';
 import { PlayerInfo, GameStake, WsRequestProps, GameRequest } from '../types';
 import { initializeDeck } from '../../utils/cardUtils';
@@ -405,6 +406,39 @@ export const handleAIGameRequest = async ({
     playerGameMap.set(humanPlayerInfo._id, gameState.gameId);
     playerGameMap.set(aiPlayer._id, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
+
+    // --- NEW LOGIC START: Revoke other pending requests for this tournament ---
+    if (gameType === 'TOURNAMENT' && tournamentId) {
+      for (const [key, val] of pendingRequests.entries()) {
+        // Check if the request is for the same tournament and from the same user
+        if (
+          val.gameType === 'TOURNAMENT' &&
+          val.tournamentId === tournamentId &&
+          String(val.user._id) === humanPlayerInfo._id
+        ) {
+          // Notify the opponent that the request is cancelled
+          // Note: val.opponent._id is usually the ID of the person invited
+          const opponentClient = clients.get(String(val.opponent._id));
+          if (opponentClient) {
+            console.log(`Revoking========= pending request ${key} for opponent ${val.opponent._id}`);
+            opponentClient.ws.send(
+              JSON.stringify({
+                type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+                message: 'Tournament request revoked: Game accepted by another player',
+                requestId: key,
+              }),
+            );
+          }
+          
+          // Clear timeout and remove request
+          if (val.timeout) {
+            clearTimeout(val.timeout);
+          }
+          pendingRequests.delete(key);
+        }
+      }
+    }
+    // --- NEW LOGIC END ---
 
     const { waitTimeout, ...cleanGameState } = gameState;
 

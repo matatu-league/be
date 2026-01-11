@@ -48,7 +48,7 @@ export const ensureUserTournamentProgress = async (userId) => {
     let user = await User.findById(userId)
       .populate(
         'tournamentProgress.tournamentId',
-        'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
+        'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode',
       )
       .lean();
 
@@ -108,7 +108,7 @@ export const ensureUserTournamentProgress = async (userId) => {
         new: true,
       }).populate(
         'tournamentProgress.tournamentId',
-        'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
+        'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode',
       );
 
       return updatedUser;
@@ -139,25 +139,34 @@ export const getUserTournaments = (user) => {
         (progress) =>
           progress.tournamentId && typeof progress.tournamentId === 'object',
       )
-      .map((progress) => ({
-        _id: progress.tournamentId._id,
-        name: progress.tournamentId.name,
-        type: progress.tournamentId.type,
-        levels: progress.tournamentId.levels,
-        grandPrize: progress.tournamentId.grandPrize,
-        status: progress.tournamentId.status,
-        matchFormat: progress.tournamentId.matchFormat,
-        stake: progress.tournamentId.stake,
-        levelNames: progress.tournamentId.levelNames,
-        invitationCode: progress.tournamentId.invitationCode,
-        userProgress: {
-          currentLevel: progress.currentLevel,
-          levels: progress.levels,
-          opponentsPlayed: progress.opponentsPlayed,
-          status: progress.status,
-          lastUpdated: progress.lastUpdated,
-        },
-      }));
+      .map((progress) => {
+        // Extract current scores for the current level
+        const currentLevelData = progress.levels?.find(
+          (l) => l.level === progress.currentLevel
+        );
+        const currentScores = (currentLevelData && currentLevelData.scores) ? currentLevelData.scores : {};
+
+        return {
+          _id: progress.tournamentId._id,
+          name: progress.tournamentId.name,
+          type: progress.tournamentId.type,
+          levels: progress.tournamentId.levels,
+          grandPrize: progress.tournamentId.grandPrize,
+          status: progress.tournamentId.status,
+          matchFormat: progress.tournamentId.matchFormat,
+          stake: progress.tournamentId.stake,
+          levelNames: progress.tournamentId.levelNames,
+          invitationCode: progress.tournamentId.invitationCode,
+          userProgress: {
+            currentLevel: progress.currentLevel,
+            currentScores: currentScores, // ✅ Added currentScores
+            levels: progress.levels,
+            opponentsPlayed: progress.opponentsPlayed,
+            status: progress.status,
+            lastUpdated: progress.lastUpdated,
+          },
+        };
+      });
   } catch (error) {
     console.error('❌ Error getting user tournaments:', error);
     return [];
@@ -336,13 +345,39 @@ export const handleNearbyPlayers = async (
     }
 
     // Fetch additional data
-    const [latestAppVersion, myBattle, allPrizes] = await Promise.all([
+    const [latestAppVersion, myBattleDoc, allPrizes] = await Promise.all([
       AppVersion.findOne({ isActive: true }).sort({ createdAt: -1 }),
       Tournament.findOne({ userId: currentId })
         .sort({ createdAt: -1 })
-        .select('grandPrize stake _id matchFormat'),
+        .select('grandPrize stake _id matchFormat levels type'),
       Prize.find({}),
     ]);
+
+    let myBattle = null;
+    if (myBattleDoc) {
+      // Process myBattle to include progress
+      myBattle = myBattleDoc.toObject();
+      
+      const progress = userWithTournament.tournamentProgress?.find(
+        (tp) => 
+          tp.tournamentId && 
+          tp.tournamentId._id.toString() === myBattle._id.toString()
+      );
+
+      if (progress) {
+        const currentLevelData = progress.levels?.find(
+          (l) => l.level === progress.currentLevel
+        );
+        const currentScores = (currentLevelData && currentLevelData.scores) ? currentLevelData.scores : {};
+
+        myBattle.userProgress = {
+          currentLevel: progress.currentLevel,
+          currentScores: currentScores, // ✅ Added currentScores
+          status: progress.status,
+          lastUpdated: progress.lastUpdated
+        };
+      }
+    }
 
     // Fire-and-forget rank update
     User.updateOne(

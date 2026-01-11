@@ -31,6 +31,7 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
         stake: clientData.stake,
         isAI: clientData.isAI || false,
         inGame: clientData.inGame || false, // Included in broadcast
+        myBattle: clientData.myBattle, // Included in broadcast
       };
 
       if (clientData.isAI) {
@@ -98,6 +99,8 @@ const performBroadcast = () => {
     type: WebSocketMessageType.ONLINE_USERS,
     data: publicUsers,
   };
+
+  console.log(`Broadcasting ======= ${publicUsers.length}`, publicUsers);
 
   // Iterate over all connected clients and send the list
   for (const client of clients.values()) {

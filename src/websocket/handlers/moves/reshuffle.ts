@@ -66,6 +66,9 @@ function validateDrawActions(
       action.s === cardFromTop.s &&
       action.type === 'DRAW';
 
+    // If we just reshuffled, the client might not know the new cards if they exceeded the old deck.
+    // However, for strict security, we generally expect the client to only request what was visible 
+    // or handle the sync response. For now, we log but rely on the calling function to handle state.
     if (!matches) {
       console.error(
         `Draw mismatch at index ${i}: Expected ${cardFromTop?.v}${cardFromTop?.s}, Got ${action.v}${action.s}`
@@ -80,16 +83,25 @@ export const drawCards = (
   gameState: GameState,
   playerId: string,
   drawActions: ActionCardType[],
+  activePenaltyCount: number = 0,
 ): { success: boolean; drawnCards: CardType[]; error?: string } => {
 
-  // 1. CHECK RESHUFFLE RULE (< 6 Cards)
+  console.log('============', gameState.deck.length);
+  
+
+  // 1. DETERMINE REQUIRED COUNT
+  // If we have an active penalty, we MUST ensure the deck has enough for that penalty.
+  // Otherwise, we use the number of actions the user sent (usually 1 for a normal draw).
+  const requiredCount = activePenaltyCount > 0 ? activePenaltyCount + activePenaltyCount : drawActions.length + drawActions.length;
+
+  // 2. CHECK RESHUFFLE RULE (Dynamic based on required count)
   // We check this BEFORE drawing. Since we add cards to the BOTTOM, 
   // the top cards (which the user is trying to draw) remain valid.
-  if (gameState.deck.length < 15) {
+  if (gameState.deck.length <= requiredCount) {
     handleDeckReshuffle(gameState);
   }
 
-  // 2. Validate Deck Count
+  // 3. Validate Deck Count (After potential reshuffle)
   if (gameState.deck.length < drawActions.length) {
     return {
       success: false,
@@ -98,7 +110,7 @@ export const drawCards = (
     };
   }
 
-  // 3. Validate Card Match (Security Check)
+  // 4. Validate Card Match (Security Check)
   if (!validateDrawActions(gameState.deck, drawActions)) {
     return {
       success: false,
@@ -107,7 +119,7 @@ export const drawCards = (
     };
   }
 
-  // 4. Perform the Draw
+  // 5. Perform the Draw
   // Remove from END of array (Top of deck)
   const drawnCards = gameState.deck.splice(-drawActions.length);
   

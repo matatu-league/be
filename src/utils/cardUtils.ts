@@ -108,6 +108,14 @@ async function getUserTournaments(user: any): Promise<any[]> {
           userStatus: progress.status,
           lastUpdated: progress.lastUpdated,
           tournamentId: safeId(tournament._id),
+          // Adding explicit userProgress object for compatibility if needed
+          userProgress: {
+            currentLevel: progress.currentLevel,
+            opponentsPlayed: progress.opponentsPlayed,
+            status: progress.status,
+            lastUpdated: progress.lastUpdated,
+            levels: progress.levels || []
+          }
         };
       });
   } catch (error) {
@@ -409,6 +417,7 @@ export async function initializeDeck({
 
   let tournament;
   let userCurrentTournamentProgress = null;
+  let isTournamentContinuation = false;
 
   // Handle Tournament Specifics
   if (tournamentId) {
@@ -428,6 +437,11 @@ export async function initializeDeck({
     const opponentTournamentProgress = opponentTournaments.find(
       (t: any) => t.tournamentId === tournamentId,
     );
+
+    // Check if this is a continuation (already has levels) or a new entry (stake deduction required)
+    if (userCurrentTournamentProgress) {
+      isTournamentContinuation = !shouldDeductTournamentStake(userCurrentTournamentProgress);
+    }
 
     console.log(`\n=== PROCESS TOURNAMENT STAKES ===`);
     
@@ -503,6 +517,7 @@ export async function initializeDeck({
     currentTurn: startingPlayer,
     gameType,
     tournamentId,
+    isTournamentContinuation, // Added flag here
     matchFormat: tournament?.matchFormat,
     cuttingCard,
     deck,
@@ -517,7 +532,6 @@ export async function initializeDeck({
     actions: [],
     activeTheme: gameActiveTheme,
     tournamentMatch: tournamentMatchResult,
-    userTournamentProgress: userCurrentTournamentProgress,
   };
 
   return { gameState, tournamentMatchResult };

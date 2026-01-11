@@ -1,7 +1,7 @@
 // Configuration flag to control AI participation in tournaments
 // @ts-nocheck
 
-const allowAIUsers = false; // Set to false to exclude AI from tournaments
+const allowAIUsers = true; // Recommend setting to true so the fallback works
 
 import { sendGameRequestNotification } from '../../../firebase/notifications';
 import User, { UserType } from '../../../models/User';
@@ -99,12 +99,6 @@ async function getTournamentById(
       console.error(`Tournament not found: ${tournamentId}`);
       return null;
     }
-
-    // Check if tournament is active
-    // if (tournament.status !== 'active') {
-    //   console.error(`Tournament is not active: ${tournamentId}`);
-    //   return null;
-    // }
 
     return {
       _id: tournament._id.toString(),
@@ -249,6 +243,7 @@ async function findTournamentOpponents(
   tournamentId: string,
   currentLevel: number,
   tournament: TournamentData,
+  targetOpponentId?: string, // Added optional target ID
 ): Promise<TournamentOpponent[]> {
   try {
     const requiredCredits = tournament.stake.amount + tournament.stake.charge;
@@ -264,12 +259,17 @@ async function findTournamentOpponents(
     // Get online users who are not in any game
     const onlineUserIds = Array.from(clients.keys());
 
-    // Note: We no longer filter by ID string here. We send all eligible IDs to DB
-    // and let the DB filter based on the `isAI` field.
     let usersNotInGame = onlineUserIds.filter(
       (_id) => !playerGameMap.has(_id) && _id !== requestingUser._id,
     );
 
+    // If a specific opponent is targeted, filter the pool to just them
+    if (targetOpponentId) {
+      if (!usersNotInGame.includes(targetOpponentId)) {
+        return []; // Target is offline or in game
+      }
+      usersNotInGame = [targetOpponentId];
+    }
 
     if (usersNotInGame.length === 0) {
       return [];
@@ -314,7 +314,9 @@ async function findTournamentOpponents(
     }
 
     // Exclude opponents already played
-    if (opponentsPlayed.length > 0) {
+    // ⚡️ MODIFICATION: Only exclude if tournament has more than 1 level.
+    // If levels == 1 (e.g. Battle), replay is allowed.
+    if (opponentsPlayed.length > 0 && tournament.levels > 1) {
       queryConditions._id = {
         $nin: opponentsPlayed,
         ...(queryConditions._id && { $in: queryConditions._id.$in }),
@@ -378,6 +380,7 @@ async function findTournamentOpponents(
 
 /**
  * Send tournament game requests to ALL eligible opponents and wait for first response
+ * UPDATED: Includes 9-second fallback to AI
  */
 async function sendTournamentRequestsToAll(
   user: UserWithTournamentData,
@@ -435,7 +438,7 @@ async function sendTournamentRequestsToAll(
       // 🟡 Normal flow: Human opponent
       const expiryTimeout = setTimeout(() => {
         pendingRequests.delete(requestId);
-      }, 10000); // 10 seconds
+      }, 10000); // 10 seconds safety net
 
       pendingRequests.set(requestId, {
         user,
@@ -449,7 +452,6 @@ async function sendTournamentRequestsToAll(
       });
 
       const opponentClient = clients.get(opponent._id);
-      //TODO: Remove it
       if (opponentClient) {
         opponentClient.ws.send(
           JSON.stringify({
@@ -500,34 +502,91 @@ async function sendTournamentRequestsToAll(
     }
   }
 
-  // ⏳ Broadcast timeout logic
-  const broadcastTimeout = setTimeout(() => {
+  // ⏳ Broadcast timeout logic with AI Fallback (9 Seconds)
+  const broadcastTimeout = setTimeout(async () => {
     const broadcast = broadcastRequests.get(broadcastId);
+    
+    // Check if broadcast exists and hasn't been completed by a human
     if (broadcast && !broadcast.isCompleted) {
-      broadcast.sentRequestIds.forEach((reqId) => {
-        const req = pendingRequests.get(reqId);
-        if (req?.timeout) clearTimeout(req.timeout);
-        pendingRequests.delete(reqId);
-      });
-
+      console.log(`No human response for ${user.username} in 9s. Falling back to AI.`);
+      
       broadcast.isCompleted = true;
       broadcastRequests.delete(broadcastId);
 
-      const requesterClient = clients.get(user._id);
-      if (requesterClient) {
-        requesterClient.ws.send(
-          JSON.stringify({
-            type: WebSocketMessageType.TOURNAMENT_NO_OPPONENTS_FOUND,
-            data: {
-              message: 'No opponents accepted your tournament request',
-              tournamentId: tournament._id,
-              tournamentName: tournament.name,
-            },
-          }),
-        );
+      // 1. Cancel pending human requests
+      broadcast.sentRequestIds.forEach((reqId) => {
+        const req = pendingRequests.get(reqId);
+        if (req) {
+          if(req.timeout) clearTimeout(req.timeout);
+          pendingRequests.delete(reqId);
+          
+          // Optional: Notify human opponents that request is cancelled
+          const opponentClient = clients.get(req.opponent._id);
+          if (opponentClient) {
+             opponentClient.ws.send(JSON.stringify({
+                type: 'GAME_REQUEST_CANCELLED',
+                data: { requestId: reqId, reason: 'Request timed out' }
+             }));
+          }
+        }
+      });
+
+      // 2. Fallback to AI
+      try {
+        const aiUser = await User.findOne({ isAI: true }).select('_id username avatar balance isAI').lean();
+        
+        if (aiUser) {
+           const requesterClient = clients.get(user._id);
+           if (requesterClient) {
+             // Notify the user we are switching to AI
+             requesterClient.ws.send(JSON.stringify({
+               type: 'TOURNAMENT_OPPONENT_NOT_FOUND_SWITCHING_TO_AI',
+               data: { message: 'No human players responded. Matching with AI...' }
+             }));
+
+             const aiRequestId = generateId();
+             await handleAIGameRequest({
+               ws: requesterClient.ws,
+               data: {
+                 requestId: aiRequestId,
+                 user: {
+                   _id: user._id,
+                   username: user.username,
+                   avatar: user.avatar,
+                 },
+                 opponent: {
+                   _id: aiUser._id.toString(),
+                   username: aiUser.username,
+                   avatar: aiUser.avatar,
+                 },
+                 stake: tournament.stake,
+                 expiresAt: Date.now() + 10000,
+                 tournamentId: tournament._id,
+                 gameType: GAME_TYPES.TOURNAMENT,
+               },
+             });
+           }
+        } else {
+          // No AI available
+          const requesterClient = clients.get(user._id);
+          if (requesterClient) {
+            requesterClient.ws.send(
+              JSON.stringify({
+                type: WebSocketMessageType.TOURNAMENT_NO_OPPONENTS_FOUND,
+                data: {
+                  message: 'No opponents accepted your tournament request',
+                  tournamentId: tournament._id,
+                  tournamentName: tournament.name,
+                },
+              }),
+            );
+          }
+        }
+      } catch (err) {
+        console.error("Error in AI fallback:", err);
       }
     }
-  }, 12000); // 12 seconds
+  }, 9000); // 9 seconds
 
   broadcastRequests.set(broadcastId, {
     requesterId: user._id,
@@ -545,7 +604,7 @@ async function sendTournamentRequestsToAll(
  * Modified to broadcast to all eligible opponents
  */
 export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
-  const { user, tournamentId, level = 1 } = data;
+  const { user, tournamentId, level = 1, opponent } = data; // Destructure opponent
 
   try {
     // Clean up any existing game states
@@ -562,9 +621,13 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       missedGameResults.delete(user._id);
     }
 
+    console.log('=====A====');
+    
+
     // Get user data with tournament progress (SINGLE DB QUERY)
     const userWithData = await getUserWithTournamentData(user._id);
     if (!userWithData) {
+      console.log('=====B====');
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -574,9 +637,12 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       return;
     }
 
+    console.log('=====C====');
+
     // Get tournament data
     const tournament = await getTournamentById(tournamentId);
     if (!tournament) {
+      console.log(`Tournament not found or inactive: ${tournamentId}`);
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -586,10 +652,13 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       return;
     }
 
+    console.log('=====D====');
+
     // Validate tournament eligibility
     const eligibilityCheck = validateUserEligibility(userWithData, tournament);
 
     if (!eligibilityCheck.eligible) {
+      console.log(`User ${userWithData.username} not eligible for tournament: ${eligibilityCheck.reason}`);
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -599,9 +668,18 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       return;
     }
 
+    console.log('=====E====');
+
     // Get user's current tournament level
     const currentLevel =
       level || getUserTournamentLevel(userWithData, tournamentId);
+
+    console.log('=====E====', userWithData,
+      tournamentId,
+      currentLevel,
+      tournament);  
+
+    const targetOpponentId = opponent?._id;
 
     // Find eligible opponents
     const eligibleOpponents = await findTournamentOpponents(
@@ -609,14 +687,22 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       tournamentId,
       currentLevel,
       tournament,
+      targetOpponentId
     );
 
+    console.log('=====E====',eligibleOpponents);
+
     if (eligibleOpponents.length === 0) {
+      // Customize message if this was a targeted request
+      const msg = targetOpponentId 
+        ? 'The selected opponent is unavailable, busy, or not eligible.'
+        : 'No eligible opponents found for this tournament level';
+      
       ws.send(
         JSON.stringify({
-          type: WebSocketMessageType.TOURNAMENT_NO_OPPONENTS_FOUND,
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
           data: {
-            message: 'No eligible opponents found for this tournament level',
+            message: msg,
             tournamentId: tournament._id,
             tournamentName: tournament.name,
             currentLevel,
@@ -626,14 +712,17 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       return;
     }
 
-    // Send requests to ALL eligible opponents
+    // Send requests to ALL eligible opponents (in targeted case, 'all' is just one)
     const { broadcastId, sentRequestIds } = await sendTournamentRequestsToAll(
       userWithData,
       eligibleOpponents,
       tournament,
     );
 
+    console.log('=====F====');
+
     if (sentRequestIds.length === 0) {
+      console.log('=====G====');
       ws.send(
         JSON.stringify({
           type: 'ERROR',
@@ -746,7 +835,7 @@ export const handleTournamentAcceptance = async ({
     // Mark broadcast as completed to prevent other acceptances
     if (broadcast) {
       broadcast.isCompleted = true;
-      clearTimeout(broadcast.timeout);
+      clearTimeout(broadcast.timeout); // <--- CRITICAL: Stops the 9s AI fallback
 
       // Cancel all other pending requests for this broadcast
       broadcast.sentRequestIds.forEach((reqId) => {
@@ -934,63 +1023,3 @@ export const getUserActiveBroadcasts = (userId: string): BroadcastRequest[] => {
   });
   return userBroadcasts;
 };
-
-export interface GameState {
-  gameId: string;
-  players: Record<string, PlayerState>;
-  userId: string;
-  currentTurn: string;
-  cuttingCard: CardType;
-  deck: CardType[];
-  ready: Set<string>;
-  playedCards: CardType[];
-  currentCard: CardType | null;
-  chosenSuit: string | null;
-  createdAt: Date;
-  pausedMoveTimeRemaining?: number;
-  turnExpiresAt?: number;
-  waitTimeout?: NodeJS.Timeout | null;
-  currentTimeoutId?: string | null;
-  stake: GameStake;
-  activePenaltyCount: number;
-  gameType: 'NORMAL' | 'TOURNAMENT';
-  actions: ActionCardType[];
-  gameOverState?: GameOverState;
-  lastActionAt?: number;
-  tournamentId?: string;
-  pendingRequestId?: string;
-  tournament?: {
-    id: string;
-    name: string;
-    type: string;
-    currentLevel: number | null;
-    stake: GameStake;
-    matchFormat: number;
-    grandPrize: number;
-    status: string;
-    levelNames: string[];
-  };
-  status:
-    | 'ACTIVE'
-    | 'PLAYING'
-    | 'STARTED'
-    | 'RESHUFFLING'
-    | 'READY'
-    | 'SUSPENDED'
-    | 'WAITING'
-    | 'GAME_OVER'
-    | 'ENDED'
-    | 'TIMEOUT'
-    | 'DISCONNECTED';
-}
-
-export interface PlayerData {
-  ws: WebSocket & { _id: string };
-  username: string;
-  avatar: number;
-  balance: number;
-  stake: GameStake;
-  lastActivity?: number;
-  _id: string;
-  isAI?: boolean;
-}

@@ -320,6 +320,33 @@ export const handleGameRequestAccepted = async ({
             },
           ),
         ]);
+
+        // Revoke other pending requests for this tournament sent by the same user
+        for (const [key, val] of pendingRequests.entries()) {
+          if (
+            val.gameType === GAME_TYPES.TOURNAMENT &&
+            val.tournamentId === request.tournamentId &&
+            String(val.user._id) === userId
+          ) {
+            const opponentClient = clients.get(String(val.opponent._id));
+
+            if (opponentClient) {
+              opponentClient.ws.send(
+                JSON.stringify({
+                  type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+                  message:
+                    'Tournament request revoked: Game accepted by another player',
+                  requestId: key,
+                }),
+              );
+            }
+
+            if (val.timeout) {
+              clearTimeout(val.timeout);
+            }
+            pendingRequests.delete(key);
+          }
+        }
       }
       break;
 

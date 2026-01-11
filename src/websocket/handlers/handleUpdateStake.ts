@@ -1,11 +1,14 @@
 // @ts-nocheck
 
+import { log } from 'console';
 import { clients } from '../state';
 import { HandleIdentifyProps } from '../types';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 
 export const handleUpdateStake = ({ ws, data }: HandleIdentifyProps) => {
   const { _id, stake } = data;
+
+  console.log(`Received stake update from user ${_id}:`, stake);
 
   const validStakes = [
     { amount: 50, charge: 0, points: 3, name: 'LOSER_PAY' },

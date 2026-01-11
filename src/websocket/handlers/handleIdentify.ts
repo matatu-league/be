@@ -109,6 +109,16 @@ export const handleIdentify = async ({
     // Ensure user._id from DB is also treated as a string
     const userId = String(user._id);
 
+    // Prepare myBattle object for the client if it exists
+    let myBattleForClient = undefined;
+    if (user.myBattle) {
+      myBattleForClient = {
+        stakeAmount: user.myBattle.stake?.amount,
+        _id: user.myBattle._id,
+        matchFormat: user.myBattle.matchFormat
+      };
+    }
+
     // ---------------------------------------------------------
     // 2. PRIORITY CHECK: EXISTING GAME
     // Check if user is in a game via Explicit ID or Map Lookup
@@ -132,6 +142,7 @@ export const handleIdentify = async ({
           balance: user.balance,
           avatar: user.avatar,
           stake: gameState.stake, // Use the active game's stake
+          myBattle: myBattleForClient, // Add myBattle info
         };
 
         // ALWAYS update ws._id
@@ -201,6 +212,7 @@ export const handleIdentify = async ({
         balance: user.balance,
         avatar: user.avatar,
         stake: missed.stake,
+        myBattle: myBattleForClient, // Add myBattle info
       });
 
       ws.send(JSON.stringify({
@@ -246,6 +258,7 @@ export const handleIdentify = async ({
         balance: user.balance,
         avatar: user.avatar,
         stake: { amount: 0, charge: 0 },
+        myBattle: myBattleForClient, // Add myBattle info
       });
 
       sendToClient({
@@ -274,6 +287,7 @@ export const handleIdentify = async ({
       balance: user.balance,
       avatar: user.avatar,
       stake: finalStake,
+      myBattle: myBattleForClient, // Add myBattle info
     };
 
     await handleNewUser(

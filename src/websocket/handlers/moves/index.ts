@@ -88,8 +88,10 @@ export const handleMove = async ({
   const playActions = cards.filter((card) => card.type === 'PLAY');
 
   // 2. PROCESS DRAW (May trigger Reshuffle flag internally)
+  // We only process draws if there are draw actions. 
+  // We pass the activePenaltyCount to control the reshuffle logic properly (avoid dry deck issues).
   if (drawActions.length > 0) {
-    const drawResult = drawCards(gameState, from, drawActions);
+    const drawResult = drawCards(gameState, from, drawActions, gameState.activePenaltyCount);
     if (!drawResult.success) {
       if (ws) ws.send(JSON.stringify({ type: 'ERROR', message: 'Sync Error: Deck mismatch' }));
       return;

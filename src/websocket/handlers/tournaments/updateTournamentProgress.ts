@@ -12,33 +12,21 @@ const getRequiredWins = (matchFormat: number): number => {
 
 const userToPlayerInfo = (user: any, gameStake: GameStake): PlayerInfo => {
   return {
-    _id: user._id,
+    _id: String(user._id), // Explicit string conversion
     username: user.username,
     avatar: user.avatar,
     balance: user.balance,
     stake: gameStake,
-    isAI: user.isAI, // Updated: Map the isAI flag from the user object
+    isAI: user.isAI,
   };
 };
 
 const getStageNameForLevel = (level: number, totalLevels: number): string => {
   const levelNameOptions = [
-    'Stage 1',
-    'Stage 2',
-    'Round of 32',
-    'Round 16',
-    'Quarter Finals',
-    'Semi Finals',
-    'Finals',
+    'Stage 1', 'Stage 2', 'Round of 32', 'Round 16',
+    'Quarter Finals', 'Semi Finals', 'Finals',
   ];
-
-  const index = level - 1;
-
-  if (index >= 0 && index < levelNameOptions.length) {
-    return levelNameOptions[index];
-  }
-
-  return `Stage ${level}`;
+  return levelNameOptions[level - 1] || `Stage ${level}`;
 };
 
 const getOrCreateLevelData = (
@@ -48,23 +36,21 @@ const getOrCreateLevelData = (
   tournament,
   currentPlayerUid,
 ) => {
-  if (!opponent._id || !opponent._id || !currentPlayerUid) {
-    throw new Error('Missing required opponent or player data');
-  }
-
   let levelData = tournamentProgress.levels.find((l) => l.level === level);
+  const currentPlayerIdStr = String(currentPlayerUid);
+  const opponentIdStr = String(opponent._id);
 
   if (!levelData) {
     const stageName = getStageNameForLevel(level, tournament.levels);
     const scoresObject = {};
-    scoresObject[currentPlayerUid] = 0;
-    scoresObject[opponent._id] = 0;
+    scoresObject[currentPlayerIdStr] = 0;
+    scoresObject[opponentIdStr] = 0;
 
     levelData = {
       level: level,
       stageName: stageName,
       opponent: {
-        userId: opponent._id,
+        userId: opponent._id, // Keep as ObjectId for Mongoose ref
         username: opponent.username,
         avatar: opponent.avatar,
       },
@@ -73,53 +59,27 @@ const getOrCreateLevelData = (
     };
 
     tournamentProgress.levels.push(levelData);
-
-    const opponentIdStr = opponent._id.toString();
-    if (
-      !tournamentProgress.opponentsPlayed.some(
-        (id) => id.toString() === opponentIdStr,
-      )
-    ) {
+    
+    // Check using string comparison
+    if (!tournamentProgress.opponentsPlayed.some((id) => String(id) === opponentIdStr)) {
       tournamentProgress.opponentsPlayed.push(opponent._id);
     }
   } else {
+    // Sanitize scores object
     if (!levelData.scores || typeof levelData.scores !== 'object') {
       levelData.scores = {};
-    }
-
-    if (levelData.scores instanceof Map) {
+    } else if (levelData.scores instanceof Map) {
       const plainScores = {};
-      levelData.scores.forEach((value, key) => {
-        plainScores[key] = value;
-      });
+      levelData.scores.forEach((value, key) => (plainScores[key] = value));
       levelData.scores = plainScores;
     }
 
-    if (typeof levelData.scores[currentPlayerUid] === 'undefined') {
-      levelData.scores[currentPlayerUid] = 0;
+    // Initialize using string keys if undefined
+    if (typeof levelData.scores[currentPlayerIdStr] === 'undefined') {
+      levelData.scores[currentPlayerIdStr] = 0;
     }
-    if (typeof levelData.scores[opponent._id] === 'undefined') {
-      levelData.scores[opponent._id] = 0;
-    }
-
-    if (
-      !levelData.opponent ||
-      levelData.opponent.userId.toString() !== opponent._id.toString()
-    ) {
-      levelData.opponent = {
-        userId: opponent._id,
-        username: opponent.username,
-        avatar: opponent.avatar,
-      };
-
-      const opponentIdStr = opponent._id.toString();
-      if (
-        !tournamentProgress.opponentsPlayed.some(
-          (id) => id.toString() === opponentIdStr,
-        )
-      ) {
-        tournamentProgress.opponentsPlayed.push(opponent._id);
-      }
+    if (typeof levelData.scores[opponentIdStr] === 'undefined') {
+      levelData.scores[opponentIdStr] = 0;
     }
   }
 
@@ -143,112 +103,45 @@ export const updateTournamentProgress = async (
   loserUser,
   tournament,
 ) => {
-  if (!winnerUser._id || !loserUser._id || !winnerUser._id || !loserUser._id) {
-    throw new Error('Missing required user data');
-  }
+  // Convert IDs to strings explicitly for reliable usage
+  const winnerIdStr = String(winnerUser._id);
+  const loserIdStr = String(loserUser._id);
+  const tournamentIdStr = String(gameState.tournamentId || tournament._id);
 
+  // Find index using string comparison
   let winnerTournamentProgressIndex = winnerUser.tournamentProgress.findIndex(
-    (tp) => tp.tournamentId.toString() === gameState.tournamentId.toString(),
+    (tp) => String(tp.tournamentId) === tournamentIdStr,
   );
   let loserTournamentProgressIndex = loserUser.tournamentProgress.findIndex(
-    (tp) => tp.tournamentId.toString() === gameState.tournamentId.toString(),
+    (tp) => String(tp.tournamentId) === tournamentIdStr,
   );
 
-  // Track if we need to remove tournament progress after completion
-  let removeWinnerTournamentProgress = false;
-  let removeLoserTournamentProgress = false;
-
   if (winnerTournamentProgressIndex === -1) {
-    winnerUser.tournamentProgress.push(
-      createTournamentProgress(gameState.tournamentId),
-    );
+    winnerUser.tournamentProgress.push(createTournamentProgress(tournamentIdStr));
     winnerTournamentProgressIndex = winnerUser.tournamentProgress.length - 1;
   }
-
   if (loserTournamentProgressIndex === -1) {
-    loserUser.tournamentProgress.push(
-      createTournamentProgress(gameState.tournamentId),
-    );
+    loserUser.tournamentProgress.push(createTournamentProgress(tournamentIdStr));
     loserTournamentProgressIndex = loserUser.tournamentProgress.length - 1;
   }
 
-  const winnerTournamentProgress =
-    winnerUser.tournamentProgress[winnerTournamentProgressIndex];
-  const loserTournamentProgress =
-    loserUser.tournamentProgress[loserTournamentProgressIndex];
+  const winnerTournamentProgress = winnerUser.tournamentProgress[winnerTournamentProgressIndex];
+  const loserTournamentProgress = loserUser.tournamentProgress[loserTournamentProgressIndex];
 
-  const winnerLevelData = getOrCreateLevelData(
-    winnerTournamentProgress,
-    winnerTournamentProgress.currentLevel,
-    loserUser,
-    tournament,
-    winnerUser._id,
-  );
+  const winnerLevelData = getOrCreateLevelData(winnerTournamentProgress, winnerTournamentProgress.currentLevel, loserUser, tournament, winnerUser._id);
+  const loserLevelData = getOrCreateLevelData(loserTournamentProgress, loserTournamentProgress.currentLevel, winnerUser, tournament, loserUser._id);
 
-  const loserLevelData = getOrCreateLevelData(
-    loserTournamentProgress,
-    loserTournamentProgress.currentLevel,
-    winnerUser,
-    tournament,
-    loserUser._id,
-  );
+  // Increment scores using string keys
+  winnerLevelData.scores[winnerIdStr] = Number(winnerLevelData.scores[winnerIdStr]) + 1;
+  loserLevelData.scores[winnerIdStr] = Number(loserLevelData.scores[winnerIdStr]) + 1; // Update winner's score in loser's data
 
-  if (!winnerLevelData.scores || typeof winnerLevelData.scores !== 'object') {
-    winnerLevelData.scores = {};
-  }
-  if (!loserLevelData.scores || typeof loserLevelData.scores !== 'object') {
-    loserLevelData.scores = {};
-  }
-
-  if (winnerLevelData.scores instanceof Map) {
-    const plainScores = {};
-    winnerLevelData.scores.forEach((value, key) => (plainScores[key] = value));
-    winnerLevelData.scores = plainScores;
-  }
-  if (loserLevelData.scores instanceof Map) {
-    const plainScores = {};
-    loserLevelData.scores.forEach((value, key) => (plainScores[key] = value));
-    loserLevelData.scores = plainScores;
-  }
-
-  if (typeof winnerLevelData.scores[winnerUser._id] === 'undefined') {
-    winnerLevelData.scores[winnerUser._id] = 0;
-  }
-  if (typeof winnerLevelData.scores[loserUser._id] === 'undefined') {
-    winnerLevelData.scores[loserUser._id] = 0;
-  }
-  if (typeof loserLevelData.scores[winnerUser._id] === 'undefined') {
-    loserLevelData.scores[winnerUser._id] = 0;
-  }
-  if (typeof loserLevelData.scores[loserUser._id] === 'undefined') {
-    loserLevelData.scores[loserUser._id] = 0;
-  }
-
-  // Increment winner's score in both level data objects
-  winnerLevelData.scores[winnerUser._id] =
-    Number(winnerLevelData.scores[winnerUser._id]) + 1;
-  loserLevelData.scores[winnerUser._id] =
-    Number(loserLevelData.scores[winnerUser._id]) + 1;
-
-  winnerUser.markModified(
-    `tournamentProgress.${winnerTournamentProgressIndex}.levels`,
-  );
-  winnerUser.markModified(
-    `tournamentProgress.${winnerTournamentProgressIndex}.opponentsPlayed`,
-  );
-  loserUser.markModified(
-    `tournamentProgress.${loserTournamentProgressIndex}.levels`,
-  );
-  loserUser.markModified(
-    `tournamentProgress.${loserTournamentProgressIndex}.opponentsPlayed`,
-  );
   winnerUser.markModified('tournamentProgress');
   loserUser.markModified('tournamentProgress');
 
-  // Calculate required wins based on match format (best of N)
+  // Match Format Logic (Best of X)
   const requiredWins = getRequiredWins(tournament.matchFormat);
-  const winnerScore = Number(winnerLevelData.scores[winnerUser._id]) || 0;
-  const loserScore = Number(winnerLevelData.scores[loserUser._id]) || 0;
+  const winnerScore = Number(winnerLevelData.scores[winnerIdStr]) || 0;
+  const loserScore = Number(winnerLevelData.scores[loserIdStr]) || 0;
 
   let tournamentCompleted = false;
   let grandPrizeAwarded = false;
@@ -256,80 +149,48 @@ export const updateTournamentProgress = async (
   let loserResetToLevel = null;
   let winnerWonMatch = false;
   let loserWonMatch = false;
+  let removeWinnerTournamentProgress = false;
+  let removeLoserTournamentProgress = false;
 
-  // Check if either player has reached required wins to win the match
-  // For best of 3 (matchFormat=3): requiredWins=2, so first to 2 wins the match
-  // For best of 5 (matchFormat=5): requiredWins=3, so first to 3 wins the match
-  // For best of 7 (matchFormat=7): requiredWins=4, so first to 4 wins the match
-  if (winnerScore >= requiredWins) {
-    winnerWonMatch = true;
-  } else if (loserScore >= requiredWins) {
-    loserWonMatch = true;
-  }
+  // Determine Match Winner
+  if (winnerScore >= requiredWins) winnerWonMatch = true;
+  else if (loserScore >= requiredWins) loserWonMatch = true;
 
-  // Only process level progression if someone won the match
-  // This ensures the match continues until required wins are reached
   if (winnerWonMatch || loserWonMatch) {
     winnerLevelData.status = 'completed';
     loserLevelData.status = 'completed';
 
+    const totalLevels = tournament.levels || 1; 
+
     if (winnerWonMatch) {
-      // Winner advances or completes tournament
-      if (winnerTournamentProgress.currentLevel >= tournament.levels) {
+      if (winnerTournamentProgress.currentLevel >= totalLevels) {
         winnerTournamentProgress.status = 'completed';
         tournamentCompleted = true;
         grandPrizeAwarded = true;
-        removeWinnerTournamentProgress = true; // Mark for removal
+        removeWinnerTournamentProgress = true;
       } else {
         winnerTournamentProgress.currentLevel += 1;
         winnerNewLevel = winnerTournamentProgress.currentLevel;
       }
-
-      // Loser gets reset to level 1
+      // Loser reset logic
       loserTournamentProgress.currentLevel = 1;
       loserTournamentProgress.levels = [];
-      loserTournamentProgress.opponentsPlayed = [];
       loserResetToLevel = 1;
     } else if (loserWonMatch) {
-      // Loser of this game actually won the match (opponent won more games)
-      if (loserTournamentProgress.currentLevel >= tournament.levels) {
-        loserTournamentProgress.status = 'completed';
-        removeLoserTournamentProgress = true; // Mark for removal
-        grandPrizeAwarded = true;
-        tournamentCompleted = true;
-      } else {
-        loserTournamentProgress.currentLevel += 1;
-      }
-
-      // Winner of this game lost the match, reset to level 1
-      winnerTournamentProgress.currentLevel = 1;
-      winnerTournamentProgress.levels = [];
-      winnerTournamentProgress.opponentsPlayed = [];
-      loserResetToLevel = 1;
+        if (loserTournamentProgress.currentLevel >= totalLevels) {
+            loserTournamentProgress.status = 'completed';
+            grandPrizeAwarded = true;
+            tournamentCompleted = true;
+            removeLoserTournamentProgress = true;
+        } else {
+            loserTournamentProgress.currentLevel += 1;
+        }
+        winnerTournamentProgress.currentLevel = 1;
+        winnerTournamentProgress.levels = [];
+        winnerTournamentProgress.opponentsPlayed = [];
+        loserResetToLevel = 1;
     }
-
-    winnerUser.markModified(
-      `tournamentProgress.${winnerTournamentProgressIndex}.status`,
-    );
-    winnerUser.markModified(
-      `tournamentProgress.${winnerTournamentProgressIndex}.currentLevel`,
-    );
-    winnerUser.markModified(
-      `tournamentProgress.${winnerTournamentProgressIndex}.levels`,
-    );
-    loserUser.markModified(
-      `tournamentProgress.${loserTournamentProgressIndex}.status`,
-    );
-    loserUser.markModified(
-      `tournamentProgress.${loserTournamentProgressIndex}.currentLevel`,
-    );
-    loserUser.markModified(
-      `tournamentProgress.${loserTournamentProgressIndex}.levels`,
-    );
-    winnerUser.markModified('tournamentProgress');
-    loserUser.markModified('tournamentProgress');
   } else {
-    // Match is still in progress - keep status as 'pending'
     winnerLevelData.status = 'pending';
     loserLevelData.status = 'pending';
   }
@@ -337,23 +198,14 @@ export const updateTournamentProgress = async (
   winnerTournamentProgress.lastUpdated = new Date();
   loserTournamentProgress.lastUpdated = new Date();
 
-  // Remove completed tournament progress from users
-  // Exception: Never remove "Global Championship" tournament
   const isGlobalChampionship = tournament.name === 'Global Championship';
-
   if (removeWinnerTournamentProgress && !isGlobalChampionship) {
     winnerUser.tournamentProgress.splice(winnerTournamentProgressIndex, 1);
     winnerUser.markModified('tournamentProgress');
-  } else if (removeWinnerTournamentProgress && isGlobalChampionship) {
-  
   }
-
   if (removeLoserTournamentProgress && !isGlobalChampionship) {
     loserUser.tournamentProgress.splice(loserTournamentProgressIndex, 1);
     loserUser.markModified('tournamentProgress');
-    
-  } else if (removeLoserTournamentProgress && isGlobalChampionship) {
-
   }
 
   return {
@@ -361,16 +213,9 @@ export const updateTournamentProgress = async (
     grandPrizeAwarded,
     winnerNewLevel,
     loserResetToLevel,
-    matchWinner: winnerWonMatch
-      ? winnerUser._id
-      : loserWonMatch
-      ? loserUser._id
-      : null,
+    matchWinner: winnerWonMatch ? winnerIdStr : (loserWonMatch ? loserIdStr : null),
     matchInProgress: !winnerWonMatch && !loserWonMatch,
-    currentScore: {
-      [winnerUser._id]: winnerScore,
-      [loserUser._id]: loserScore,
-    },
+    currentScore: { [winnerIdStr]: winnerScore, [loserIdStr]: loserScore },
     requiredWins,
     tournamentProgressRemoved: {
       winner: removeWinnerTournamentProgress && !isGlobalChampionship,
@@ -386,92 +231,6 @@ export const handleTournamentContinuation = async (
   tournamentData,
   gameType,
 ) => {
-  // Check if there's a pending request that should be processed instead
-  if (gameState.pendingRequestId) {
-    const pendingRequest = pendingRequests.get(gameState.pendingRequestId);
-
-    if (pendingRequest) {
-      console.log(
-        `Processing pending tournament request ${gameState.pendingRequestId} instead of continuing current match`,
-      );
-
-      // Clear the timeout if it exists
-      if (pendingRequest.timeout) {
-        clearTimeout(pendingRequest.timeout);
-      }
-
-      // Check if the opponent is AI
-      // Updated: Check boolean flag instead of regex match
-      const isOpponentAI = pendingRequest.opponent.isAI;
-      const isUserAI = pendingRequest.user.isAI;
-
-      // Determine the human player
-      let humanPlayerUid: string;
-      let humanPlayerClient: any;
-
-      if (isUserAI && !isOpponentAI) {
-        humanPlayerUid = pendingRequest.opponent._id;
-        humanPlayerClient = clients.get(pendingRequest.opponent._id);
-      } else if (isOpponentAI && !isUserAI) {
-        humanPlayerUid = pendingRequest.user._id;
-        humanPlayerClient = clients.get(pendingRequest.user._id);
-      } else {
-        // Both human or both AI - handle as human vs human
-        humanPlayerUid = pendingRequest.user._id;
-        humanPlayerClient = clients.get(pendingRequest.user._id);
-      }
-
-      if (humanPlayerClient && humanPlayerClient.ws) {
-
-        if (isOpponentAI || isUserAI) {
-          // Handle AI game
-          await handleAIGameRequest({
-            ws: humanPlayerClient.ws,
-            data: pendingRequest,
-          });
-        } else {
-          // Handle human vs human game
-          await handleGameRequestAccepted({
-            ws: humanPlayerClient.ws,
-            data: { requestId: gameState.pendingRequestId },
-          });
-
-          // Also need to notify the other human player
-          const opponentClient = clients.get(pendingRequest.opponent._id);
-          if (
-            opponentClient &&
-            opponentClient.ws &&
-            opponentClient.ws.readyState === WebSocket.OPEN
-          ) {
-            await handleGameRequestAccepted({
-              ws: opponentClient.ws,
-              data: { requestId: gameState.pendingRequestId },
-            });
-          }
-        }
-
-        // Clean up the pending request
-        pendingRequests.delete(gameState.pendingRequestId);
-        console.log(
-          `Pending tournament request ${gameState.pendingRequestId} processed and removed`,
-        );
-      } else {
-        console.log(
-          `Human player ${humanPlayerUid} not connected, keeping pending request`,
-        );
-      }
-
-      // Don't continue with the normal continuation flow
-      return;
-    } else {
-      console.log(
-        `Pending request ID ${gameState.pendingRequestId} not found in pendingRequests map`,
-      );
-      // Continue with normal flow if pending request not found
-    }
-  }
-
-  // Normal continuation flow (no pending request)
   const requestId = generateId();
   const expiryTimeout = setTimeout(() => {
     pendingRequests.delete(requestId);
@@ -490,7 +249,7 @@ export const handleTournamentContinuation = async (
     user: winnerPlayerInfo,
     opponent: loserPlayerInfo,
     stake: gameState.stake,
-    tournamentId: tournamentData._id.toString(),
+    tournamentId: String(tournamentData._id),
     gameType: gameType as 'NORMAL' | 'TOURNAMENT',
     timestamp: Date.now(),
     timeout: expiryTimeout,
@@ -498,24 +257,27 @@ export const handleTournamentContinuation = async (
 
   pendingRequests.set(requestId, gameRequest);
 
-  // Updated: Check boolean flag instead of regex match
+  const winnerIdStr = String(winnerUser._id);
+  const loserIdStr = String(loserUser._id);
+
+  console.log(`🔄 Auto-initializing next round for ${winnerIdStr} vs ${loserIdStr}. Request ID: ${requestId}`);
+
+  // Updated: Check boolean flag
   const isLoserAI = loserUser.isAI;
   const isWinnerAI = winnerUser.isAI;
 
   if (isLoserAI || isWinnerAI) {
-    let humanPlayerUid: string;
     let humanPlayerClient: any;
     let humanPlayerInfo: PlayerInfo;
     let aiPlayerInfo: PlayerInfo;
 
+    // Use string IDs for client lookup
     if (isWinnerAI && !isLoserAI) {
-      humanPlayerUid = loserUser._id;
-      humanPlayerClient = clients.get(loserUser._id);
+      humanPlayerClient = clients.get(loserIdStr);
       humanPlayerInfo = loserPlayerInfo;
       aiPlayerInfo = winnerPlayerInfo;
     } else if (isLoserAI && !isWinnerAI) {
-      humanPlayerUid = winnerUser._id;
-      humanPlayerClient = clients.get(winnerUser._id);
+      humanPlayerClient = clients.get(winnerIdStr);
       humanPlayerInfo = winnerPlayerInfo;
       aiPlayerInfo = loserPlayerInfo;
     } else {
@@ -529,15 +291,17 @@ export const handleTournamentContinuation = async (
           user: humanPlayerInfo,
           opponent: aiPlayerInfo,
           stake: gameState.stake,
-          tournamentId: tournamentData._id.toString(),
+          tournamentId: String(tournamentData._id),
           gameType: gameType as 'NORMAL' | 'TOURNAMENT',
         },
       });
     }
   } else {
-    const winnerClient = clients.get(winnerUser._id);
-    const loserClient = clients.get(loserUser._id);
+    // Human vs Human: Auto-Accept Both Sides
+    const winnerClient = clients.get(winnerIdStr);
+    const loserClient = clients.get(loserIdStr);
 
+    // Simulate acceptance from Winner
     if (
       winnerClient &&
       winnerClient.ws &&
@@ -549,6 +313,7 @@ export const handleTournamentContinuation = async (
       });
     }
 
+    // Simulate acceptance from Loser
     if (
       loserClient &&
       loserClient.ws &&

@@ -89,6 +89,7 @@ const handleEmojiMessage = (data: any) => {
 type MessageHandler = (props: { ws: ExtendedWebSocket; data: any }) => Promise<void> | void;
 
 const messageHandlers: Record<string, MessageHandler> = {
+
   [WebSocketMessageType.IDENTIFY]: async ({ ws, data }) => {
   try {
     // ⚡️ REVISION: Check if already identified via connection params
@@ -160,6 +161,7 @@ const messageHandlers: Record<string, MessageHandler> = {
     catch (e) { sendErrorResponse(ws, 'Failed to mark player ready'); }
   },
   [WebSocketMessageType.GAME_REQUEST_ACCEPTED]: async ({ ws, data }) => {
+
     try { await handleGameRequestAccepted({ ws, data }); } 
     catch (e) { sendErrorResponse(ws, 'Failed to accept game request'); }
   },
@@ -175,7 +177,14 @@ const messageHandlers: Record<string, MessageHandler> = {
     if (ws._id) handlePongResponse(ws._id);
   },
   [WebSocketMessageType.GAME_REQUEST]: async ({ ws, data }) => {
+    
     try {
+      if (data.tournamentId) {
+        console.log('====', data);
+        
+        await handleTournamentRequest({ ws, data });
+        return;
+      }
       if (data.opponent.isAI) {
         await handleAIGameRequest({ ws, data });
         return;
