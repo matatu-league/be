@@ -2,7 +2,6 @@
 import { OAuth2Client } from 'google-auth-library';
 import jwt from 'jsonwebtoken';
 import admin from '../firebase/config';
-// ❌ REMOVE GLOBAL IMPORT: import User from '../models/User';
 
 const client = new OAuth2Client(process.env.CLIENT_ID);
 

@@ -3,7 +3,6 @@ import {
   createGameSession,
   updateGameSession,
 } from '@common/models/GameSession';
-// ❌ REMOVED: import User from '@common/models/User';
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import { encryptJSON } from '../../utils';
 import { initializeDeck } from '../../utils/cardUtils';

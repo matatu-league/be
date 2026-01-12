@@ -1,10 +1,5 @@
 // @ts-nocheck
 import { Model } from 'mongoose';
-import {
-  convertToLocalFormat,
-  processNewUserReferral,
-  detectFraudulentReferrals,
-} from '../../matatu/utils/referral.util';
 import { handleNearbyPlayers } from '../../matatu/websocket/handlers/handleNearbyPlayers';
 import { clients } from '../../matatu/websocket/state';
 
@@ -485,72 +480,12 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
 };
 
 // ----------------------------------------------------------------------
-// REFERRAL HELPERS
-// ----------------------------------------------------------------------
-
-const validateAndProcessReferral = async (phoneNumber, userId, deviceId, ReferralModel) => {
-  try {
-    if (!phoneNumber) return { success: false, reason: 'No phone number' };
-
-    const localFormat = convertToLocalFormat(phoneNumber);
-    console.log(`🔍 Checking referral for phone: ${localFormat}`);
-
-    const referral = await ReferralModel.findOne({
-      phoneNumber: localFormat,
-      registered: false,
-      status: 'pending',
-    }).populate('referrerId');
-
-    if (!referral) return { success: false, reason: 'No pending referral found' };
-
-    if (deviceId && referral.deviceId === deviceId) {
-      console.log(`⚠️ FRAUD: Same device used.`);
-      await ReferralModel.findByIdAndUpdate(referral._id, {
-        status: 'rejected',
-        rejectionReason: 'Same device used - potential self-referral',
-        registered: false,
-        registeredUserId: userId,
-        registeredAt: new Date(),
-      });
-      return { success: false, reason: 'Fraud detected', fraudDetected: true };
-    }
-
-    if (referral.referrerId) {
-      const fraudCheck = await detectFraudulentReferrals(referral.referrerId._id, deviceId);
-      if (fraudCheck.isSuspicious) {
-        await ReferralModel.findByIdAndUpdate(referral._id, {
-          status: 'rejected',
-          rejectionReason: `Suspicious: ${fraudCheck.reasons.join('; ')}`,
-          registered: true,
-          registeredUserId: userId,
-          registeredAt: new Date(),
-        });
-        return { success: false, reason: 'Suspicious activity', fraudDetected: true };
-      }
-    }
-
-    await ReferralModel.findByIdAndUpdate(referral._id, {
-      registered: true,
-      registeredUserId: userId,
-      registeredAt: new Date(),
-      status: 'waiting_for_deposit',
-      deviceId: deviceId || referral.deviceId,
-    });
-
-    return { success: true, referral, message: 'Referral validated' };
-  } catch (error) {
-    console.error('❌ Error validating referral:', error);
-    return { success: false, reason: 'Validation error', error: error.message };
-  }
-};
-
-// ----------------------------------------------------------------------
 // USER ACTIONS (WITH MODEL INJECTION)
 // ----------------------------------------------------------------------
 
 export const createUser = async (req, res) => {
   const { username, email, photoURL, phoneNumber } = req.body;
-  const { User, AccountCounter, Referral } = req.db; 
+  const { User, AccountCounter } = req.db; 
 
   try {
     if (email) {
@@ -592,10 +527,6 @@ export const createUser = async (req, res) => {
 
     console.log(`✅ Created new user: ${username} (${accountId})`);
 
-    if (phoneNumber) {
-      await validateAndProcessReferral(phoneNumber, newUser._id, deviceId, Referral);
-    }
-
     res.status(201).json(newUser);
   } catch (err) {
     console.error('❌ Error creating user:', err);
@@ -615,7 +546,6 @@ export const createUser = async (req, res) => {
 export const getUser = async (req, res) => {
   const id = req.params.id || req.user?._id;
   
-  // ✅ FIX: Extract ALL models needed, including AppVersion
   if (!req.db) {
     console.error("❌ Critical: req.db is undefined in getUser.");
     return res.status(500).json({ message: "Internal Server Error: DB Context missing" });
@@ -650,7 +580,6 @@ export const getUser = async (req, res) => {
       }
     }
 
-    // ✅ FIX: Pass models to handleNearbyPlayers
     const user = await handleNearbyPlayers(
       id, 
       country, 
@@ -740,7 +669,7 @@ export const getActiveTournaments = async (TournamentModel) => {
 export const updateUser = async (req, res) => {
   const { id } = req.params;
   const updateData = req.body;
-  const { User, Referral } = req.db; 
+  const { User } = req.db; 
 
   try {
     const deviceId = req.headers['x-device-id'] || updateData.deviceId || null;
@@ -776,10 +705,6 @@ export const updateUser = async (req, res) => {
     let user = await User.findByIdAndUpdate(id, updateData, { new: true });
 
     if (!user) return res.status(404).json({ message: 'User not found' });
-
-    if (updateData.phoneNumber && updateData.phoneNumber !== user.phoneNumber) {
-      await validateAndProcessReferral(updateData.phoneNumber, user._id, deviceId, Referral);
-    }
 
     res.json({ success: true, user });
   } catch (err) {

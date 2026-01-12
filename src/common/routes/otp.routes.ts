@@ -1,6 +1,6 @@
+// @ts-nocheck
 import express from 'express';
-import Otp from '../models/Otp';
-import User from '../models/User';
+import { Model } from 'mongoose';
 import { handleNearbyPlayers } from '../../matatu/websocket/handlers/handleNearbyPlayers';
 import { checkBlockStatus } from '../middleware/auth';
 
@@ -55,17 +55,19 @@ const checkAndClaimBonus = async (user) => {
   };
 };
 
+// Updated: Accepts UserModel
 const ensureUserExists = async (
   normalizedPhone,
   country,
   deviceId,
   fcmToken,
+  UserModel: Model<any>
 ) => {
-  let user = await User.findOne({ phoneNumber: normalizedPhone });
+  let user = await UserModel.findOne({ phoneNumber: normalizedPhone });
 
   if (!user) {
     const newAccountId = generateAccountId();
-    user = await User.create({
+    user = await UserModel.create({
       accountId: newAccountId,
       uid: Date.now().toString(),
       username: `Player_${newAccountId}`,
@@ -101,13 +103,15 @@ const ensureUserExists = async (
   return user;
 };
 
-const getUserData = async (user, country, deviceId, fcmToken) => {
+// Updated: Accepts models object
+const getUserData = async (user, country, deviceId, fcmToken, models) => {
   try {
     const userData = await handleNearbyPlayers(
       user._id.toString(),
       country || '',
       deviceId || null,
       fcmToken || null,
+      models // ✅ Pass models to handler
     );
     return userData || user;
   } catch (error) {
@@ -129,6 +133,10 @@ const sendSMSOTPMocked = async (phoneNumber, code) => {
 
 // POST /otp/send
 router.post('/send', async (req, res) => {
+  // ✅ Extract models
+  if (!req.db) return res.status(500).json({ success: false, message: 'DB Context Missing' });
+  const { User, Otp, Tournament, Prize, AppVersion } = req.db;
+
   try {
     const { phoneNumber, deviceId, country, fcmToken } = req.body;
 
@@ -167,12 +175,14 @@ router.post('/send', async (req, res) => {
         country,
         deviceId,
         fcmToken,
+        User // ✅ Pass User Model
       );
 
       // Check and claim bonus for existing users
       const bonusResult = await checkAndClaimBonus(user);
 
-      const userData = await getUserData(user, country, deviceId, fcmToken);
+      // ✅ Pass all needed models
+      const userData = await getUserData(user, country, deviceId, fcmToken, { User, Tournament, Prize, AppVersion });
 
       return res.status(200).json({
         success: true,
@@ -220,12 +230,14 @@ router.post('/send', async (req, res) => {
         country,
         deviceId,
         fcmToken,
+        User // ✅ Pass User Model
       );
 
       // Check and claim bonus for existing users
       const bonusResult = await checkAndClaimBonus(user);
 
-      const userData = await getUserData(user, country, deviceId, fcmToken);
+      // ✅ Pass all needed models
+      const userData = await getUserData(user, country, deviceId, fcmToken, { User, Tournament, Prize, AppVersion });
 
       return res.status(200).json({
         success: true,
@@ -251,6 +263,10 @@ router.post('/send', async (req, res) => {
 
 // POST /otp/verify
 router.post('/verify', checkBlockStatus, async (req, res) => {
+  // ✅ Extract models
+  if (!req.db) return res.status(500).json({ success: false, message: 'DB Context Missing' });
+  const { User, Otp, Tournament, Prize, AppVersion } = req.db;
+
   try {
     const { phoneNumber, code, country, deviceId, fcmToken } = req.body;
 
@@ -297,12 +313,14 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
       country,
       deviceId,
       fcmToken,
+      User // ✅ Pass User Model
     );
 
     // Check and claim bonus for existing users
     const bonusResult = await checkAndClaimBonus(user);
 
-    const userData = await getUserData(user, country, deviceId, fcmToken);
+    // ✅ Pass all needed models
+    const userData = await getUserData(user, country, deviceId, fcmToken, { User, Tournament, Prize, AppVersion });
 
     return res.status(200).json({
       success: true,

@@ -14,7 +14,6 @@ import {
   broadcastToGame,
 } from '../wsUtil';
 import { HandleIdentifyProps } from '../types';
-// ❌ REMOVED: import User from '@common/models/User'; (Using injected models instead)
 import { handleReconnection } from '../heartbeatCleanup';
 import { encryptJSON } from '../../utils';
 import { handleNearbyPlayers } from './handleNearbyPlayers';

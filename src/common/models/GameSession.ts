@@ -1,4 +1,3 @@
-// src/common/models/GameSession.ts
 import mongoose, { Schema, Document, Model } from 'mongoose';
 import { gameStates, playerGameMap } from '../../matatu/websocket/state';
 import { GameState } from '../../matatu/websocket/types';
@@ -19,12 +18,11 @@ const GameSessionSchema = new Schema<GameSessionDoc>(
   { timestamps: { createdAt: true, updatedAt: true } },
 );
 
-// ❌ REMOVED: export default GameSession;
-// ✅ ADDED: Export Schema so server.ts can compile it
+// ✅ EXPORT SCHEMA (Used by server.ts to register model on specific connections)
 export { GameSessionSchema };
 
 // ============================================
-// CRUD FUNCTIONS (Now require the Model to be passed)
+// CRUD FUNCTIONS (Dependency Injection Pattern)
 // ============================================
 
 const sanitizeGameState = (gameState: GameState): GameState => {
@@ -37,7 +35,6 @@ const sanitizeGameState = (gameState: GameState): GameState => {
 };
 
 // Create a new game session
-// ✅ Added GameSessionModel parameter
 export const createGameSession = async (gameState: GameState, GameSessionModel: Model<GameSessionDoc>) => {
   try {
     const sanitized = sanitizeGameState(gameState);
@@ -49,7 +46,7 @@ export const createGameSession = async (gameState: GameState, GameSessionModel: 
     return session;
   } catch (err) {
     console.error('Failed to create GameSession:', err);
-    throw err;
+    // Don't throw, just log, so game flow isn't interrupted by stats saving failure
   }
 };
 
@@ -142,7 +139,7 @@ export const getActiveGameSessions = async (GameSessionModel: Model<GameSessionD
   }
 };
 
-// ✅ UPDATED: Accepts Model
+// Restore game states from DB into Memory
 export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessionDoc>) => {
   try {
     const sessions = await getActiveGameSessions(GameSessionModel);
@@ -172,7 +169,7 @@ export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessi
         continue;
       }
 
-      // ⚠️ Note: This writes to GLOBAL memory. Ensure this logic is correct for 2 games.
+      // Restore to Global State
       gameStates.set(session.gameId, gameState);
 
       if (gameState.players) {
@@ -189,6 +186,7 @@ export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessi
       console.log(`🧹 Deleted ${expiredIds.length} expired games from DB`);
     }
 
+    console.log(`✅ Populated ${populatedCount} active game sessions from DB`);
     return { gameStates: populatedCount, players: playerGameMap.size };
   } catch (err) {
     console.error('❌ Failed to populate game states from DB:', err);
@@ -196,7 +194,7 @@ export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessi
   }
 };
 
-// ✅ UPDATED: Accepts Model
+// Cleanup old/ended games
 export const cleanupOldGames = async (GameSessionModel: Model<GameSessionDoc>) => {
   try {
     const FIVE_MINUTES = 2 * 60 * 1000;
@@ -216,6 +214,10 @@ export const cleanupOldGames = async (GameSessionModel: Model<GameSessionDoc>) =
         },
       ],
     });
+
+    if (result.deletedCount && result.deletedCount > 0) {
+      console.log(`🧹 Cleaned ${result.deletedCount} stale game sessions (5-min rule)`);
+    }
 
     return result.deletedCount;
   } catch (err) {

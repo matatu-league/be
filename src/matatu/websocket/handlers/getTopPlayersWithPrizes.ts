@@ -1,7 +1,14 @@
 // @ts-nocheck
-import User, { UserType } from '@common/models/User';
-import Prize from '@common/models/Prize';
+import { Model } from 'mongoose';
+import { UserType } from '@common/models/User'; // Importing Type is safe
 import { sendCongratulatoryNotifications } from '@common/firebase/notifications';
+// import { sendCongratulatoryNotifications } from '@common/services/notificationService'; // Ensure correct path
+
+// ✅ Interface for injected models
+interface GameModels {
+  User: Model<any>;
+  Prize: Model<any>;
+}
 
 interface RewardItem {
   range: string;
@@ -23,7 +30,9 @@ const isPositionInRange = (position: number, range: string): boolean => {
 };
 
 // 🎯 Main function combining prize distribution and notifications
+// ✅ UPDATED: Accepts models
 export async function runPrizeDistributionWithNotifications(
+  models: GameModels,
   playerLimit?: number,
   customRewards?: RewardItem[],
 ): Promise<{
@@ -32,8 +41,9 @@ export async function runPrizeDistributionWithNotifications(
   try {
     console.log('🏁 Starting prize distribution and notifications...');
 
-    // Step 1: Assign prizes to players
+    // Step 1: Assign prizes to players (Pass models)
     const playersWithPrizes = await assignPrizesToPlayers(
+      models,
       playerLimit,
       customRewards,
     );
@@ -44,11 +54,11 @@ export async function runPrizeDistributionWithNotifications(
       };
     }
 
-    // Step 2: Update database with new balances and points
-    await updatePrizesInDB(playersWithPrizes);
+    // Step 2: Update database with new balances and points (Pass User model)
+    await updatePrizesInDB(playersWithPrizes, models.User);
 
-    // Step 3: Send congratulatory notifications
-    await sendCongratulatoryNotifications(playersWithPrizes);
+    // Step 3: Send congratulatory notifications (Pass User model)
+    await sendCongratulatoryNotifications(playersWithPrizes, models.User);
 
     console.log('🎉 Prize distribution and notifications completed!');
 
@@ -61,13 +71,16 @@ export async function runPrizeDistributionWithNotifications(
   }
 }
 
-// Your existing functions remain the same...
+// ✅ UPDATED: Accepts models
 export async function assignPrizesToPlayers(
+  models: GameModels,
   playerLimit?: number,
   customRewards?: RewardItem[],
 ): Promise<PlayerWithPrize[]> {
+  const { User, Prize } = models;
+
   try {
-    // Get rewards and players in parallel
+    // Get rewards and players in parallel using injected models
     const [rewards, players] = await Promise.all([
       customRewards || Prize.findOne().then((p) => p?.rewards || []),
       User.find()
@@ -98,8 +111,10 @@ export async function assignPrizesToPlayers(
   }
 }
 
+// ✅ UPDATED: Accepts User Model
 export async function updatePrizesInDB(
   players: PlayerWithPrize[],
+  UserModel: Model<any>
 ): Promise<void> {
   if (!players.length) return;
 
@@ -110,30 +125,35 @@ export async function updatePrizesInDB(
     },
   }));
 
-  await User.bulkWrite(ops);
+  await UserModel.bulkWrite(ops);
 }
 
-export const resetPoints = () =>
-  User.updateMany({ isAI: { $ne: true } }, { $set: { points: 0 } });
+// ✅ UPDATED: Accepts User Model
+export const resetPoints = (UserModel: Model<any>) =>
+  UserModel.updateMany({ isAI: { $ne: true } }, { $set: { points: 0 } });
 
-export const getLeaderboard = (limit = 50) =>
-  User.find({ isAI: { $ne: true } })
+// ✅ UPDATED: Accepts User Model
+export const getLeaderboard = (UserModel: Model<any>, limit = 50) =>
+  UserModel.find({ isAI: { $ne: true } })
     .sort({ points: -1 })
     .limit(limit)
     .select('_id username points balance gamesWon avatar')
     .lean();
 
-// 🚀 Main function to run everything (original function remains for backward compatibility)
+// 🚀 Main function to run everything
+// ✅ UPDATED: Accepts models
 export async function runPrizeDistribution(
+  models: GameModels,
   playerLimit?: number,
   customRewards?: RewardItem[],
 ): Promise<PlayerWithPrize[]> {
   const playersWithPrizes = await assignPrizesToPlayers(
+    models,
     playerLimit,
     customRewards,
   );
   if (playersWithPrizes.length > 0) {
-    await updatePrizesInDB(playersWithPrizes);
+    await updatePrizesInDB(playersWithPrizes, models.User);
   }
   return playersWithPrizes;
 }

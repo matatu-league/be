@@ -6,7 +6,7 @@ import {
   handleDisconnect,
   broadcastToGame,
   startTimeout,
-  clearTimeout as clearGameTimeout,
+  // ❌ REMOVED: clearTimeout as clearGameTimeout (Not exported by wsUtil)
 } from './wsUtil';
 import { cleanupOldGames } from '@common/models/GameSession';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
@@ -236,7 +236,8 @@ export const handleReconnection = (_id: string, gameId: string): void => {
     cleanupConnectionTimeouts(_id);
 
     if (gameState.disconnectTimeout) {
-      clearGameTimeout(gameState.disconnectTimeout);
+      // ✅ FIX: Use global clearTimeout instead of clearGameTimeout
+      clearTimeout(gameState.disconnectTimeout);
       gameState.disconnectTimeout = undefined;
     }
 
@@ -278,3 +279,5 @@ export const stopHeartbeatCleanup = (): void => {
   activeTimeouts.clear();
   console.log('🛑 Heartbeat system stopped');
 };
+
+export { cleanupConnectionTimeouts };

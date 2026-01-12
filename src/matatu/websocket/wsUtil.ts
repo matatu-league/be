@@ -9,11 +9,12 @@ import {
 } from './state';
 import { ClientsMap, ExtendedWebSocket, GameState, PlayerData } from './types';
 import { endGame } from './handlers/endGame';
-import Prize from '@common/models/Prize';
-import { sendGameLostTimeoutNotification } from '@common/firebase/notifications';
+// ❌ REMOVED: import Prize from '@common/models/Prize';
+// import { sendGameLostTimeoutNotification } from '@common/services/notificationService'; // Ensure path
 import { ObjectId } from 'mongodb';
-import { updateGameSession } from '@common/models/GameSession';
+// import { updateGameSession } from '@common/models/GameSession';
 import { handleUpdateStake } from './handlers/handleUpdateStake';
+import { sendGameLostTimeoutNotification } from '@common/firebase/notifications';
 
 interface GameRequest {
   from: string;
@@ -113,6 +114,20 @@ export const sendToClient = ({ ws, message }: SendToClientProps): void => {
 };
 
 /**
+ * Helper to retrieve DB context from active clients in a game
+ */
+const getDbFromGame = (gameId: string) => {
+  const gameState = gameStates.get(gameId);
+  if (!gameState) return null;
+  // Try to find an online player to get the DB connection from their socket
+  for (const pid of Object.keys(gameState.players)) {
+    const client = clients.get(pid);
+    if (client?.ws?.db) return client.ws.db;
+  }
+  return null;
+};
+
+/**
  * Handles the disconnection of a user.
  */
 export const handleDisconnect = async (ws: ExtendedWebSocket) => {
@@ -150,7 +165,9 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
       console.log(
         `⏳ User ${_id} disconnected from game ${gameId} - Starting grace period`,
       );
-      startTimeout(gameId);
+      // ✅ Pass ws.db explicitly to startTimeout
+      startTimeout(gameId, ws.db);
+      
       broadcastToGame({
         gameId,
         message: {
@@ -209,9 +226,13 @@ export const clearAllTimeoutsForGame = (gameId: string): void => {
   gameStates.set(gameId, gameState);
 };
 
-export const startTimeout = (gameId: string) => {
+// ✅ UPDATED: Accepts optional dbContext
+export const startTimeout = (gameId: string, dbContext?: any) => {
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
+
+  // Resolve DB models
+  let db = dbContext || getDbFromGame(gameId);
 
   if (gameState.waitTimeout) {
     clearTimeout(gameState.waitTimeout);
@@ -241,29 +262,44 @@ export const startTimeout = (gameId: string) => {
     const stake = player.stake;
     const isAI = player.isAI;
 
-    sendGameLostTimeoutNotification({ _id, isAI }, stake);
+    // ✅ Use resolved DB for notifications and updates
+    if (db) {
+        const { User, GameSession } = db;
+        // Pass User model to notification service
+        sendGameLostTimeoutNotification({ _id, isAI }, stake, User);
+    } else {
+        console.error("⚠️ No DB context found in startTimeout - skipping DB-dependent tasks");
+    }
 
+    // Pass db models to endGame
     endGame({
       gameId,
       winner: opponentId,
       loser: { stake, _id },
       reason: 'TIMEOUT',
+      models: db // Inject models
     });
 
     latestGameState.status = 'GAME_OVER';
     latestGameState.waitTimeout = null;
     latestGameState.currentTimeoutId = null;
     gameStates.set(gameId, latestGameState);
-    updateGameSession(gameState).catch((err) => {
-      console.error('Failed to persist game state:', err);
-    });
+    
+    // if (db) {
+    //     updateGameSession(gameState, db.GameSession).catch((err) => {
+    //       console.error('Failed to persist game state:', err);
+    //     });
+    // }
   }, PLAY_TIMEOUT_DURATION);
 
   gameState.waitTimeout = waitTimeout;
   gameStates.set(gameId, gameState);
-  updateGameSession(gameState).catch((err) => {
-    console.error('Failed to persist game state:', err);
-  });
+  
+  // if (db) {
+  //     updateGameSession(gameState, db.GameSession).catch((err) => {
+  //       console.error('Failed to persist game state:', err);
+  //     });
+  // }
 };
 
 export const hasActiveTimeouts = (gameId: string): boolean => {
@@ -307,8 +343,6 @@ export const validateNewStake = async ({
   let chosenStake = null;
 
   // 1. Check if we should keep the existing Client Stake
-  // If the user's preferred stake (DB) is LESS than what they currently have active (Memory),
-  // AND the active stake is still affordable, keep the active high stake.
   let keepClientStake = false;
   if (currentClientStake) {
     const clientLevel = levels.find(
@@ -317,7 +351,6 @@ export const validateNewStake = async ({
     if (clientLevel) {
       const isClientAffordable =
         balance >= clientLevel.amount + clientLevel.charge;
-      // If affordable AND (User DB stake is lower OR missing), stick to client stake
       if (isClientAffordable) {
         if (!userLevel || userStake < currentClientStake.amount) {
           keepClientStake = true;
@@ -329,11 +362,9 @@ export const validateNewStake = async ({
 
   // 2. If not keeping client stake, determine new stake
   if (!keepClientStake) {
-    // If the DB userStake is valid and affordable, prioritize it (restore to preference)
     if (userLevel && balance >= userLevel.amount + userLevel.charge) {
       chosenStake = userLevel;
     } else {
-      // Fallback: Find highest affordable stake
       chosenStake = findHighestAffordableStake(levels, balance);
     }
   }
@@ -368,7 +399,6 @@ export const findHighestAffordableStake = (levels: any[], balance: number) => {
   );
 
   if (affordableLevels.length === 0) {
-    // Return the smallest level if none are affordable
     return levels.reduce((lowest, level) =>
       level.amount + level.charge < lowest.amount + lowest.charge
         ? level

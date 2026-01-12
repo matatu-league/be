@@ -1,3 +1,4 @@
+// @ts-nocheck
 import express from 'express';
 import {
   processDeposit,
@@ -6,7 +7,6 @@ import {
   createTransfer,
 } from '../controllers/payment.controller';
 import { decodeToken, verifyToken } from '../middleware/auth';
-import User from '../models/User';
 
 const router = express.Router();
 

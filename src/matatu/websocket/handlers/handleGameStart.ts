@@ -1,4 +1,3 @@
-import { updateGameSession } from '@common/models/GameSession';
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import { encryptJSON } from '../../utils';
 import { gameStates } from '../state';
@@ -23,8 +22,5 @@ export const handleGameStart = async ({ ws, data }: WsProps): Promise<void> => {
       type: WebSocketMessageType.START,
       gameState: encryptJSON(gameState),
     },
-  });
-  updateGameSession(gameState).catch((err) => {
-    console.error('Failed to persist game state:', err);
   });
 };

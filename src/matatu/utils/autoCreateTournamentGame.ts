@@ -1,20 +1,27 @@
 // @ts-nocheck
-
 import { WebSocket } from 'ws';
-import { clients, gameStates, playerGameMap } from '../websocket/state';
-import Tournament from '@common/models/Tournament';
-import User from '@common/models/User';
-import { initializeDeck } from './cardUtils';
+import { Model } from 'mongoose';
+import { clients, gameStates, playerGameMap } from '../../state';
+// ❌ REMOVED GLOBAL IMPORTS: User, Tournament
+import { initializeDeck } from '../../utils/cardUtils';
 import { WebSocketMessageType } from '@common/types/messageTypes';
-import { GAME_TYPES } from '../websocket/handlers/handleGameRequest';
-import { GameStake } from '../websocket/types';
-import { encryptJSON } from '.';
+import { GAME_TYPES } from '../handlers/handleGameRequest';
+import { GameStake } from '../types';
+import { encryptJSON } from '../../utils';
 import { createGameSession } from '@common/models/GameSession';
+
+// ✅ Interface for injected models
+interface GameModels {
+  User: Model<any>;
+  Tournament: Model<any>;
+  GameSession: Model<any>;
+}
 
 interface AutoCreateTournamentGameProps {
   playerId: string;
   tournamentId: string;
   currentLevel: number;
+  models: GameModels; // ✅ Added models to props
 }
 
 export interface PlayerInfo {
@@ -36,6 +43,7 @@ export interface InitializeDeckParams {
   stake: GameStake;
   gameType: string | 'NORMAL' | 'TOURNAMENT';
   tournamentId?: string;
+  models: any;
 }
 
 const getRequiredWins = (matchFormat: number): number => {
@@ -46,11 +54,10 @@ const getRequiredWins = (matchFormat: number): number => {
  * Converts MongoDB User document to PlayerInfo interface
  */
 const convertUserToPlayerInfo = (user: any, stake: GameStake): PlayerInfo => {
-  // Find the active theme from the themes array
   const activeTheme = user.themes?.find((theme: any) => theme.active === true);
 
   return {
-    _id: user._id,
+    _id: user._id.toString(), // Ensure string ID
     username: user.username || `Player${user.accountId}`,
     avatar: user.avatar || 1,
     balance: user.balance || 0,
@@ -62,17 +69,19 @@ const convertUserToPlayerInfo = (user: any, stake: GameStake): PlayerInfo => {
     },
   };
 };
+
 /**
- * Automatically creates and starts a new tournament game if:
- * 1. Player has already played at least one game in current level
- * 2. The level is not yet complete (neither player has reached required wins)
- * 3. Both players are available and not in another game
+ * Automatically creates and starts a new tournament game
+ * ✅ UPDATED: Now requires 'models' to be passed
  */
 export const autoCreateTournamentGame = async ({
   playerId,
   tournamentId,
   currentLevel,
+  models, // ✅ Receive injected models
 }: AutoCreateTournamentGameProps): Promise<boolean> => {
+  const { User, Tournament, GameSession } = models;
+
   try {
     // Check if player is already in a game
     if (playerGameMap.has(playerId)) {
@@ -82,7 +91,7 @@ export const autoCreateTournamentGame = async ({
       return false;
     }
 
-    // Get player and tournament data
+    // ✅ Use injected models for queries
     const [player, tournament] = await Promise.all([
       User.findOne({ _id: playerId }),
       Tournament.findById(tournamentId),
@@ -97,7 +106,7 @@ export const autoCreateTournamentGame = async ({
 
     // Find player's tournament progress
     const playerTournamentProgress = player.tournamentProgress.find(
-      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
+      (tp: any) => tp.tournamentId.toString() === tournamentId.toString(),
     );
 
     if (
@@ -112,7 +121,7 @@ export const autoCreateTournamentGame = async ({
 
     // Find current level data in levels
     const currentLevelData = playerTournamentProgress.levels.find(
-      (l) => l.level === currentLevel,
+      (l: any) => l.level === currentLevel,
     );
 
     if (!currentLevelData || !currentLevelData.opponent.userId) {
@@ -123,10 +132,12 @@ export const autoCreateTournamentGame = async ({
     }
 
     const requiredWins = getRequiredWins(tournament.matchFormat);
-    // Fixed: Use object property access instead of Map.get()
-    const playerWins = currentLevelData.scores[player._id] || 0;
-    const opponentWins =
-      currentLevelData.scores[currentLevelData.opponent.userId.toString()] || 0;
+    
+    // Access Mongoose Map or Object safely
+    const scores = currentLevelData.scores || {};
+    const playerWins = scores[player._id.toString()] || 0;
+    const opponentIdStr = currentLevelData.opponent.userId.toString();
+    const opponentWins = scores[opponentIdStr] || 0;
 
     // Check if level is already complete
     if (playerWins >= requiredWins || opponentWins >= requiredWins) {
@@ -144,7 +155,7 @@ export const autoCreateTournamentGame = async ({
       return false;
     }
 
-    // Get opponent data
+    // ✅ Use injected User model
     const opponent = await User.findById(currentLevelData.opponent.userId);
     if (!opponent) {
       console.log(`Opponent not found: ${currentLevelData.opponent.userId}`);
@@ -152,7 +163,7 @@ export const autoCreateTournamentGame = async ({
     }
 
     // Check if opponent is already in a game
-    if (playerGameMap.has(opponent._id)) {
+    if (playerGameMap.has(opponent._id.toString())) {
       console.log(
         `Opponent ${opponent._id} is already in a game, cannot auto-create tournament game`,
       );
@@ -161,7 +172,7 @@ export const autoCreateTournamentGame = async ({
 
     // Check if both players are online
     const playerClient = clients.get(playerId);
-    const opponentClient = clients.get(opponent._id);
+    const opponentClient = clients.get(opponent._id.toString());
 
     if (
       !playerClient ||
@@ -177,45 +188,47 @@ export const autoCreateTournamentGame = async ({
 
     // Create tournament stake (no actual money exchange for tournaments)
     const tournamentStake: GameStake = {
-      amount: 0, // No money exchange in tournaments
+      amount: 0, 
       charge: 0,
-      points: 10, // Standard tournament points
+      points: 10, 
     };
 
-    // Convert MongoDB users to PlayerInfo objects
     const playerInfo = convertUserToPlayerInfo(player, tournamentStake);
     const opponentInfo = convertUserToPlayerInfo(opponent, tournamentStake);
 
-    // Initialize the game with correct parameters
+    // Initialize the game
     const initParams: InitializeDeckParams = {
       user: playerInfo,
       opponent: opponentInfo,
       stake: tournamentStake,
       gameType: GAME_TYPES.TOURNAMENT,
       tournamentId: tournamentId,
+      models: models, // ✅ Pass models to initializeDeck
     };
 
     const { gameState } = await initializeDeck(initParams);
 
     // Store game state
-    playerGameMap.set(player._id, gameState.gameId);
-    playerGameMap.set(opponent._id, gameState.gameId);
+    playerGameMap.set(player._id.toString(), gameState.gameId);
+    playerGameMap.set(opponent._id.toString(), gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
-    createGameSession(gameState);
+    
+    // ✅ Pass GameSession model
+    createGameSession(gameState, GameSession);
 
-    // Update current level status to "in_progress" if it was "pending"
+    // Update current level status to "in_progress"
     if (currentLevelData.status === 'pending') {
       currentLevelData.status = 'in_progress';
       await player.save();
 
       // Update opponent's levels as well
       const opponentTournamentProgress = opponent.tournamentProgress.find(
-        (tp) => tp.tournamentId.toString() === tournamentId.toString(),
+        (tp: any) => tp.tournamentId.toString() === tournamentId.toString(),
       );
 
       if (opponentTournamentProgress) {
         const opponentCurrentLevelData = opponentTournamentProgress.levels.find(
-          (l) => l.level === currentLevel,
+          (l: any) => l.level === currentLevel,
         );
         if (
           opponentCurrentLevelData &&
@@ -227,7 +240,6 @@ export const autoCreateTournamentGame = async ({
       }
     }
 
-    // Send game start message to both players
     const gameStartMessage = {
       type: WebSocketMessageType.START,
       data: {
@@ -250,12 +262,9 @@ export const autoCreateTournamentGame = async ({
       opponentClient.ws.send(JSON.stringify(gameStartMessage));
     } catch (error) {
       console.error('Failed to send auto-created game message:', error);
-
-      // Clean up if message sending fails
-      playerGameMap.delete(player._id);
-      playerGameMap.delete(opponent._id);
+      playerGameMap.delete(player._id.toString());
+      playerGameMap.delete(opponent._id.toString());
       gameStates.delete(gameState.gameId);
-
       return false;
     }
 
@@ -278,23 +287,18 @@ export const shouldAutoCreateTournamentGame = (
   requiredWins: number,
 ): boolean => {
   const currentLevelData = tournamentProgress.levels.find(
-    (l) => l.level === currentLevel,
+    (l: any) => l.level === currentLevel,
   );
 
   if (!currentLevelData) return false;
 
-  // Fixed: Use object property access instead of Map.get()
-  const playerWins =
-    currentLevelData.scores[tournamentProgress.userId?.toString() ?? ''] || 0;
+  const userIdStr = tournamentProgress.userId?.toString() ?? '';
+  const scores = currentLevelData.scores || {};
+  const playerWins = scores[userIdStr] || 0;
+  
   const opponentId = currentLevelData.opponent?.userId?.toString();
-  const opponentWins = opponentId
-    ? currentLevelData.scores[opponentId] || 0
-    : 0;
+  const opponentWins = opponentId ? (scores[opponentId] || 0) : 0;
 
-  // Should auto-create if:
-  // 1. At least one game has been played (total wins > 0)
-  // 2. Level is not yet complete (neither player has reached required wins)
-  // 3. Status is not already completed
   return (
     playerWins + opponentWins > 0 &&
     playerWins < requiredWins &&
@@ -304,19 +308,21 @@ export const shouldAutoCreateTournamentGame = (
 };
 
 /**
- * Attempts to auto-create tournament games for both players if conditions are met
- * This should be called after a tournament game ends
+ * Attempts to auto-create tournament games for both players
+ * ✅ UPDATED: Accepts models to inject into autoCreateTournamentGame
  */
 export const attemptAutoCreateForBothPlayers = async (
   winnerId: string,
   loserId: string,
   tournamentId: string,
   tournament: any,
+  models: GameModels // ✅ Receive injected models
 ): Promise<void> => {
   const requiredWins = getRequiredWins(tournament.matchFormat);
+  const { User } = models;
 
   try {
-    // Get both players' data
+    // ✅ Use injected User model
     const [winner, loser] = await Promise.all([
       User.findOne({ _id: winnerId }),
       User.findOne({ _id: loserId }),
@@ -324,17 +330,15 @@ export const attemptAutoCreateForBothPlayers = async (
 
     if (!winner || !loser) return;
 
-    // Check winner's tournament progress
     const winnerProgress = winner.tournamentProgress.find(
-      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
+      (tp: any) => tp.tournamentId.toString() === tournamentId.toString(),
     );
 
-    // Check loser's tournament progress
     const loserProgress = loser.tournamentProgress.find(
-      (tp) => tp.tournamentId.toString() === tournamentId.toString(),
+      (tp: any) => tp.tournamentId.toString() === tournamentId.toString(),
     );
 
-    // Attempt auto-creation for winner (if they haven't advanced/completed)
+    // Attempt auto-creation for winner
     if (
       winnerProgress &&
       shouldAutoCreateTournamentGame(
@@ -345,15 +349,17 @@ export const attemptAutoCreateForBothPlayers = async (
     ) {
       console.log(`Attempting auto-create for winner: ${winnerId}`);
       setTimeout(async () => {
+        // ✅ Pass models
         await autoCreateTournamentGame({
           playerId: winnerId,
           tournamentId: tournamentId,
           currentLevel: winnerProgress.currentLevel,
+          models: models,
         });
-      }, 1000); // Delay for winner
+      }, 1000); 
     }
 
-    // Attempt auto-creation for loser (if they haven't been reset/eliminated)
+    // Attempt auto-creation for loser
     if (
       loserProgress &&
       shouldAutoCreateTournamentGame(
@@ -364,12 +370,14 @@ export const attemptAutoCreateForBothPlayers = async (
     ) {
       console.log(`Attempting auto-create for loser: ${loserId}`);
       setTimeout(async () => {
+        // ✅ Pass models
         await autoCreateTournamentGame({
           playerId: loserId,
           tournamentId: tournamentId,
           currentLevel: loserProgress.currentLevel,
+          models: models,
         });
-      }, 1500); // Slightly longer delay for loser
+      }, 1500); 
     }
   } catch (error) {
     console.error('Error in attemptAutoCreateForBothPlayers:', error);

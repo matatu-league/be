@@ -22,7 +22,6 @@ import '@common/models/User';
 import '@common/models/Prize';
 import '@common/models/Tournament';
 import '@common/models/AccountCounter';
-import '@common/models/Referral';
 import '@common/models/VersionHistory';
 
 // --- GAME SPECIFIC IMPORTS ---
@@ -51,7 +50,6 @@ const registerModels = (conn) => {
   const PrizeSchema = mongoose.model('Prize').schema;
   const TournamentSchema = mongoose.model('Tournament').schema;
   const AccountCounterSchema = mongoose.model('AccountCounter').schema;
-  const ReferralSchema = mongoose.model('Referral').schema;
   const AppVersionSchema = mongoose.model('AppVersion').schema; 
   
   return {
@@ -59,7 +57,6 @@ const registerModels = (conn) => {
     Prize: conn.model('Prize', PrizeSchema),
     Tournament: conn.model('Tournament', TournamentSchema),
     AccountCounter: conn.model('AccountCounter', AccountCounterSchema),
-    Referral: conn.model('Referral', ReferralSchema),
     GameSession: conn.model('GameSession', GameSessionSchema),
     AppVersion: conn.model('AppVersion', AppVersionSchema), 
   };

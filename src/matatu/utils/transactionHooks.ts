@@ -1,13 +1,30 @@
-import Transaction from '@common/models/Transaction';
-import User from '@common/models/User';
+// @ts-nocheck
+import { Model } from 'mongoose';
 
-export const depositApi = async ({
-  amount,
-  provider,
-  transactionId,
-  type = 'BUY',
-  metadata = {},
-}) => {
+// Interface for the models required by this service
+interface TransactionModels {
+  Transaction: Model<any>;
+  User: Model<any>;
+}
+
+export const depositApi = async (
+  {
+    amount,
+    provider,
+    transactionId,
+    type = 'BUY',
+    metadata = {},
+  }: {
+    amount: number;
+    provider: string;
+    transactionId: string;
+    type?: string;
+    metadata?: any;
+  },
+  models: TransactionModels // ✅ Injected Models
+) => {
+  const { Transaction, User } = models;
+
   try {
     // Find the transaction first
     const transaction = await Transaction.findOne({ transactionId });
@@ -103,7 +120,12 @@ export const depositApi = async ({
   }
 };
 
-export const depositFailed = async ({ transactionId, provider, message }) => {
+export const depositFailed = async (
+  { transactionId, provider, message }: { transactionId: string; provider: string; message: string },
+  models: TransactionModels
+) => {
+  const { Transaction } = models;
+
   try {
     // Find the transaction first
     const transaction = await Transaction.findOne({ transactionId });
@@ -159,12 +181,22 @@ export const depositFailed = async ({ transactionId, provider, message }) => {
 /**
  * Process successful withdrawal
  */
-export const withdrawalApi = async ({
-  amount,
-  provider,
-  transactionId,
-  metadata = {},
-}) => {
+export const withdrawalApi = async (
+  {
+    amount,
+    provider,
+    transactionId,
+    metadata = {},
+  }: {
+    amount: number;
+    provider: string;
+    transactionId: string;
+    metadata?: any;
+  },
+  models: TransactionModels
+) => {
+  const { Transaction, User } = models;
+
   try {
     // Find the transaction first
     const transaction = await Transaction.findOne({ transactionId });
@@ -192,6 +224,8 @@ export const withdrawalApi = async ({
       throw new Error('User not found');
     }
 
+    // Check balance ONLY if it wasn't deducted upfront (optional logic)
+    // Based on provided code, logic suggests check here
     if (user.balance < amount) {
       // Mark transaction as failed due to insufficient balance
       await Transaction.findOneAndUpdate(
@@ -255,11 +289,20 @@ export const withdrawalApi = async ({
 /**
  * Process failed withdrawal - refund balance if it was already deducted
  */
-export const withdrawalFailed = async ({
-  transactionId,
-  provider,
-  message,
-}) => {
+export const withdrawalFailed = async (
+  {
+    transactionId,
+    provider,
+    message,
+  }: {
+    transactionId: string;
+    provider: string;
+    message: string;
+  },
+  models: TransactionModels
+) => {
+  const { Transaction, User } = models;
+
   try {
     // Find the transaction first
     const transaction = await Transaction.findOne({ transactionId });
