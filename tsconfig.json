@@ -5,17 +5,30 @@
     "allowJs": true,
     "checkJs": false,
     "outDir": "./dist",
-    "rootDir": "./src",
+    "rootDir": "./src",  /* CHANGED: This ensures dist/server.js, not dist/src/server.js */
     "esModuleInterop": true,
     "moduleResolution": "node",
     "resolveJsonModule": true,
     "noEmitOnError": false,
     "strict": false,
     "skipLibCheck": true,
-    "skipDefaultLibCheck": true
-
+    "skipDefaultLibCheck": true,
+    
+    "baseUrl": ".",
+    "paths": {
+      /* CHANGED: Pointing to folders inside src */
+      "@common/*": ["src/common/*"],
+      "@matatu/*": ["src/matatu/*"],
+      "@whot/*": ["src/whot/*"]
+    }
   },
-  "include": ["src/**/*"],
-  "exclude": ["**/*.test.ts", "**/*.test.js", "**/__tests__/**","src/websocket/**/*.ts"]
-  
+  "include": [
+    "src/**/*"
+  ],
+  "exclude": [
+    "node_modules", 
+    "dist", 
+    "**/*.test.ts", 
+    "**/*.spec.ts"
+  ]
 }

@@ -1,0 +1,131 @@
+const drawAndPlayIfPossible = (
+  gameState: GameState, 
+  playerId: string,
+  currentCard: Card,
+  chosenSuit?: string,
+  maxDraws: number = 20
+): ActionCard[] => {
+  const actions: ActionCard[] = [];
+  let deckIndex = 0;
+  let currentPlayingCard = { ...currentCard };
+  let currentChosenSuit = chosenSuit;
+  let sim_hand = [...gameState.players[playerId].hand];
+  let continueTurn = true;
+  let newSuit: string | undefined;
+
+  while (continueTurn && deckIndex < maxDraws) {
+    continueTurn = false;
+
+    // Create simulated state
+    const sim_state = {
+      ...gameState,
+      currentCard: currentPlayingCard,
+      chosenSuit: currentChosenSuit,
+      players: {
+        ...gameState.players,
+        [playerId]: {
+          ...gameState.players[playerId],
+          hand: sim_hand,
+        },
+      },
+    };
+
+    // Check for playable cards in hand
+    const playable_analyses = sim_hand
+      .map((card) => ({
+        card,
+        guidance: canPlayCardWithGuidance(card, sim_state, playerId),
+      }))
+      .filter(({ guidance }) => guidance.canPlay);
+
+    if (playable_analyses.length > 0) {
+      // Select and play the best card from hand
+      playable_analyses.sort(
+        (a, b) =>
+          evaluateMoveWithGuidance(b.card, sim_state, playerId) -
+          evaluateMoveWithGuidance(a.card, sim_state, playerId)
+      );
+      const best = playable_analyses[0];
+      actions.push({ type: 'PLAY', v: best.card.v, s: best.card.s });
+
+      // Handle Ace case specifically
+      if (best.card.v === ACE_VALUE) {
+        const nextAction = getNextAction({
+          prevCard: currentPlayingCard,
+          playedCard: best.card,
+          selectedSuit: currentChosenSuit,
+          isPenaltyActive: gameState.activePenaltyCount > 0,
+          currentPenaltyCount: gameState.activePenaltyCount,
+          nextPlayerPenaltyCount: 0,
+        });
+        
+        if (nextAction.type === NextActionType.CHOOSE_SUIT && !best.guidance.isLastCard) {
+          newSuit = selectOptimalSuitForAI(gameState, playerId);
+          currentChosenSuit = newSuit;
+          // Store the newSuit on the actions array to be accessed later
+          (actions as any).newSuit = newSuit;
+        }
+      }
+
+      // Remove from simulated hand
+      const index = sim_hand.findIndex(
+        (c) => c.v === best.card.v && c.s === best.card.s
+      );
+      if (index !== -1) sim_hand.splice(index, 1);
+
+      currentPlayingCard = { ...best.card };
+
+      if (!best.guidance.willEndTurn) {
+        continueTurn = true;
+      }
+    } else {
+      // No playable in hand, draw a card
+      if (deckIndex >= gameState.deck.length) break;
+      const drawn = gameState.deck[deckIndex];
+      deckIndex++;
+      actions.push({ type: 'DRAW', v: drawn.v, s: drawn.s });
+
+      // Add drawn card to simulated hand for validation
+      sim_hand.push(drawn);
+
+      const guidance = canPlayCardWithGuidance(drawn, sim_state, playerId);
+
+      if (guidance.canPlay) {
+        actions.push({ type: 'PLAY', v: drawn.v, s: drawn.s });
+        
+        // Handle Ace case specifically for drawn cards
+        if (drawn.v === ACE_VALUE) {
+          const nextAction = getNextAction({
+            prevCard: currentPlayingCard,
+            playedCard: drawn,
+            selectedSuit: currentChosenSuit,
+            isPenaltyActive: gameState.activePenaltyCount > 0,
+            currentPenaltyCount: gameState.activePenaltyCount,
+            nextPlayerPenaltyCount: 0,
+          });
+          
+          if (nextAction.type === NextActionType.CHOOSE_SUIT && !guidance.isLastCard) {
+            newSuit = selectOptimalSuitForAI(gameState, playerId);
+            currentChosenSuit = newSuit;
+            // Store the newSuit on the actions array to be accessed later
+            (actions as any).newSuit = newSuit;
+          }
+        }
+
+        // Remove drawn card from simulated hand
+        const index = sim_hand.findIndex(
+          (c) => c.v === drawn.v && c.s === drawn.s
+        );
+        if (index !== -1) sim_hand.splice(index, 1);
+
+        currentPlayingCard = { ...drawn };
+
+        if (!guidance.willEndTurn) {
+          continueTurn = true;
+        }
+      }
+    }
+  }
+
+  return actions;
+};
