@@ -9,10 +9,7 @@ import {
 } from './state';
 import { ClientsMap, ExtendedWebSocket, GameState, PlayerData } from './types';
 import { endGame } from './handlers/endGame';
-// ❌ REMOVED: import Prize from '@common/models/Prize';
-// import { sendGameLostTimeoutNotification } from '@common/services/notificationService'; // Ensure path
 import { ObjectId } from 'mongodb';
-// import { updateGameSession } from '@common/models/GameSession';
 import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { sendGameLostTimeoutNotification } from '@common/firebase/notifications';
 
@@ -285,21 +282,11 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
     latestGameState.currentTimeoutId = null;
     gameStates.set(gameId, latestGameState);
     
-    // if (db) {
-    //     updateGameSession(gameState, db.GameSession).catch((err) => {
-    //       console.error('Failed to persist game state:', err);
-    //     });
-    // }
   }, PLAY_TIMEOUT_DURATION);
 
   gameState.waitTimeout = waitTimeout;
   gameStates.set(gameId, gameState);
   
-  // if (db) {
-  //     updateGameSession(gameState, db.GameSession).catch((err) => {
-  //       console.error('Failed to persist game state:', err);
-  //     });
-  // }
 };
 
 export const hasActiveTimeouts = (gameId: string): boolean => {

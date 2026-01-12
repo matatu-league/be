@@ -11,7 +11,6 @@ import { validateMove } from './validation';
 import { checkGameEndConditions } from './gameEndValidations';
 import { manageAIMove } from '../../aiPlayer';
 import { encryptJSON } from '../../../utils';
-import { updateGameSession } from '@common/models/GameSession';
 
 const playCard = (
   gameState: GameState,
@@ -252,7 +251,6 @@ export const handleMove = async ({
 
   // Save to DB
   gameStates.set(gameState);
-  updateGameSession(gameId, gameState).catch(console.error);
 
   // AI Move
   const nextPlayer = gameState.players[to];

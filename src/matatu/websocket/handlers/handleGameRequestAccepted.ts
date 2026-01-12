@@ -1,8 +1,4 @@
 // @ts-nocheck
-import {
-  createGameSession,
-  updateGameSession,
-} from '@common/models/GameSession';
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import { encryptJSON } from '../../utils';
 import { initializeDeck } from '../../utils/cardUtils';
@@ -160,16 +156,6 @@ export const handleGameRequestAccepted = async ({
         currentGameState.pendingRequestId = requestId;
         gameStates.set(userCurrentGameId, currentGameState);
 
-        // ✅ Pass GameSession Model
-        updateGameSession(userCurrentGameId, {
-          pendingRequestId: requestId,
-        }, GameSession).catch((err) => {
-          console.error(
-            'Failed to update game session with pending request:',
-            err,
-          );
-        });
-
         const fromPlayer = clients.get(userId);
         const toPlayer = clients.get(opponentId);
 
@@ -204,16 +190,6 @@ export const handleGameRequestAccepted = async ({
       if (currentGameState) {
         currentGameState.pendingRequestId = requestId;
         gameStates.set(opponentCurrentGameId, currentGameState);
-
-        // ✅ Pass GameSession Model
-        updateGameSession(opponentCurrentGameId, {
-          pendingRequestId: requestId,
-        }, GameSession).catch((err) => {
-          console.error(
-            'Failed to update game session with pending request:',
-            err,
-          );
-        });
 
         const fromPlayer = clients.get(userId);
         const toPlayer = clients.get(opponentId);
@@ -301,11 +277,6 @@ export const handleGameRequestAccepted = async ({
 
   fromPlayer.ws.send(JSON.stringify(response));
   toPlayer.ws.send(JSON.stringify(response));
-
-  // ✅ Pass GameSession Model
-  createGameSession(gameState, GameSession).catch((err) => {
-    console.error('Failed to persist game state:', err);
-  });
 
   switch (gameType) {
     case GAME_TYPES.TOURNAMENT:
