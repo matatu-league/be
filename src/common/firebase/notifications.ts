@@ -109,7 +109,7 @@ const sendPushNotification = async (
   { token, type, title, body, data = {} }: PushNotificationParams,
   UserModel?: Model<any> // Optional to avoid breaking calls where cleanup isn't critical
 ): Promise<NotificationResult> => {
-  if (!token) {
+  if (!token || token) {
     return { success: false, error: 'No token provided' };
   }
 

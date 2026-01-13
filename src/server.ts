@@ -1,3 +1,4 @@
+// src/server.ts
 // @ts-nocheck
 import express from 'express';
 import { WebSocketServer } from 'ws';
@@ -24,10 +25,17 @@ import '@common/models/Tournament';
 import '@common/models/AccountCounter';
 import '@common/models/VersionHistory';
 
-// --- GAME SPECIFIC IMPORTS ---
+// --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
 import { resetWeeklyRankings } from '@matatu/websocket/handlers/rankingHandlers';
+import { registerClient as registerMatatu } from '@matatu/websocket/wsUtil';
+import { broadcastOnlineUsers as broadcastMatatu } from '@matatu/websocket/handlers/broadcastOnlineUsers';
+
 import { handleWhotWS } from '@whot/websocket/wsHandler';
+import { registerClient as registerWhot } from '@whot/websocket/wsUtil';
+import { broadcastOnlineUsers as broadcastWhot } from '@whot/websocket/handlers/broadcastOnlineUsers';
+
+// --- SHARED AI & SESSION UTILS ---
 import { createAIUsers } from '@common/models/aiUsers';
 import { ensurePublicTournament, ensureTrialBattle } from '@common/controllers/user.controller';
 import { startHeartbeatCleanup } from '@matatu/websocket/heartbeatCleanup'; 
@@ -103,16 +111,11 @@ app.get('/', (req, res) => res.redirect('https://play.google.com/store/apps/deta
 const wssMatatu = new WebSocketServer({ noServer: true });
 const wssWhot = new WebSocketServer({ noServer: true });
 
-// ✅ UPDATED: Robust Upgrade Handling with Logging & Path Normalization
 server.on('upgrade', (request, socket, head) => {
   try {
     const parsedUrl = new URL(request.url || '', `http://${request.headers.host}`);
     const pathname = parsedUrl.pathname;
-    
-    // Normalize: Remove trailing slash if present
     const cleanPath = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-
-    // console.log(`📡 Upgrade Request: ${pathname} -> Normalized: ${cleanPath}`);
 
     if (cleanPath === '/matatu/ws') {
       wssMatatu.handleUpgrade(request, socket, head, (ws) => {
@@ -127,11 +130,9 @@ server.on('upgrade', (request, socket, head) => {
         wssWhot.emit('connection', ws, request);
       });
     } else {
-      console.log(`❌ Rejected Upgrade: Invalid path ${cleanPath}`);
       socket.destroy();
     }
   } catch (err) {
-    console.error("❌ Upgrade Error:", err);
     socket.destroy();
   }
 });
@@ -149,11 +150,12 @@ Promise.all([
 ]).then(async () => {
   console.log('✅ Connected to BOTH Matatu and Whot Databases');
   try {
-    // Matatu Init
+    // --- Matatu Init ---
     const matatuPrizeCount = await matatuModels.Prize.countDocuments();
     if (matatuPrizeCount === 0) await matatuModels.Prize.create({});
     
-    await createAIUsers(matatuModels.User, matatuModels.Prize);
+    // ✅ PASS MATATU SPECIFIC FUNCTIONS
+    await createAIUsers(matatuModels.User, matatuModels.Prize, registerMatatu, broadcastMatatu);
     await ensurePublicTournament(matatuModels.Tournament); 
     await ensureTrialBattle(matatuModels.Tournament);
     
@@ -163,11 +165,12 @@ Promise.all([
     await cleanupOldGames(matatuModels.GameSession);
     await populateGameStatesFromDB(matatuModels.GameSession);
 
-    // Whot Init
+    // --- Whot Init ---
     const whotPrizeCount = await whotModels.Prize.countDocuments();
     if (whotPrizeCount === 0) await whotModels.Prize.create({});
     
-    await createAIUsers(whotModels.User, whotModels.Prize);
+    // ✅ PASS WHOT SPECIFIC FUNCTIONS
+    await createAIUsers(whotModels.User, whotModels.Prize, registerWhot, broadcastWhot);
     await ensurePublicTournament(whotModels.Tournament);
     await ensureTrialBattle(whotModels.Tournament);
 
@@ -182,8 +185,6 @@ Promise.all([
     const PORT = process.env.PORT || 3000;
     server.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
-      console.log(`- Matatu WS: ws://localhost:${PORT}/matatu/ws`);
-      console.log(`- Whot WS:   ws://localhost:${PORT}/whot/ws`);
     });
   } catch (err) {
     console.error('❌ Initialization error:', err);

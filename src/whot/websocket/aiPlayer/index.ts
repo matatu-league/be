@@ -12,7 +12,6 @@ import { initializeDeck } from '../../utils/cardUtils';
 import { encryptJSON } from '../../utils';
 import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
-import { createGameSession } from '@common/models/GameSession';
 import { generateId } from '../wsUtil';
 
 // Game type constants
@@ -30,9 +29,12 @@ const GC_INTERVAL = 2 * 60 * 1000; // Run garbage collection every 2 minutes
 // Cleanup helper function
 const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
   const game = gameStates.get(gameId);
-  if (!game) return;
+  if (!game) {
+    console.warn(`[cleanupGame] ⚠️ Game ${gameId} not found in state map.`);
+    return;
+  }
 
-  console.log(`Cleaning up game ${gameId}: ${reason}`);
+  console.log(`[cleanupGame] 🧹 Cleaning up game ${gameId}. Reason: ${reason}`);
 
   if (game.waitTimeout) {
     clearTimeout(game.waitTimeout);
@@ -89,7 +91,7 @@ export const runGameGarbageCollection = () => {
   }
 
   if (cleanedCount > 0) {
-    console.log(`Garbage collection: cleaned up ${cleanedCount} games`);
+    console.log(`[GarbageCollection] 🗑️ Cleaned up ${cleanedCount} games`);
   }
 };
 
@@ -100,29 +102,36 @@ export const startGarbageCollection = () => {
     clearInterval(gcInterval);
   }
   gcInterval = setInterval(runGameGarbageCollection, GC_INTERVAL);
-  console.log('Game garbage collection started');
+  console.log('[GarbageCollection] ✅ Started');
 };
 
 export const stopGarbageCollection = () => {
   if (gcInterval) {
     clearInterval(gcInterval);
     gcInterval = null;
-    console.log('Game garbage collection stopped');
+    console.log('[GarbageCollection] 🛑 Stopped');
   }
 };
 
 export const manageAIMove = async ({ data }) => {
-  const gameState = gameStates.get(data.gameId);
-  if (!gameState) return;
+  try {
+    const gameState = gameStates.get(data.gameId);
+    if (!gameState) {
+      console.warn(`[manageAIMove] ⚠️ Warning: Game state missing for GameID: ${data.gameId}`);
+      return;
+    }
 
-  const currentPlayer = gameState.players[gameState.currentTurn];
+    const currentPlayer = gameState.players[gameState.currentTurn];
 
-  if (currentPlayer?.isAI && gameState?.status !== 'GAME_OVER') {
-    const delay = 300 + Math.floor(Math.random() * (4000 - 300));
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (currentPlayer?.isAI && gameState?.status !== 'GAME_OVER') {
+      const delay = 300 + Math.floor(Math.random() * (4000 - 300));
+      await new Promise((resolve) => setTimeout(resolve, delay));
 
-    const moveData = await handleAIMove(gameState);
-    await handleMove({ data: moveData });
+      const moveData = await handleAIMove(gameState);
+      await handleMove({ data: moveData });
+    }
+  } catch (error) {
+    console.error(`[manageAIMove] ❌ Error executing AI move for GameID: ${data?.gameId}`, error);
   }
 };
 
@@ -139,7 +148,7 @@ export const handleAIGameRequest = async ({
     }));
     return;
   }
-  
+   
   // ✅ Destructure ALL required models (User, GameSession, AND Tournament)
   const { User, GameSession, Tournament } = ws.db;
 
@@ -157,6 +166,7 @@ export const handleAIGameRequest = async ({
   const { gameType, tournamentId } = data;
 
   if (!humanPlayerId) {
+    console.error('[handleAIGameRequest] ❌ Failure: Missing Player ID in request data');
     ws.send(JSON.stringify({ type: 'ERROR', message: 'Player ID required' }));
     return;
   }
@@ -171,7 +181,7 @@ export const handleAIGameRequest = async ({
       const { expired, reason } = isGameExpired(existingGame);
 
       if (expired) {
-        console.log(`Cleaning up expired game ${existingGameId} for player ${humanPlayerId}: ${reason}`);
+        console.log(`[handleAIGameRequest] 🧹 Cleaning up expired game ${existingGameId} for player ${humanPlayerId}: ${reason}`);
         cleanupGame(existingGameId, reason);
       } else {
         if (gameType === 'TOURNAMENT') {
@@ -201,6 +211,7 @@ export const handleAIGameRequest = async ({
           };
 
           pendingRequests.set(requestId, gameRequest);
+          console.log(`[handleAIGameRequest] 📝 Tournament Request Queued. RequestID: ${requestId}, User: ${humanPlayerId}`);
 
           ws.send(
             JSON.stringify({
@@ -217,6 +228,7 @@ export const handleAIGameRequest = async ({
           return;
         }
 
+        console.warn(`[handleAIGameRequest] ⚠️ User ${humanPlayerId} attempted to start new game while active in GameID: ${existingGameId}`);
         ws.send(
           JSON.stringify({
             type: 'ERROR',
@@ -227,6 +239,8 @@ export const handleAIGameRequest = async ({
         return;
       }
     } else {
+      // Stale mapping found
+      console.warn(`[handleAIGameRequest] ⚠️ Removed stale playerGameMap entry for user ${humanPlayerId}`);
       playerGameMap.delete(humanPlayerId);
     }
   }
@@ -238,6 +252,7 @@ export const handleAIGameRequest = async ({
 
   if (gameType === 'TOURNAMENT') {
     if (!tournamentId || !data.stake || data.stake.amount < 0) {
+      console.error(`[handleAIGameRequest] ❌ Invalid Tournament Data. TournID: ${tournamentId}, Stake: ${JSON.stringify(data.stake)}`);
       ws.send(JSON.stringify({ type: 'ERROR', message: 'Invalid tournament data' }));
       return;
     }
@@ -245,6 +260,7 @@ export const handleAIGameRequest = async ({
 
   const stake: GameStake = data.stake;
   if (!stake) {
+    console.error(`[handleAIGameRequest] ❌ Missing Stake Data for user ${humanPlayerId}`);
     ws.send(JSON.stringify({ type: 'ERROR', message: 'Stake is required' }));
     return;
   }
@@ -256,6 +272,7 @@ export const handleAIGameRequest = async ({
     const dbUser = await User.findOne({ _id: humanPlayerId }).lean();
 
     if (!dbUser) {
+      console.error(`[handleAIGameRequest] ❌ User not found in DB. ID: ${humanPlayerId}`);
       ws.send(JSON.stringify({ type: 'ERROR', message: 'User not found in database' }));
       return;
     }
@@ -264,6 +281,7 @@ export const handleAIGameRequest = async ({
       const { charge = 0 } = stake;
       const totalCost = requiredAmount + charge;
       if (dbUser.balance < totalCost) {
+        console.warn(`[handleAIGameRequest] 💰 Insufficient Balance. User: ${humanPlayerId}, Bal: ${dbUser.balance}, Req: ${totalCost}`);
         ws.send(JSON.stringify({
           type: 'ERROR',
           message: `You have insufficient balance to join this ${gameType}`,
@@ -273,6 +291,7 @@ export const handleAIGameRequest = async ({
     }
 
     if (!data.opponent._id) {
+      console.error(`[handleAIGameRequest] ❌ AI Opponent ID missing in request.`);
       ws.send(JSON.stringify({ type: 'ERROR', message: 'AI user ID is required' }));
       return;
     }
@@ -283,6 +302,7 @@ export const handleAIGameRequest = async ({
     const dbAIUser = await User.findOne({ _id: opponentId, isAI: true }).lean();
 
     if (!dbAIUser) {
+      console.error(`[handleAIGameRequest] ❌ AI User not found in DB. ID: ${opponentId}`);
       ws.send(JSON.stringify({
         type: 'ERROR',
         message: 'Specified AI user not found in database',
@@ -315,6 +335,7 @@ export const handleAIGameRequest = async ({
       models: { User, Tournament }
     };
 
+    // Initialize Game State
     const { gameState } = await initializeDeck(gameInitData);
     gameState.lastActionAt = Date.now();
 
@@ -322,6 +343,7 @@ export const handleAIGameRequest = async ({
     playerGameMap.set(aiPlayer._id, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
 
+    // Tournament specific Cleanup of Pending Requests
     if (gameType === 'TOURNAMENT' && tournamentId) {
       for (const [key, val] of pendingRequests.entries()) {
         if (
@@ -331,6 +353,7 @@ export const handleAIGameRequest = async ({
         ) {
           const opponentClient = clients.get(String(val.opponent._id));
           if (opponentClient) {
+            console.log(`[handleAIGameRequest] ℹ️ Revoking previous tournament request ${key} for user ${humanPlayerInfo._id}`);
             opponentClient.ws.send(
               JSON.stringify({
                 type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -347,6 +370,8 @@ export const handleAIGameRequest = async ({
 
     const { waitTimeout, ...cleanGameState } = gameState;
 
+    console.log(`[handleAIGameRequest] ✅ Game Created. ID: ${gameState.gameId}, Type: ${gameType}, User: ${humanPlayerInfo._id}`);
+
     setTimeout(() => {
       ws.send(
         JSON.stringify({
@@ -358,13 +383,10 @@ export const handleAIGameRequest = async ({
           },
         }),
       );
-      // ✅ Pass GameSession Model
-      createGameSession(gameState, GameSession).catch((err) => {
-        console.error('Failed to persist game state:', err);
-      });
     }, 1000);
+
   } catch (error) {
-    console.error(`Error creating AI game:`, error);
+    console.error(`[handleAIGameRequest] ❌ CRITICAL: Error creating AI game for user ${humanPlayerId}:`, error);
     ws.send(
       JSON.stringify({
         type: 'ERROR',

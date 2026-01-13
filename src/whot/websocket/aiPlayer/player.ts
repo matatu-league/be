@@ -1,21 +1,18 @@
 // AI Player - Execution Layer
-// Handles HOW to execute decisions from the strategy brain
+// Handles HOW to execute decisions from the strategy brain for WHOT
 // @ts-nocheck
-import { getNextAction, NextActionType } from '../../rules/rules';
-import { ActionCardType, ActionCard, AIMove, Card, GameState } from '../types';
+import { NextActionType } from '@whot/rules/rules';
+import { ActionCard, AIMove, Card, GameState } from '../types';
 import {
   makeStrategicDecision,
   canPlayCard,
-  evaluateCard,
   selectOptimalSuit,
   findBestPlayableCard,
-  isAce,
-  isAceOfSpades,
+  isWhotCard,
   isSkipCard,
   isPenaltyCard,
-  isNormalCard,
-  isCuttingCard,
   AI_CONFIG,
+  StrategyDecision
 } from './ai-strategy-brain';
 
 // ===== CENTRALIZED DRAW/PLAY SYSTEM =====
@@ -46,7 +43,7 @@ interface PlayResult {
 }
 
 /**
- * Centralized card drawing helper
+ * Helper: Draw a card from the deck state
  */
 const drawCard = (context: DrawPlayContext): DrawResult => {
   const { gameState, currentHand, actions } = context;
@@ -60,7 +57,7 @@ const drawCard = (context: DrawPlayContext): DrawResult => {
     };
   }
 
-  // Draw from the LAST card in the deck array (end of array)
+  // Draw from TOP of deck (end of array)
   const drawnCard = gameState.deck[gameState.deck.length - 1];
   const updatedDeck = gameState.deck.slice(0, -1);
   const updatedHand = [...currentHand, drawnCard];
@@ -79,7 +76,7 @@ const drawCard = (context: DrawPlayContext): DrawResult => {
 };
 
 /**
- * Centralized card playing helper
+ * Helper: Play a card and update context
  */
 const playCard = (card: Card, context: DrawPlayContext): PlayResult => {
   const { gameState, playerId, currentHand, actions } = context;
@@ -101,31 +98,23 @@ const playCard = (card: Card, context: DrawPlayContext): PlayResult => {
 
   const updatedActions = [...actions, { type: 'PLAY', v: card.v, s: card.s }];
 
-  const isAceOfSpadesPlay = isAceOfSpades(card);
-  let requiresSuitChoice = result.type === NextActionType.CHOOSE_SUIT;
+  // Whot Logic: 20 always requires suit choice
+  const requiresSuitChoice = result.type === NextActionType.CHOOSE_SUIT;
 
-  if (isAceOfSpadesPlay) {
-    requiresSuitChoice =
-      context.currentHand.length === 1 ||
-      (gameState.activePenaltyCount === 0 &&
-        context.currentHand.filter((c) => c.s === 'S' && !isAce(c)).length >=
-          2);
-  }
-
+  // Simulate State Update
   const updatedGameState = {
     ...gameState,
     currentCard: card,
     chosenSuit: requiresSuitChoice
       ? selectOptimalSuit(gameState, playerId)
       : gameState.chosenSuit,
-    activePenaltyCount: isAceOfSpadesPlay
-      ? 0
-      : result.nextPlayerPenaltyCount || gameState.activePenaltyCount,
+    // If transferring penalty, update count.
+    activePenaltyCount: result.nextPlayerPenaltyCount || 0,
   };
 
+  // In Whot, 1 and 8 are "Play Again" (SKIP_TURN for opponent)
   const continueTurn =
     result.type === NextActionType.SKIP_TURN &&
-    updatedGameState.activePenaltyCount === 0 &&
     updatedHand.length > 0;
 
   return {
@@ -140,47 +129,7 @@ const playCard = (card: Card, context: DrawPlayContext): PlayResult => {
 };
 
 /**
- * Draw cards for penalty situations
- */
-const drawPenaltyCards = (
-  context: DrawPlayContext,
-  penaltyCount: number,
-): DrawResult => {
-  let currentContext = {
-    ...context,
-    gameState: { ...context.gameState },
-    currentHand: [...context.currentHand],
-    actions: [...context.actions],
-  };
-  let totalActions = [...context.actions];
-  let finalHand = [...context.currentHand];
-  let finalDeck = [...context.gameState.deck];
-
-  for (let i = 0; i < penaltyCount && finalDeck.length > 0; i++) {
-    const drawResult = drawCard({
-      ...currentContext,
-      gameState: { ...currentContext.gameState, deck: finalDeck },
-      currentHand: finalHand,
-      actions: [],
-    });
-
-    if (!drawResult.success) break;
-
-    totalActions.push(...drawResult.actions);
-    finalHand = [...drawResult.updatedHand];
-    finalDeck = [...drawResult.updatedDeck];
-  }
-
-  return {
-    success: totalActions.length > context.actions.length,
-    updatedDeck: finalDeck,
-    updatedHand: finalHand,
-    actions: totalActions,
-  };
-};
-
-/**
- * Try to draw and immediately play a card
+ * Helper: Draw and immediately attempt to play the drawn card
  */
 const drawAndTryPlay = (
   context: DrawPlayContext,
@@ -206,6 +155,7 @@ const drawAndTryPlay = (
     actions: drawResult.actions,
   };
 
+  // Check if drawn card is playable
   const playResult = playCard(drawResult.drawnCard, updatedContext);
 
   if (playResult.success) {
@@ -229,7 +179,7 @@ const drawAndTryPlay = (
 };
 
 /**
- * Enhanced drawing logic using centralized helpers
+ * Execute a sequence of Drawing and Playing (e.g. Draw until play)
  */
 const executeDrawAndPlaySequence = (
   gameState: GameState,
@@ -253,6 +203,7 @@ const executeDrawAndPlaySequence = (
   ) {
     continueTurn = false;
 
+    // Use brain to find best card in current (potentially updated) hand
     const playableCard = findBestPlayableCard(
       context.currentHand,
       context.gameState,
@@ -269,10 +220,11 @@ const executeDrawAndPlaySequence = (
           currentHand: playResult.updatedHand,
           actions: playResult.actions,
         };
-
+        // If we played a skip card, loop again
         continueTurn = playResult.continueTurn || false;
       }
     } else {
+      // Draw and try to play
       const drawPlayResult = drawAndTryPlay(context);
       drawCount++;
 
@@ -280,6 +232,7 @@ const executeDrawAndPlaySequence = (
         context = drawPlayResult.updatedContext;
         continueTurn = drawPlayResult.continueTurn;
       } else {
+        // Just drawn, couldn't play. Stop.
         break;
       }
     }
@@ -291,15 +244,14 @@ const executeDrawAndPlaySequence = (
 // ===== STRATEGY EXECUTION =====
 
 /**
- * Execute penalty handling strategy
+ * Strategy: DEFEND (Penalty Active)
  */
 const executePenaltyStrategy = (
   gameState: GameState,
   playerId: string,
-  decision: any,
+  decision: StrategyDecision,
 ): AIMove => {
   const hand = gameState.players[playerId].hand;
-
   let context: DrawPlayContext = {
     gameState,
     playerId,
@@ -307,7 +259,7 @@ const executePenaltyStrategy = (
     actions: [],
   };
 
-  // If we have a card to play
+  // 1. Try to play the defense card identified by brain
   if (decision.cardToPlay) {
     const playResult = playCard(decision.cardToPlay, context);
 
@@ -324,168 +276,41 @@ const executePenaltyStrategy = (
         newSuit = selectOptimalSuit(gameState, playerId);
       }
 
-      // Check for combo opportunities after penalty card
-      const sameSuitCutting = context.currentHand.find(
-        (c) => c.s === decision.cardToPlay.s && isCuttingCard(c),
-      );
-
-      if (sameSuitCutting) {
-        const cuttingResult = playCard(sameSuitCutting, context);
-        if (cuttingResult.success) {
-          context = {
-            ...context,
-            gameState: cuttingResult.updatedGameState,
-            currentHand: cuttingResult.updatedHand,
-            actions: cuttingResult.actions,
-          };
-
-          // Try skip card follow-up
-          const sameSuitSkip = context.currentHand.find(
-            (c) => c.s === sameSuitCutting.s && isSkipCard(c),
-          );
-
-          if (sameSuitSkip) {
-            const skipResult = playCard(sameSuitSkip, context);
-            if (skipResult.success) {
-              context.actions = skipResult.actions;
-            }
-          }
-        }
-      }
-
-      // Handle reduced penalty draws
-      if (
-        playResult.actionResult?.type === NextActionType.REDUCE_PENALTY &&
-        playResult.actionResult.drawCards > 0
-      ) {
-        const drawResult = drawPenaltyCards(
-          context,
-          playResult.actionResult.drawCards,
-        );
-        context.actions = drawResult.actions;
+      // Check if this was a skip card (unlikely for penalty, but robust check)
+      if (playResult.continueTurn) {
+         const followUp = executeDrawAndPlaySequence(context.gameState, playerId, 1);
+         context.actions.push(...followUp);
       }
 
       return {
         cards: context.actions,
         newSuit,
-        reasoning: decision.reasoning,
-        confidence: 0.85,
-        expectedOutcome:
-          playResult.actionResult?.type || NextActionType.END_TURN,
+        reasoning: decision.reasoning || "Defending penalty",
+        confidence: 0.95,
+        expectedOutcome: playResult.actionResult?.type || NextActionType.END_TURN,
       };
     }
   }
 
-  // Must draw penalty cards
-  const drawResult = drawPenaltyCards(context, gameState.activePenaltyCount);
+  // 2. Fallback: Draw the penalty
+  // The server handles the quantity based on activePenaltyCount.
+  const drawActions = [{ type: 'DRAW', v: 0, s: '', count: 1 }];
 
   return {
-    cards: drawResult.actions,
-    reasoning: decision.reasoning,
-    confidence: 0.5,
-    expectedOutcome: NextActionType.END_TURN,
+    cards: drawActions,
+    reasoning: "Drawing penalty cards",
+    confidence: 1.0,
+    expectedOutcome: NextActionType.END_TURN
   };
 };
 
 /**
- * Execute skip chain strategy
+ * Strategy: WIN / ATTACK / CLEAR (Regular Play)
  */
-const executeSkipChainStrategy = (
+const executeRegularStrategy = (
   gameState: GameState,
   playerId: string,
-  decision: any,
-): AIMove => {
-  const hand = gameState.players[playerId].hand;
-
-  let context: DrawPlayContext = {
-    gameState,
-    playerId,
-    currentHand: [...hand],
-    actions: [],
-  };
-
-  // Play the first skip card
-  if (decision.cardToPlay) {
-    const playResult = playCard(decision.cardToPlay, context);
-
-    if (playResult.success) {
-      context = {
-        ...context,
-        gameState: playResult.updatedGameState,
-        currentHand: playResult.updatedHand,
-        actions: playResult.actions,
-      };
-
-      // Try to chain more skip cards
-      let continueTurn = playResult.continueTurn || false;
-
-      while (continueTurn && context.currentHand.length > 0) {
-        const nextSkip = context.currentHand.find((card) => {
-          if (!isSkipCard(card)) return false;
-          const { canPlay } = canPlayCard(card, context.gameState);
-          return canPlay;
-        });
-
-        if (nextSkip) {
-          const skipResult = playCard(nextSkip, context);
-          if (
-            skipResult.success &&
-            skipResult.actionResult?.type === NextActionType.SKIP_TURN
-          ) {
-            context = {
-              ...context,
-              gameState: skipResult.updatedGameState,
-              currentHand: skipResult.updatedHand,
-              actions: skipResult.actions,
-            };
-            continueTurn = skipResult.continueTurn || false;
-          } else {
-            continueTurn = false;
-          }
-        } else {
-          continueTurn = false;
-        }
-      }
-
-      // Try follow-up card
-      const followUpCard = findBestPlayableCard(
-        context.currentHand,
-        context.gameState,
-        playerId,
-      );
-
-      if (followUpCard) {
-        const followUpResult = playCard(followUpCard, context);
-        if (followUpResult.success) {
-          context.actions = followUpResult.actions;
-        }
-      } else if (context.currentHand.length > 0) {
-        const drawResult = drawCard(context);
-        if (drawResult.success) {
-          context.actions = drawResult.actions;
-        }
-      }
-
-      return {
-        cards: context.actions,
-        reasoning: decision.reasoning,
-        confidence: 0.85,
-        expectedOutcome: NextActionType.SKIP_TURN,
-      };
-    }
-  }
-
-  // Fallback to regular play
-  return executeRegularStrategy(gameState, playerId, decision);
-};
-
-/**
- * Execute ace strategy
- */
-const executeAceStrategy = (
-  gameState: GameState,
-  playerId: string,
-  decision: any,
+  decision: StrategyDecision,
 ): AIMove => {
   let context: DrawPlayContext = {
     gameState,
@@ -498,48 +323,6 @@ const executeAceStrategy = (
     const playResult = playCard(decision.cardToPlay, context);
 
     if (playResult.success) {
-      let newSuit: string | undefined;
-      if (playResult.requiresSuitChoice) {
-        newSuit = selectOptimalSuit(gameState, playerId);
-      }
-
-      return {
-        cards: playResult.actions,
-        newSuit,
-        reasoning: decision.reasoning,
-        confidence: 0.9,
-        expectedOutcome:
-          playResult.actionResult?.type || NextActionType.END_TURN,
-      };
-    }
-  }
-
-  // Fallback
-  return executeRegularStrategy(gameState, playerId, decision);
-};
-
-/**
- * Execute regular play strategy
- */
-const executeRegularStrategy = (
-  gameState: GameState,
-  playerId: string,
-  decision: any,
-): AIMove => {
-  const hand = gameState.players[playerId].hand;
-
-  let context: DrawPlayContext = {
-    gameState,
-    playerId,
-    currentHand: [...hand],
-    actions: [],
-  };
-
-  // If we have a specific card to play
-  if (decision.cardToPlay) {
-    const playResult = playCard(decision.cardToPlay, context);
-
-    if (playResult.success) {
       context = {
         ...context,
         gameState: playResult.updatedGameState,
@@ -552,157 +335,84 @@ const executeRegularStrategy = (
         newSuit = selectOptimalSuit(gameState, playerId);
       }
 
-      // Handle skip card chains
-      if (playResult.actionResult?.type === NextActionType.SKIP_TURN) {
-        let continueTurn = playResult.continueTurn || false;
-
-        while (continueTurn && context.currentHand.length > 0) {
-          const nextSkip = context.currentHand.find((card) => {
-            if (!isSkipCard(card)) return false;
-            const { canPlay } = canPlayCard(card, context.gameState);
-            return canPlay;
-          });
-
-          if (nextSkip) {
-            const skipResult = playCard(nextSkip, context);
-            if (skipResult.success) {
-              context = {
-                ...context,
-                gameState: skipResult.updatedGameState,
-                currentHand: skipResult.updatedHand,
-                actions: skipResult.actions,
-              };
-              continueTurn = skipResult.continueTurn || false;
-            } else {
-              continueTurn = false;
-            }
-          } else {
-            continueTurn = false;
-          }
-        }
-
-        // Try follow-up
-        const followUpCard = findBestPlayableCard(
-          context.currentHand,
-          context.gameState,
-          playerId,
-        );
-
-        if (followUpCard) {
-          const followUpResult = playCard(followUpCard, context);
-          if (followUpResult.success) {
-            context.actions = followUpResult.actions;
-            if (followUpResult.requiresSuitChoice) {
-              newSuit = selectOptimalSuit(context.gameState, playerId);
-            }
-          }
-        } else if (context.currentHand.length > 0) {
-          const drawResult = drawCard(context);
-          if (drawResult.success) {
-            context.actions = drawResult.actions;
-          }
-        }
+      // Handle "Play Again" card chains (1 & 8)
+      if (playResult.continueTurn) {
+         // Recursive play: Use general logic to find next best move
+         const followUpActions = executeDrawAndPlaySequence(
+             context.gameState, 
+             playerId, 
+             5 // Limit chain to avoid infinite loops
+         );
+         
+         // Merge actions
+         context.actions.push(...followUpActions);
+         
+         // If follow-up ended in a Whot card, update suit choice
+         const lastPlay = context.actions.filter(a => a.type === 'PLAY').pop();
+         if (lastPlay && lastPlay.v === 20) {
+             newSuit = selectOptimalSuit(gameState, playerId);
+         }
       }
 
       return {
         cards: context.actions,
         newSuit,
-        reasoning: decision.reasoning,
-        confidence: 0.75,
-        expectedOutcome:
-          playResult.actionResult?.type || NextActionType.END_TURN,
+        reasoning: decision.reasoning || "Execute best play",
+        confidence: 0.8,
+        expectedOutcome: playResult.actionResult?.type || NextActionType.END_TURN,
       };
     }
   }
 
-  // No playable card - draw until we can play
-  const drawActions = executeDrawAndPlaySequence(gameState, playerId);
+  // Fallback: Draw
+  return executeDrawStrategy(gameState, playerId);
+};
 
+/**
+ * Strategy: DRAW (No plays available)
+ */
+const executeDrawStrategy = (
+  gameState: GameState,
+  playerId: string
+): AIMove => {
+  // Use the draw-and-try-play logic
+  const actions = executeDrawAndPlaySequence(gameState, playerId, 1);
+  
+  // If we played a Whot 20 after drawing
   let newSuit: string | undefined;
-  const lastPlayAction = drawActions
-    .filter((action) => action.type === 'PLAY')
-    .pop();
-
-  if (
-    lastPlayAction &&
-    lastPlayAction.v === 15 &&
-    gameState.activePenaltyCount === 0
-  ) {
-    newSuit = selectOptimalSuit(gameState, playerId);
-  }
-
-  let expectedOutcome = NextActionType.END_TURN;
-  if (newSuit) {
-    expectedOutcome = NextActionType.CHOOSE_SUIT;
-  } else if (
-    drawActions.some(
-      (action) =>
-        action.type === 'PLAY' && isPenaltyCard({ v: action.v, s: action.s }),
-    )
-  ) {
-    expectedOutcome = NextActionType.TRANSFER_PENALTY;
+  const lastPlay = actions.filter(a => a.type === 'PLAY').pop();
+  if (lastPlay && lastPlay.v === 20) {
+      newSuit = selectOptimalSuit(gameState, playerId);
   }
 
   return {
-    cards:
-      drawActions.length > 0
-        ? drawActions
-        : [{ type: 'DRAW', v: 2, s: 'H', count: 1 }],
+    cards: actions.length > 0 ? actions : [{ type: 'DRAW', v: 0, s: '', count: 1 }],
     newSuit,
-    reasoning: 'No playable cards - drawing and playing matching cards',
+    reasoning: "No playable cards, drawing...",
     confidence: 0.5,
-    expectedOutcome,
+    expectedOutcome: NextActionType.END_TURN
   };
 };
 
 // ===== MAIN AI DECISION ORCHESTRATOR =====
 
 const makeAIDecision = (gameState: GameState, playerId: string): AIMove => {
-  // Get strategic decision from the brain
+  // 1. Get high-level strategy from Brain
   const decision = makeStrategicDecision(gameState, playerId);
 
-  // Apply occasional errors for realism
-  const shouldMakeError = Math.random() < AI_CONFIG.errorRate;
-  if (shouldMakeError && decision.strategy === 'REGULAR') {
-    const hand = gameState.players[playerId].hand;
-    const playableCards = hand.filter((card) => {
-      const { canPlay } = canPlayCard(card, gameState);
-      return canPlay;
-    });
-
-    if (playableCards.length > 1) {
-      const scoredCards = playableCards.map((card) => ({
-        card,
-        score: evaluateCard(card, gameState, playerId),
-      }));
-      scoredCards.sort((a, b) => b.score - a.score);
-      decision.cardToPlay = scoredCards[1].card; // Use second-best card
-    }
-  }
-
-  // Execute strategy based on decision
+  // 2. Route to appropriate execution logic
   switch (decision.strategy) {
-    case 'PENALTY':
+    case 'DEFEND':
       return executePenaltyStrategy(gameState, playerId, decision);
 
-    case 'EMERGENCY':
-      // Emergency uses skip chain if available, otherwise ace, otherwise regular
-      const skipMove = executeSkipChainStrategy(gameState, playerId, decision);
-      if (skipMove.cards.length > 0) return skipMove;
+    case 'DRAW':
+      return executeDrawStrategy(gameState, playerId);
 
-      const aceMove = executeAceStrategy(gameState, playerId, decision);
-      if (aceMove.cards.length > 0) return aceMove;
-
-      return executeRegularStrategy(gameState, playerId, decision);
-
-    case 'SKIP_CHAIN':
-      return executeSkipChainStrategy(gameState, playerId, decision);
-
-    case 'ACE':
-      return executeAceStrategy(gameState, playerId, decision);
-
-    case 'REGULAR':
+    case 'WIN':
+    case 'ATTACK':
+    case 'CLEAR':
     default:
+      // All these involve playing a specific card (skip, whot, regular)
       return executeRegularStrategy(gameState, playerId, decision);
   }
 };
@@ -713,100 +423,34 @@ const createMoveData = (
   gameState: GameState,
   aiMove: AIMove,
   playerId: string,
-): MoveData => {
+): any => {
   const opponentId =
     Object.keys(gameState.players).find((id) => id !== playerId) || 'opponent';
 
-  const currentHand = gameState.players[playerId].hand;
-  const drawActions = aiMove.cards.filter((card) => card.type === 'DRAW');
-  const playActions = aiMove.cards.filter((card) => card.type === 'PLAY');
-  const finalHandSize =
-    currentHand.length + drawActions.length - playActions.length;
-  const isGameEnding = finalHandSize <= 0;
+  // Estimate new penalty count based on AI move
+  let newPenaltyCount = gameState.activePenaltyCount || 0;
+  
+  // If AI drew cards, penalty is likely cleared
+  const hasDraw = aiMove.cards.some(c => c.type === 'DRAW');
+  if (hasDraw && newPenaltyCount > 0) newPenaltyCount = 0;
 
-  let newPenaltyCount = gameState.activePenaltyCount;
-  let effectiveNewSuit = aiMove.newSuit;
-  let simulatedCurrentCard = gameState.currentCard;
-  let simulatedChosenSuit = gameState.chosenSuit;
-
-  if (isGameEnding) {
-    newPenaltyCount = 0;
-    effectiveNewSuit = undefined;
-  } else if (
-    playActions.length === 0 &&
-    drawActions.length > 0 &&
-    gameState.activePenaltyCount > 0
-  ) {
-    // AI is serving the penalty by drawing cards only
-    newPenaltyCount = 0;
-  } else if (playActions.length > 0) {
-    // Simulate playing each card in sequence
-    for (const playAction of playActions) {
-      const playedCard = { v: playAction.v, s: playAction.s };
-
-      const actionResult = getNextAction({
-        prevCard: simulatedCurrentCard,
-        playedCard,
-        selectedSuit: simulatedChosenSuit,
-        isPenaltyActive: newPenaltyCount > 0,
-        currentPenaltyCount: newPenaltyCount,
-        nextPlayerPenaltyCount: 0,
-      });
-
-      simulatedCurrentCard = playedCard;
-
-      if (actionResult.nextPlayerPenaltyCount !== undefined) {
-        newPenaltyCount = actionResult.nextPlayerPenaltyCount;
-      }
-
-      // Handle suit selection for Aces
-      if (playedCard.v === 15) {
-        if (isAceOfSpades(playedCard)) {
-          if (gameState.activePenaltyCount > 0) {
-            effectiveNewSuit = undefined;
-            newPenaltyCount = 0;
-          } else {
-            simulatedChosenSuit = selectOptimalSuit(gameState, playerId);
-            effectiveNewSuit = simulatedChosenSuit;
-          }
-        } else {
-          if (newPenaltyCount === 0) {
-            simulatedChosenSuit = selectOptimalSuit(gameState, playerId);
-            effectiveNewSuit = simulatedChosenSuit;
-          }
-        }
-      }
-    }
-  }
+  // If AI played a penalty, update count (logic simplified, server re-validates)
+  // We don't need perfect accuracy here as backend re-runs rules.
 
   return {
     gameId: gameState.gameId,
     from: playerId,
     to: opponentId,
     cards: aiMove.cards,
-    newSuit: effectiveNewSuit,
+    newSuit: aiMove.newSuit,
     activePenaltyCount: newPenaltyCount,
   };
 };
 
 // ===== PUBLIC API =====
 
-export const handleAIMove = async (gameState: GameState): Promise<MoveData> => {
+export const handleAIMove = async (gameState: GameState): Promise<any> => {
   const aiPlayerId = gameState.currentTurn;
   const aiMove = makeAIDecision(gameState, aiPlayerId);
   return createMoveData(gameState, aiMove, aiPlayerId);
 };
-
-// Export assessment function for external use
-export { assessGameState as getAdvancedGameAssessment } from './ai-strategy-brain';
-export { assessGameState as getGameAssessment } from './ai-strategy-brain';
-
-// Additional types
-interface MoveData {
-  gameId: string;
-  from: string;
-  to: string;
-  cards: ActionCard[];
-  newSuit?: string;
-  activePenaltyCount: number;
-}

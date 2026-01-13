@@ -8,7 +8,6 @@ import { WebSocketMessageType } from '@common/types/messageTypes';
 import { GAME_TYPES } from '../handlers/handleGameRequest';
 import { GameStake } from '../types';
 import { encryptJSON } from '../../utils';
-import { createGameSession } from '@common/models/GameSession';
 
 // ✅ Interface for injected models
 interface GameModels {
@@ -213,8 +212,6 @@ export const autoCreateTournamentGame = async ({
     playerGameMap.set(opponent._id.toString(), gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
     
-    // ✅ Pass GameSession model
-    createGameSession(gameState, GameSession);
 
     // Update current level status to "in_progress"
     if (currentLevelData.status === 'pending') {

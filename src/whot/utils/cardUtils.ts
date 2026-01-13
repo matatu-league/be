@@ -33,7 +33,7 @@ export interface InitializeDeckParams {
   gameType: string | 'NORMAL' | 'TOURNAMENT';
   tournamentId?: string;
   stake: GameStake;
-  models: GameModels; // ✅ Added models to params
+  models: GameModels;
 }
 
 export interface TournamentMatchResult {
@@ -43,15 +43,44 @@ export interface TournamentMatchResult {
   matchedTournament: any | null;
 }
 
-// Constants
-const SUITS: Suit[] = [Suit.Hearts, Suit.Diamonds, Suit.Clubs, Suit.Spades];
-const VALUES: number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15]; 
-const JOKERS: CardType[] = [
-  { v: 50, s: Suit.Black },
-  { v: 50, s: Suit.Red },
-];
-
 const safeId = (id: any): string => (id ? id.toString() : '');
+
+// ------------------------------------------------------------------
+// 🎴 WHOT DECK CONFIGURATION
+// ------------------------------------------------------------------
+// Mapped to short codes:
+// C = Circle
+// T = Triangle
+// X = Cross
+// S = Square
+// R = Star
+// W = Whot
+const WHOT_CONFIG = {
+  C: [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14],
+  T: [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14],
+  X: [1, 2, 3, 5, 7, 10, 11, 13, 14],
+  S: [1, 2, 3, 5, 7, 10, 11, 13, 14],
+  R: [1, 2, 3, 4, 5, 7, 8],
+  W: [20, 20, 20, 20, 20] 
+};
+
+/**
+ * Generates a full Whot deck based on the configuration above.
+ */
+function generateWhotDeck(): CardType[] {
+  const deck: CardType[] = [];
+
+  for (const [shape, values] of Object.entries(WHOT_CONFIG)) {
+    for (const value of values) {
+      deck.push({
+        v: value,
+        s: shape as any, 
+      });
+    }
+  }
+
+  return shuffleArray(deck);
+}
 
 // ------------------------------------------------------------------
 // HELPERS (Now accepting User Model)
@@ -68,7 +97,6 @@ async function cleanupInvalidTournamentProgress(user: any): Promise<any> {
 
   if (validProgress.length !== user.tournamentProgress.length) {
     user.tournamentProgress = validProgress;
-    // .save() works on the document instance, no model needed here if user is already a doc
     if (typeof user.save === 'function') {
         await user.save();
     }
@@ -81,7 +109,6 @@ async function getUserTournaments(user: any, UserModel: Model<any>): Promise<any
   try {
     const cleanedUser = await cleanupInvalidTournamentProgress(user);
 
-    // ✅ Use injected UserModel
     const userWithTournaments = await UserModel.findById(cleanedUser._id).populate(
       'tournamentProgress.tournamentId',
       'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
@@ -340,8 +367,6 @@ export async function initializeDeck({
     throw new Error('User or opponent not found');
   }
 
-  // Manually attach determineStartingPlayer logic if models are stripped
-  // or define it locally in this file if User model methods aren't available
   const determineStarter = (u: any, o: any) => {
       const uStart = u.lastStartedGame || 0;
       const oStart = o.lastStartedGame || 0;
@@ -352,21 +377,27 @@ export async function initializeDeck({
   const opponentActiveTheme = getActiveTheme(opponentDoc);
   const gameActiveTheme = selectActiveTheme(userActiveTheme, opponentActiveTheme);
 
-  let deck: CardType[] = SUITS.flatMap((s) => VALUES.map((v) => ({ v, s })));
-  deck.push(...JOKERS);
-  deck = shuffleArray([...deck]);
+  // ⚡️ GENERATE WHOT DECK ⚡️
+  let deck: CardType[] = generateWhotDeck();
 
+  // Deal Cards: Updated to 7 cards
+  const DEAL_COUNT = 7; 
   const userHand: CardType[] = [];
   const opponentHand: CardType[] = [];
 
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < DEAL_COUNT; i++) {
     userHand.push(deck.shift()!);
     opponentHand.push(deck.shift()!);
   }
 
+  // Draw Initial Top Card
   let cuttingCard = deck.pop()!;
-  if (cuttingCard.v === 7 && deck.length > 0) {
-    const swapIndex = deck.findIndex((c) => c.v !== 7);
+  
+  // ✅ WHOT RULE: Start card cannot be a special Power Card
+  const POWER_CARD_VALUES = [1, 2, 5, 8, 14, 20];
+  
+  if (POWER_CARD_VALUES.includes(cuttingCard.v) && deck.length > 0) {
+    const swapIndex = deck.findIndex((c) => !POWER_CARD_VALUES.includes(c.v));
     if (swapIndex !== -1) {
       [deck[swapIndex], cuttingCard] = [cuttingCard, deck[swapIndex]];
     }
@@ -388,12 +419,10 @@ export async function initializeDeck({
   let isTournamentContinuation = false;
 
   if (tournamentId) {
-    // ✅ Use injected Tournament model
     tournament = await Tournament.findById(tournamentId);
   }
 
   if (gameType === 'TOURNAMENT' && tournamentId) {
-    // ✅ Pass UserModel to helper
     const [userTournaments, opponentTournaments] = await Promise.all([
       getUserTournaments(userDoc, User),
       getUserTournaments(opponentDoc, User),
@@ -414,7 +443,6 @@ export async function initializeDeck({
 
   let tournamentMatchResult: TournamentMatchResult | null = null;
   if (gameType !== 'TOURNAMENT') {
-    // ✅ Pass UserModel to helper
     const [userTournaments, opponentTournaments] = await Promise.all([
       getUserTournaments(userDoc, User),
       getUserTournaments(opponentDoc, User),
@@ -482,11 +510,13 @@ export async function initializeDeck({
   return { gameState, tournamentMatchResult };
 }
 
+// 🎴 WHOT PENALTY RULES
+// 2: Draw 2
+// 14: Draw 1 (General Market)
 export const getPenaltyDrawCount = (cardValue?: number): number => {
   switch (cardValue) {
-    case 2: return 2;
-    case 3: return 3;
-    case 50: return 5;
+    case 2: return 2; // Star 2, etc. usually means Pick 2 in Whot
+    case 14: return 1; // General Market
     default: return 0;
   }
 };

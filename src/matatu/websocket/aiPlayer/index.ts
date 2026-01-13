@@ -12,7 +12,6 @@ import { initializeDeck } from '../../utils/cardUtils';
 import { encryptJSON } from '../../utils';
 import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
-import { createGameSession } from '@common/models/GameSession';
 import { generateId } from '../wsUtil';
 
 // Game type constants
@@ -358,10 +357,6 @@ export const handleAIGameRequest = async ({
           },
         }),
       );
-      // ✅ Pass GameSession Model
-      createGameSession(gameState, GameSession).catch((err) => {
-        console.error('Failed to persist game state:', err);
-      });
     }, 1000);
   } catch (error) {
     console.error(`Error creating AI game:`, error);

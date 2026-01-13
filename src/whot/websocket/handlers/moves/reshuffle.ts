@@ -21,9 +21,9 @@ export const reshufflePlayedCards = (
 
   const shuffledPlayedCards = shuffleArray([...playedCards]);
 
-  // Strategy: Add shuffled cards to the BOTTOM (start) of the deck.
-  // The current deck stays at the TOP (end). 
-  // This prevents sync issues because the "next card" the user expects is still there.
+  // Strategy: Add shuffled cards to the BOTTOM (start) of the deck array.
+  // The current deck stays at the TOP (end) of the array.
+  // This preserves the immediate next cards to reduce RNG jumps during active play.
   return {
     newDeck: [...shuffledPlayedCards, ...currentDeck],
     shuffledPlayedCards,
@@ -49,34 +49,16 @@ export const handleDeckReshuffle = (gameState: GameState): void => {
   gameState.status = 'RESHUFFLING'; // Sets the flag for Frontend animation
 };
 
-function validateDrawActions(
-  deck: { v: number; s: string }[],
-  drawActions: ActionCardType[],
+/**
+ * Validates availability of cards.
+ * NOTE: We do NOT validate card values (v/s) because the deck is hidden from the client.
+ * The client asks to "DRAW", and the server decides WHAT they draw.
+ */
+function validateDrawAvailability(
+  deckCount: number,
+  requiredCount: number,
 ): boolean {
-  if (deck.length < drawActions.length) {
-    return false;
-  }
-
-  // Check if requested cards match the top of the deck
-  return drawActions.every((action, i) => {
-    const cardFromTop = deck[deck.length - 1 - i];
-    const matches =
-      cardFromTop &&
-      action.v === cardFromTop.v &&
-      action.s === cardFromTop.s &&
-      action.type === 'DRAW';
-
-    // If we just reshuffled, the client might not know the new cards if they exceeded the old deck.
-    // However, for strict security, we generally expect the client to only request what was visible 
-    // or handle the sync response. For now, we log but rely on the calling function to handle state.
-    if (!matches) {
-      console.error(
-        `Draw mismatch at index ${i}: Expected ${cardFromTop?.v}${cardFromTop?.s}, Got ${action.v}${action.s}`
-      );
-      return false;
-    }
-    return matches;
-  });
+  return deckCount >= requiredCount;
 }
 
 export const drawCards = (
@@ -86,44 +68,32 @@ export const drawCards = (
   activePenaltyCount: number = 0,
 ): { success: boolean; drawnCards: CardType[]; error?: string } => {
 
-  console.log('============', gameState.deck.length);
-  
-
   // 1. DETERMINE REQUIRED COUNT
-  // If we have an active penalty, we MUST ensure the deck has enough for that penalty.
-  // Otherwise, we use the number of actions the user sent (usually 1 for a normal draw).
-  const requiredCount = activePenaltyCount > 0 ? activePenaltyCount + activePenaltyCount : drawActions.length + drawActions.length;
+  // If there is an active penalty (Pick 2 / Pick 3), the player MUST draw that amount.
+  // Otherwise, they draw the number of cards requested (usually 1).
+  const countToDraw = activePenaltyCount > 0 ? activePenaltyCount : drawActions.length;
 
-  // 2. CHECK RESHUFFLE RULE (Dynamic based on required count)
-  // We check this BEFORE drawing. Since we add cards to the BOTTOM, 
-  // the top cards (which the user is trying to draw) remain valid.
-  if (gameState.deck.length <= requiredCount) {
+  // 2. CHECK RESHUFFLE RULE
+  // Trigger reshuffle if deck is getting low (buffer of 2 extra cards + needed amount)
+  if (gameState.deck.length <= countToDraw + 2) {
     handleDeckReshuffle(gameState);
   }
 
   // 3. Validate Deck Count (After potential reshuffle)
-  if (gameState.deck.length < drawActions.length) {
+  if (!validateDrawAvailability(gameState.deck.length, countToDraw)) {
     return {
       success: false,
       drawnCards: [],
-      error: `Not enough cards in deck. Need ${drawActions.length}, have ${gameState.deck.length}`,
+      error: `Not enough cards in deck. Need ${countToDraw}, have ${gameState.deck.length}`,
     };
   }
 
-  // 4. Validate Card Match (Security Check)
-  if (!validateDrawActions(gameState.deck, drawActions)) {
-    return {
-      success: false,
-      drawnCards: [],
-      error: 'Draw actions do not match top cards in deck',
-    };
-  }
-
-  // 5. Perform the Draw
-  // Remove from END of array (Top of deck)
-  const drawnCards = gameState.deck.splice(-drawActions.length);
+  // 4. Perform the Draw (Server Authoritative)
+  // Remove from END of array (which represents the Top of the deck)
+  const drawnCards = gameState.deck.splice(-countToDraw);
   
-  // Reverse to match the order the player receives them
+  // Reverse so the cards are added to hand in the order they were picked
+  // (The last element of deck array was the top card, so it should be first in drawn list)
   drawnCards.reverse();
 
   // Add to Player Hand

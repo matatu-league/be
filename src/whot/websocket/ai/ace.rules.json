@@ -1,56 +1,535 @@
 {
-    "matatuSuitSelection": {
-      "ruleScope": "Suit selection",
-      "applicableCard": {
-        "value": 15,
-        "name": "Ace"
+  "meta": {
+    "name": "whot-nigeria-ai-masterplan-v2",
+    "variant": "WHOT_NIGERIA_NO_JOKERS",
+    "primary_goal": "Maximize win rate using correctness-first rules, deep tactical search, opponent profiling, and persistent learning.",
+    "honesty_note": "80%+ win rate is achievable in many environments, but depends on rules correctness, opponent strength, number of players, and whether opponents can adapt. This plan focuses on mechanisms that empirically raise win rate: rollout search + opponent modeling + persistent tuning."
+  },
+
+  "assumptions": {
+    "no_jokers": true,
+    "deck_model": "whot-nigeria",
+    "supports_players": [2, 3, 4],
+    "special_cards": {
+      "pick_two": "2",
+      "pick_three": "5",
+      "general_market": "14",
+      "skip": "8",
+      "hold_on": "1",
+      "whot": "20"
+    },
+    "note": "If your exact mapping differs, keep the architecture and swap the IDs."
+  },
+
+  "data_model": {
+    "card": {
+      "fields": ["shape", "value"],
+      "shape_enum": ["CIRCLE", "TRIANGLE", "CROSS", "SQUARE", "STAR", "WHOT"],
+      "value_domain": [1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 14, 20]
+    },
+    "game_state_min": [
+      "gameId",
+      "turnIndex",
+      "currentPlayerId",
+      "topCard",
+      "requestedShape",
+      "activePenalty",
+      "players[playerId].hand[]",
+      "marketCountRemaining",
+      "direction",
+      "history[]"
+    ],
+    "action": {
+      "type_enum": ["PLAY_CARD", "DRAW_MARKET", "PASS"],
+      "fields": ["type", "card", "requestedShape"]
+    }
+  },
+
+  "caching_and_persistence": {
+    "session_cache": {
+      "enabled": true,
+      "key": "gameId",
+      "retention_policy": {
+        "in_memory": true,
+        "persist_to_disk": true,
+        "ttl_minutes_after_game_end": 120
       },
-      "rules": {
-        "suitSelection": {
-          "description": "Only the Ace (15) can trigger suit selection.",
-          "conditions": [
-            "The card played must be an Ace (15).",
-            "If it is the last card in the player’s hand, no suit request is made."
-          ]
+      "structure": {
+        "turns": [
+          {
+            "turnNo": "int",
+            "playerId": "string",
+            "action": "Action",
+            "legalMovesCount": "int",
+            "topCardBefore": "Card",
+            "requestedShapeBefore": "shape|null",
+            "penaltyBefore": "int",
+            "handSizeBefore": "int",
+            "handSizeAfter": "int",
+            "marketDrawn": "int",
+            "notes": "string[]"
+          }
+        ],
+        "playedCardCounts": "map(cardKey->count)",
+        "shapeCountsSeen": "map(shape->count)",
+        "valueCountsSeen": "map(value->count)",
+        "whotRequests": "map(shape->count)",
+        "penaltyEvents": [
+          { "turnNo": "int", "by": "playerId", "type": "PICK2|PICK3|GM", "amount": "int" }
+        ]
+      },
+      "disk_format": {
+        "format": "jsonl",
+        "path_template": "./ai_cache/sessions/{gameId}.jsonl",
+        "append_only": true,
+        "compaction": {
+          "enabled": true,
+          "every_games": 50,
+          "keep_last_turns": 4000
+        }
+      }
+    },
+
+    "per_user_profile_cache": {
+      "enabled": true,
+      "key": "userId",
+      "purpose": "Learn tendencies per user: aggression, hoarding, shape preferences, bluffing, endgame patterns.",
+      "disk_format": {
+        "format": "json",
+        "path_template": "./ai_cache/users/{userId}.json",
+        "write_policy": "atomic_write_temp_then_rename",
+        "versioning": { "keep_last": 5 }
+      },
+      "profile_schema": {
+        "summary": {
+          "gamesSeen": "int",
+          "lastSeenISO": "string",
+          "skillEstimate": { "mu": "float", "sigma": "float", "model": "glicko-lite" }
         },
-        "penaltyHandling": {
-          "description": "Ace can neutralize or bypass penalties.",
-          "conditions": [
-            "If an active penalty exists, Ace (15) of Spades (S) can neutralize the penalty.",
-            "If no penalty exists, Ace (15) can request a new suit.",
-            "Suit selection never incurs or extends penalties."
-          ]
+        "tendencies": {
+          "specialEarlyRate": "float",
+          "specialLateRate": "float",
+          "marketUnderPenaltyRate": "float",
+          "holdsPickCardsRate": "float",
+          "holdsSkipRate": "float",
+          "whotAsFinisherRate": "float",
+          "shapePreference": "map(shape->float)",
+          "valuePreference": "map(value->float)"
+        },
+        "signals": {
+          "whotRequestsAfterPenalty": "map(shape->int)",
+          "avoidShapeWhenThreatened": "map(shape->int)",
+          "failsToBlockWhenCloseToWin": "int",
+          "blocksWhenThreatened": "int"
+        },
+        "transition_model": {
+          "shapeTransitionCounts": "map(shapeA->map(shapeB->count))",
+          "penaltyResponseCounts": "map(penaltyType->map(responseType->count))"
+        }
+      }
+    },
+
+    "privacy_and_limits": {
+      "store_no_personal_data": true,
+      "only_store_userId_hash": true,
+      "hash_method": "sha256(userId + serverSalt)",
+      "max_user_profiles": 200000,
+      "max_session_files": 500000
+    }
+  },
+
+  "opponent_inference": {
+    "enabled": true,
+    "methods": [
+      {
+        "name": "bayes-lite",
+        "purpose": "Fast online updates per turn.",
+        "tracks": [
+          "aggression",
+          "defensiveness",
+          "hoarding",
+          "shape_bias",
+          "endgame_control_use"
+        ],
+        "update_rules": [
+          { "if": "plays_special_when_not_threatened", "then": { "aggression": "+=0.06" } },
+          { "if": "saves_pick_cards_until_late", "then": { "hoarding": "+=0.07" } },
+          { "if": "uses_whot_to_force_own_dense_shape", "then": { "shape_bias": "+=0.05" } },
+          { "if": "fails_to_block_at_opp_hand<=2", "then": { "defensiveness": "-=0.08" } }
+        ]
+      },
+      {
+        "name": "card-possibility-tracker",
+        "purpose": "Estimate which shapes/values are likely in opponent hands using full session history and counts.",
+        "model": "constraint + probabilistic weighting",
+        "outputs": ["P(opponent_has_pick)", "P(opponent_has_skip)", "P(opponent_has_whot)", "P(opponent_is_shape_locked)"]
+      }
+    ]
+  },
+
+  "full_game_history_reasoning": {
+    "enabled": true,
+    "what_it_does": [
+      "Caches complete turn-by-turn history",
+      "Reconstructs legal move sets at each opponent turn (if server can provide them or can be simulated)",
+      "Uses observed choices to infer what opponent avoided (suspicion/constraints)",
+      "Maintains per-shape and per-value likelihoods of opponent holdings"
+    ],
+    "suspicion_system": {
+      "enabled": true,
+      "signals": [
+        {
+          "id": "AVOIDED_BLOCK_SIGNAL",
+          "meaning": "Opponent could have blocked (based on inferred legal moves) but didn't -> they likely lacked certain counters.",
+          "weight": 0.18
+        },
+        {
+          "id": "REPEATED_SHAPE_REQUEST",
+          "meaning": "Repeated WHOT requests into same shape -> they likely have density there or a finisher plan.",
+          "weight": 0.22
+        },
+        {
+          "id": "PENALTY_TIMING",
+          "meaning": "Penalty used when not needed -> could mean they were stuck and escaping or forcing reshuffle.",
+          "weight": 0.12
+        }
+      ],
+      "outputs": [
+        "shapeTrapRisk[shape]",
+        "opponentFinishThreat",
+        "opponentPickThreat",
+        "opponentSkipThreat"
+      ]
+    }
+  },
+
+  "core_ai_engine": {
+    "decision_pipeline": [
+      { "id": "LEGAL_MOVES", "priority": 1000, "type": "filter", "params": { "use_rules_engine": true } },
+
+      {
+        "id": "FORCED_RULES",
+        "priority": 950,
+        "type": "rule",
+        "params": {
+          "always_resolve_penalty_correctly": true,
+          "never_play_illegal_whot_request": true
         }
       },
-      "edgeCases": {
-        "lastCard": {
-          "description": "If the last card played is Ace (15), it does not request a suit.",
-          "effect": "Game ends immediately if player has no cards left."
-        },
-        "neutralizeVsSelect": {
-          "description": "When Ace (15) of Spades is played during an active penalty, it first neutralizes the penalty. Only if no penalty exists can it request a new suit."
+
+      {
+        "id": "INSTANT_WIN_AND_SAFETY",
+        "priority": 930,
+        "type": "rule",
+        "params": {
+          "if_can_finish": {
+            "prefer_finish": true,
+            "avoid_finish_into_high_threat": true,
+            "threat_checks": ["opponentPickThreat", "opponentSkipThreat", "shapeTrapRisk"]
+          }
         }
       },
-      "examples": {
-        "example1": {
-          "hand": ["15H"],
-          "played": "15H",
-          "penaltyActive": false,
-          "action": "Player selects new suit."
+
+      {
+        "id": "THREAT_RESPONSE",
+        "priority": 900,
+        "type": "rule",
+        "params": {
+          "if_min_opponent_hand_lte": 2,
+          "do": ["PLAY_SKIP_IF_AVAILABLE", "PLAY_PICK_IF_AVAILABLE", "PLAY_WHOT_TO_BAD_SHAPE"],
+          "notes": "Deny tempo. Force market or force shape they dislike."
+        }
+      },
+
+      {
+        "id": "SURPRISE_FINISH_PLANNER",
+        "priority": 880,
+        "type": "planner",
+        "params": {
+          "reserve_limit": 2,
+          "patterns": [
+            {
+              "name": "two-step-checkmate",
+              "description": "Keep a WHOT or SKIP to create two consecutive turns or a forced shape, then dump.",
+              "reserve_if": { "phase_in": ["EARLY", "MID"], "ai_hand_gte": 5, "min_opp_hand_gte": 5 },
+              "release_if": { "ai_hand_lte": 4, "or_min_opp_lte": 3 }
+            },
+            {
+              "name": "pick-then-lock",
+              "description": "Use PICK2/PICK3 to inflate opponent hand then WHOT into your densest shape.",
+              "reserve_if": { "ai_has_pick": true, "ai_has_whot": true, "phase_in": ["MID"] },
+              "release_if": { "risk_score_gte": 0.75, "or_ai_hand_lte": 5 }
+            }
+          ],
+          "anti_overhold": {
+            "force_release_if": { "risk_score_gte": 0.85 },
+            "penalize_reserved_when": { "ai_hand_lte": 4 }
+          }
+        }
+      },
+
+      {
+        "id": "LOOKAHEAD_SEARCH",
+        "priority": 860,
+        "type": "search",
+        "params": {
+          "method": "MCTS-lite",
+          "rollouts": { "normal": 80, "hard": 140, "max": 220 },
+          "max_depth": { "normal": 4, "hard": 5, "max": 6 },
+          "time_budget_ms": 14,
+          "determinization": {
+            "enabled": true,
+            "hands_sampling": 18,
+            "use_possibility_tracker": true
+          },
+          "opponent_policy_mix": {
+            "default": "heuristic",
+            "blend_profile_weight": 0.55
+          },
+          "value_function": "hybrid_ev_v2"
+        }
+      },
+
+      {
+        "id": "HEURISTIC_SCORING",
+        "priority": 800,
+        "type": "score",
+        "params": { "weights_ref": "weights.ev_v2" }
+      },
+
+      { "id": "TIEBREAKERS", "priority": 700, "type": "rule", "params": { "prefer_lower_points": true, "prefer_dense_shape": true } }
+    ]
+  },
+
+  "phase_system": {
+    "phase_classifier": {
+      "early": { "ai_hand_gte": 10, "or_min_opp_hand_gte": 10 },
+      "late": { "ai_hand_lte": 4, "or_min_opp_hand_lte": 4 },
+      "mid": { "default": true }
+    },
+    "phase_tuning": {
+      "early": { "save_control_cards_bias": 0.7, "search_rollouts_multiplier": 0.8 },
+      "mid": { "combo_bias": 1.0, "search_rollouts_multiplier": 1.0 },
+      "late": { "deny_finish_bias": 1.3, "search_rollouts_multiplier": 1.2 }
+    }
+  },
+
+  "whot_specific_rules_modules": {
+    "special_cards_handling": {
+      "enabled": true,
+      "cards": {
+        "HOLD_ON_1": {
+          "effect": "extra_turn",
+          "policy": {
+            "early": "use_sparingly",
+            "late": "use_aggressively_for_finish_or_block"
+          }
         },
-        "example2": {
-          "hand": ["15S"],
-          "played": "15S",
-          "penaltyActive": true,
-          "action": "Penalty neutralized, no suit selection triggered."
+        "PICK_2": {
+          "effect": "next_player_draw_2_unless_stack_or_defend",
+          "policy": {
+            "use_when": ["opponent_close_to_win", "you_can_follow_with_shape_lock"],
+            "hold_when": ["early_and_safe"]
+          }
         },
-        "example3": {
-          "hand": ["15D"],
-          "played": "15D",
-          "isLastCard": true,
-          "action": "No suit selection, game ends."
+        "PICK_3": {
+          "effect": "next_player_draw_3_unless_stack_or_defend",
+          "policy": { "same_as_pick2_but_more_valuable": true }
+        },
+        "SKIP_8": {
+          "effect": "skip_next_player",
+          "policy": { "late_priority": "very_high", "chain_if_possible": true }
+        },
+        "GENERAL_MARKET_14": {
+          "effect": "all_other_players_draw_1_or_market_rule_variant",
+          "policy": {
+            "prefer_when": ["you_are_ahead", "you_want_to_break_opponent_density"],
+            "avoid_when": ["you_are_close_to_win_and_giving_cards_is_risky_in_some_variants"]
+          }
+        },
+        "WHOT_20": {
+          "effect": "request_shape",
+          "policy": {
+            "choose_shape_by": ["own_density", "opponent_dislike", "deny_opponent_finish", "enable_next_two_turns"],
+            "late": "top_priority tool"
+          }
         }
       }
     }
-  }
-  
+  },
+
+  "shape_selection": {
+    "method": "multi-factor",
+    "score_components": {
+      "own_density": 3.2,
+      "own_next_turn_playability": 2.4,
+      "opponent_profile_dislike": 1.6,
+      "opponent_trap_risk_penalty": -2.8,
+      "finish_setup_bonus": 2.2,
+      "deny_finish_bonus": 2.5
+    },
+    "deny_finish": {
+      "enabled": true,
+      "when_min_opp_lte": 3,
+      "strategy": "choose_shape_with_lowest_prob_opponent_can_play",
+      "inputs": ["possibility_tracker", "profile.shapePreference", "history.avoidance"]
+    }
+  },
+
+  "evaluation": {
+    "hybrid_ev_v2": {
+      "components": [
+        { "name": "win_prob_proxy", "weight": 1.0 },
+        { "name": "tempo_and_extra_turns", "weight": 0.9 },
+        { "name": "opponent_denial", "weight": 1.1 },
+        { "name": "hand_size_reduction", "weight": 0.8 },
+        { "name": "hand_points_reduction", "weight": 0.6 },
+        { "name": "endgame_lock_bonus", "weight": 1.3 },
+        { "name": "overhold_penalty", "weight": -0.7 }
+      ],
+      "threat_inputs": ["opponentFinishThreat", "opponentPickThreat", "opponentSkipThreat", "shapeTrapRisk"]
+    }
+  },
+
+  "weights": {
+    "ev_v2": {
+      "base": {
+        "reduce_hand": 12,
+        "reduce_points": 7,
+        "increase_next_turn_playability": 16,
+        "deny_opponent_playability": 20,
+        "tempo_gain": 22
+      },
+      "phase_modifiers": {
+        "early": { "save_control_cards": 8, "avoid_gifting_market": 4 },
+        "mid": { "combo_setup": 10, "shape_lock": 12 },
+        "late": { "deny_finish": 18, "use_control_cards": 16 }
+      },
+      "special": {
+        "hold_on_1": { "early": 6, "mid": 10, "late": 26 },
+        "skip_8": { "early": -2, "mid": 14, "late": 30, "bonus_if_min_opp_lte_3": 22 },
+        "pick_2": { "early": 8, "mid": 16, "late": 24, "bonus_if_min_opp_lte_3": 26 },
+        "pick_3": { "early": 10, "mid": 18, "late": 28, "bonus_if_min_opp_lte_3": 28 },
+        "general_market_14": { "early": 6, "mid": 12, "late": 8, "bonus_if_breaks_density": 14 },
+        "whot_20": { "early": 8, "mid": 16, "late": 32, "bonus_if_sets_finish": 24, "bonus_if_denies_finish": 28 }
+      },
+      "surprise_finish": {
+        "reserve_value": 16,
+        "release_bonus": 30,
+        "penalty_for_overholding": -24
+      }
+    }
+  },
+
+  "learning": {
+    "online_learning": {
+      "enabled": true,
+      "what_learns": [
+        "per-user tendencies",
+        "which shapes each user struggles with",
+        "how users respond to penalties",
+        "how users behave at hand sizes 1-3"
+      ],
+      "update_frequency": "every_turn",
+      "stability": { "use_ewma": true, "alpha": 0.12 }
+    },
+    "offline_self_play": {
+      "enabled": true,
+      "purpose": "Improve weights and rollout policy without needing human data.",
+      "batch_size_games": 20000,
+      "optimize": [
+        "weights.ev_v2",
+        "shape_selection.score_components",
+        "surprise_finish_planner.patterns",
+        "opponent_policy_mix.blend_profile_weight"
+      ],
+      "method": "evolutionary + hillclimb",
+      "guardrails": [
+        "no illegal moves",
+        "no infinite holding",
+        "avoid degenerate always-draw behavior"
+      ],
+      "export": {
+        "artifact": "./ai_cache/models/whot_policy_v2.json",
+        "include": ["best_weights", "policy_params", "validation_metrics"]
+      }
+    },
+    "imitation_learning_optional": {
+      "enabled": true,
+      "requires": "labeled game logs from strong human players",
+      "use": "train a fast move-prior to guide MCTS",
+      "export": "./ai_cache/models/move_prior_v2.json"
+    }
+  },
+
+  "security_and_correctness": {
+    "anti_cheat": {
+      "enabled": true,
+      "ensure_ai_uses_only_legal_information": [
+        "no peeking at opponent hands",
+        "only use history + public state",
+        "if server provides legalMoves for opponents, treat as public only if it would be knowable; otherwise do not use"
+      ]
+    },
+    "determinism": {
+      "seeded_rng": true,
+      "seed_inputs": ["gameId", "turnIndex", "playerId"]
+    },
+    "debug": {
+      "log_top_k_moves": 5,
+      "log_fields": ["phase", "risk_score", "chosen_pipeline_stage", "move_score", "rollout_ev", "requestedShape"],
+      "log_path": "./ai_cache/logs/decisions/{date}.jsonl"
+    }
+  },
+
+  "performance": {
+    "budget": {
+      "max_time_ms_per_move": 16,
+      "fallback_if_over_budget": "HEURISTIC_SCORING"
+    },
+    "caches": {
+      "transposition_table": {
+        "enabled": true,
+        "key": "hash(public_state + ai_hand_multiset + requestedShape + penalty)",
+        "max_entries": 200000,
+        "eviction": "LRU",
+        "persist": false
+      },
+      "move_order_cache": {
+        "enabled": true,
+        "purpose": "Remember best moves for similar states",
+        "max_entries": 50000
+      }
+    }
+  },
+
+  "integration_contract": {
+    "required_functions": [
+      "getLegalMoves(state, playerId) -> Action[]",
+      "applyAction(state, playerId, action) -> newState",
+      "isTerminal(state) -> boolean",
+      "getWinner(state) -> playerId|null",
+      "getPublicState(state) -> object",
+      "encodeCard(card) -> string"
+    ],
+    "required_callbacks": [
+      "onTurnStart(gameId, playerId, publicState)",
+      "onActionResolved(gameId, playerId, action, publicStateAfter)",
+      "onGameEnd(gameId, winnerId, finalPublicState)"
+    ],
+    "persistence_api": {
+      "readFile": "fs.readFileSync",
+      "writeFile": "fs.writeFileSync",
+      "ensureDir": "fs.mkdirSync({recursive:true})"
+    }
+  },
+
+  "winrate_upgrade_checklist": [
+    "Fix rule correctness and special card mapping (Whot Nigeria exact effects).",
+    "Implement MCTS-lite with determinization + opponent-model-guided rollouts.",
+    "Store full session history and per-user profiles to persist tendencies.",
+    "Use shape selection that denies opponent finishes at 1–3 cards.",
+    "Tune weights via self-play and export best parameters.",
+    "Add transposition table to reuse evaluations and deepen search under time budget."
+  ]
+}

@@ -264,7 +264,7 @@ const handleMessageError = (ws: ExtendedWebSocket, error: unknown) => {
   }
 };
 
-export const handleMatatuWS = (ws: ExtendedWebSocket) => {
+export const handleWhotWS = (ws: ExtendedWebSocket) => {
   try {
     ws.isAlive = true;
 

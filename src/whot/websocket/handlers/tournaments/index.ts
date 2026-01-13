@@ -13,7 +13,7 @@ import { WsRequestProps, GameStake } from '../../types';
 import { generateId } from '../../wsUtil';
 // import { handleAIGameRequest } from '../aiPlayer'; // Import AI Handler
 import { sendGameRequestNotification } from '@common/firebase/notifications';
-import { handleAIGameRequest } from '@matatu/websocket/aiPlayer';
+import { handleAIGameRequest } from '@whot/websocket/aiPlayer';
 
 // Configuration
 const allowAIUsers = true;

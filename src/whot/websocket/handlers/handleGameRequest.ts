@@ -415,11 +415,11 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
 
   // Send push notification
-  sendGameRequestNotification({
-    _id: userId,
-    requestId,
-    stake: stake,
-    tournamentId,
-    gameType,
-  });
+  // sendGameRequestNotification({
+  //   _id: userId,
+  //   requestId,
+  //   stake: stake,
+  //   tournamentId,
+  //   gameType,
+  // });
 };
