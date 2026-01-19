@@ -37,6 +37,7 @@
     "lint:ts": "tsc --noEmit",
     "clean": "rimraf dist/*",
     "prestart": "npm run build",
+    "deploy": "git push origin main && ssh root@164.68.124.31 'bash /root/deploy.sh'",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
