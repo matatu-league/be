@@ -22,6 +22,21 @@ export const processDeposit = async (req, res) => {
   try {
     const { _id, amount, phoneNumber } = req.body;
 
+    // 1. Resolve Phone Number
+    // If phoneNumber is not in the request, fetch it from the DB
+    let targetPhoneNumber = phoneNumber;
+    
+    if (!targetPhoneNumber && _id) {
+        const userDoc = await User.findById(_id);
+        if (userDoc) {
+            targetPhoneNumber = userDoc.phoneNumber;
+        }
+    }
+
+    if (!targetPhoneNumber) {
+        return res.status(422).send({ status: 422, error: 'Phone number is required' });
+    }
+
     // Build payment options dynamically
     const paymentOptions = {
       amount,
@@ -31,7 +46,7 @@ export const processDeposit = async (req, res) => {
     const data = await mobileMoneyPayment(
       {
         _id,
-        phoneNumber,
+        phoneNumber: targetPhoneNumber, // ✅ Use the resolved phone number
       },
       paymentOptions,
       req.db // Passing injected models
@@ -43,7 +58,7 @@ export const processDeposit = async (req, res) => {
 
     return res.status(422).send({
       status: 422,
-      error: 'Unable to process your transaction',
+      error: error.message || 'Unable to process your transaction',
     });
   }
 };
@@ -65,7 +80,7 @@ export const withdrawMoney = async (req, res) => {
   } catch (error) {
     return res
       .status(422)
-      .send({ status: 422, error: 'Unable to process your transaction99' });
+      .send({ status: 422, error: error.message || 'Unable to process your transaction' });
   }
 };
 
@@ -224,6 +239,13 @@ export const handlePaymentWebhook = async (req, res) => {
           title: "You've got money!",
         };
       }
+      
+      // Send WebSocket notification
+      const client = clients.get(String(userID));
+      if (client) {
+          sendToClient(client, wsMessage);
+      }
+
       // Always send Firebase notification (for push notifications)
       // ✅ Pass User model to notification service
       await sendTransactionNotification(userID, fbMessage, User);
@@ -321,6 +343,12 @@ export const handlePaymentWebhook = async (req, res) => {
         };
       }
 
+      // Send WebSocket notification
+      const client = clients.get(String(userID));
+      if (client) {
+          sendToClient(client, wsMessage);
+      }
+
       // Always send Firebase notification
       // ✅ Pass User model
       await sendTransactionNotification(userID, fbMessage, User);
@@ -348,6 +376,10 @@ export const handlePaymentWebhook = async (req, res) => {
         });
 
         if (transaction?.userID) {
+          // Send WS
+          const client = clients.get(String(transaction.userID));
+          if (client) sendToClient(client, errorMessage);
+
           // ✅ Pass User model
           await sendTransactionNotification(transaction.userID, errorMessage, User);
         }

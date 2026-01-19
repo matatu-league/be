@@ -1,4 +1,3 @@
-// src/server.ts
 // @ts-nocheck
 import express from 'express';
 import { WebSocketServer } from 'ws';
@@ -24,6 +23,7 @@ import '@common/models/Prize';
 import '@common/models/Tournament';
 import '@common/models/AccountCounter';
 import '@common/models/VersionHistory';
+import '@common/models/Transaction'; // ✅ Added Transaction Import
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -59,6 +59,7 @@ const registerModels = (conn) => {
   const TournamentSchema = mongoose.model('Tournament').schema;
   const AccountCounterSchema = mongoose.model('AccountCounter').schema;
   const AppVersionSchema = mongoose.model('AppVersion').schema; 
+  const TransactionSchema = mongoose.model('Transaction').schema; // ✅ Get Schema
   
   return {
     User: conn.model('User', UserSchema),
@@ -67,6 +68,7 @@ const registerModels = (conn) => {
     AccountCounter: conn.model('AccountCounter', AccountCounterSchema),
     GameSession: conn.model('GameSession', GameSessionSchema),
     AppVersion: conn.model('AppVersion', AppVersionSchema), 
+    Transaction: conn.model('Transaction', TransactionSchema), // ✅ Register Model on Connection
   };
 };
 
