@@ -16,7 +16,7 @@ import { sendGameRequestNotification } from '@common/firebase/notifications';
 import { handleAIGameRequest } from '@matatu/websocket/aiPlayer';
 
 // Configuration
-const allowAIUsers = true;
+const allowAIUsers = false;
 
 // Game type constants
 export const GAME_TYPES = {
