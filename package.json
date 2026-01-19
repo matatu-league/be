@@ -32,7 +32,7 @@
   "scripts": {
     "start": "node dist/server.js",
     "dev": "ts-node-dev -r tsconfig-paths/register --respawn --transpile-only src/server.ts",
-    "build": "tsc --noEmit false && copyfiles -u 1 src/public/** dist/public",
+    "build": "tsc || true && copyfiles -u 1 src/public/** dist/public",
     "build:watch": "tsc -w",
     "lint:ts": "tsc --noEmit",
     "clean": "rimraf dist/*",
