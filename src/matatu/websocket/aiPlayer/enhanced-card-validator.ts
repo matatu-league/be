@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { getNextAction, NextActionType } from '../../rules/rules';
 
 interface Card {

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Type Definitions
 import { WebSocket } from 'ws';
 

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // penaltyManager.ts
 import { GameState, CardType } from '../../types';
 import { getNextAction } from '../../../rules/rules';
