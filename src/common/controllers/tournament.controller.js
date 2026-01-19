@@ -1,4 +1,3 @@
-import Tournament from '../models/Tournament';
 
 // Prize configuration
 const PRIZE_CONFIG = {
@@ -105,6 +104,8 @@ const calculatePrizeConfig = (amount, matchFormat) => {
 export const createTournament = async (req, res) => {
   try {
     const { userId, type = 'public', amount, matchFormat, ...rest } = req.body;
+
+    const { Tournament } = req.db;
 
     if (!userId) {
       return res.status(400).json({ error: 'Creator ID is required' });
@@ -233,6 +234,7 @@ export const createTournament = async (req, res) => {
 
 // Get tournament details
 export const getTournament = async (req, res) => {
+  const { Tournament } = req.db;
   try {
     const tournament = await Tournament.findById(req.params.id);
     if (!tournament)
@@ -246,6 +248,7 @@ export const getTournament = async (req, res) => {
 // Get player progress
 export const getPlayerProgress = async (req, res) => {
   try {
+    const { Tournament } = req.db;
     const tournament = await Tournament.findById(req.params.id);
     if (!tournament)
       return res.status(404).json({ error: 'Tournament not found' });
@@ -266,6 +269,7 @@ export const getPlayerProgress = async (req, res) => {
 export const findEligiblePlayers = async (req, res) => {
   try {
     const { id, playerId } = req.params;
+    const { Tournament } = req.db;
     const tournament = await Tournament.findById(id);
     if (!tournament)
       return res.status(404).json({ error: 'Tournament not found' });
@@ -294,6 +298,7 @@ export const recordMatchResult = async (req, res) => {
     const { id } = req.params;
     const { playerId, opponentId, result } = req.body;
 
+    const { Tournament } = req.db;
     const tournament = await Tournament.findById(id);
     if (!tournament)
       return res.status(404).json({ error: 'Tournament not found' });
@@ -330,6 +335,7 @@ export const recordMatchResult = async (req, res) => {
 export const joinTournament = async (req, res) => {
   try {
     const { id, playerId } = req.params;
+    const { Tournament } = req.db;
     const tournament = await Tournament.findById(id);
 
     if (!tournament)
@@ -377,6 +383,7 @@ export const updateTournament = async (req, res) => {
   try {
     const { id } = req.params;
     const updates = req.body;
+    const { Tournament } = req.db;
 
     // Find the tournament
     const tournament = await Tournament.findById(id);

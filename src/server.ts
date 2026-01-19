@@ -103,6 +103,7 @@ app.use(cors({
 app.use(express.json());
 app.use(express.static('public'));
 
+app.use('/api', setGameContext('matatu'), commonRouter);
 app.use('/matatu', setGameContext('matatu'), commonRouter);
 app.use('/whot', setGameContext('whot'), commonRouter);
 app.get('/', (req, res) => res.redirect('https://play.google.com/store/apps/details?id=com.matatu.nap'));
@@ -130,7 +131,11 @@ server.on('upgrade', (request, socket, head) => {
         wssWhot.emit('connection', ws, request);
       });
     } else {
-      socket.destroy();
+      wssMatatu.handleUpgrade(request, socket, head, (ws) => {
+        ws.db = matatuModels; 
+        ws.gameType = 'matatu';
+        wssMatatu.emit('connection', ws, request);
+      });
     }
   } catch (err) {
     socket.destroy();
@@ -163,7 +168,7 @@ Promise.all([
     if (!matatuCounter) await matatuModels.AccountCounter.create({ lastAccountId: 2000 });
 
     await cleanupOldGames(matatuModels.GameSession);
-    await populateGameStatesFromDB(matatuModels.GameSession);
+    // await populateGameStatesFromDB(matatuModels.GameSession);
 
     // --- Whot Init ---
     const whotPrizeCount = await whotModels.Prize.countDocuments();
@@ -191,7 +196,7 @@ Promise.all([
   }
 }).catch(err => console.error('❌ DB Connection Error:', err));
 
-cron.schedule('59 23 * * 0', async () => {
+cron.schedule('59 23 * * 6', async () => {
     try {
         await resetWeeklyRankings(matatuModels);
     } catch (e) { console.error("Cron Error", e); }

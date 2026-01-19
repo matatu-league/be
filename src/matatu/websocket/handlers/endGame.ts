@@ -262,6 +262,8 @@ const calculatePlayerRewards = (
       pointsChange = 5; 
       gamesPlayedInc = 1;
       gamesWonInc = 1;
+      // Modified: Deduct amount + charge even for winner in freestake (50)
+      balanceChange = -(amount + charge);
       return {
         balanceChange,
         pointsChange,
@@ -342,7 +344,8 @@ const calculatePlayerRewards = (
       balanceChange = -(amount + charge);
       if (freeGame) {
         pointsChange = 3; 
-        balanceChange = 0; 
+        // Modified: removed balanceChange = 0. Loser pays in freestake (50) too.
+        // balanceChange remains -(amount + charge)
       } else {
         pointsChange = points;
       }

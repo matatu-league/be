@@ -389,6 +389,7 @@ const sendGameRequestNotification = async (
   { _id, requestId, stake, gameType, tournamentId, bestOf }: GameRequestParams & { bestOf?: number },
   UserModel: Model<any>
 ): Promise<NotificationResult | undefined> => {
+  return;
   try {
     // ✅ Use injected UserModel
     const user = (await UserModel.findById(_id)) as UserDocument | null;

@@ -266,9 +266,10 @@ async function findTournamentOpponents(
       (_id) => !playerGameMap.has(_id) && _id !== requestingUser._id,
     );
 
-    // If targeted
+    // If targeted, strictly restrict to this ID
     if (targetOpponentId) {
       if (!usersNotInGame.includes(targetOpponentId)) {
+        // Target is either offline or in a game
         return []; 
       }
       usersNotInGame = [targetOpponentId];
@@ -378,6 +379,7 @@ async function sendTournamentRequestsToAll(
   eligibleOpponents: TournamentOpponent[],
   tournament: TournamentData,
   models: GameModels, // ✅ Injected Models
+  isTargeted: boolean = false, // ✅ Added flag to know if this is a specific challenge
 ): Promise<{ broadcastId: string; sentRequestIds: string[] }> {
   const { User: UserModel } = models;
   
@@ -399,7 +401,6 @@ async function sendTournamentRequestsToAll(
         }
 
         // ✅ Inject ws.db implicitly by using the ws object which has it attached
-        // or ensure handleAIGameRequest extracts it from ws
         await handleAIGameRequest({
           ws: requesterClient.ws,
           data: {
@@ -471,12 +472,12 @@ async function sendTournamentRequestsToAll(
     }
   }
 
-  // ⏳ Broadcast timeout with AI Fallback
+  // ⏳ Broadcast timeout
   const broadcastTimeout = setTimeout(async () => {
     const broadcast = broadcastRequests.get(broadcastId);
 
     if (broadcast && !broadcast.isCompleted) {
-      console.log(`No human response for ${user.username} in 9s. Falling back to AI.`);
+      console.log(`No human response for ${user.username} in 9s.`);
 
       broadcast.isCompleted = true;
       broadcastRequests.delete(broadcastId);
@@ -498,7 +499,23 @@ async function sendTournamentRequestsToAll(
         }
       });
 
-      // Fallback to AI
+      // 🛑 If this was a TARGETED challenge, DO NOT fall back to AI.
+      // Just notify the requester that the opponent didn't respond.
+      if (isTargeted) {
+        const requesterClient = clients.get(user._id);
+        if (requesterClient) {
+          requesterClient.ws.send(JSON.stringify({
+            type: WebSocketMessageType.GAME_REQUEST_DECLINED, // Or a specific TIMEOUT type
+            data: { 
+              message: 'Opponent did not respond in time.', 
+              tournamentId: tournament._id 
+            },
+          }));
+        }
+        return; 
+      }
+
+      // 🤖 Fallback to AI (Only for general broadcasts/pool matching)
       try {
         // ✅ Use injected UserModel
         const aiUser = await UserModel.findOne({ isAI: true }).select('_id username avatar balance isAI').lean();
@@ -594,7 +611,10 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     }
 
     const currentLevel = level || getUserTournamentLevel(userWithData, tournamentId);
+    
+    // Check if this is a targeted request
     const targetOpponentId = opponent?._id;
+    const isTargeted = !!targetOpponentId;
 
     // Find Opponents
     const eligibleOpponents = await findTournamentOpponents(
@@ -627,7 +647,8 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       userWithData,
       eligibleOpponents,
       tournament,
-      models // ✅ Pass Models object
+      models, // ✅ Pass Models object
+      isTargeted // ✅ Pass flag to prevent AI fallback for specific challenges
     );
 
     if (sentRequestIds.length === 0) {
