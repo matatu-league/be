@@ -23,17 +23,23 @@ export const handleGameRequestAccepted = async ({
   data,
 }: HandleGameRequestAcceptedProps): Promise<void> => {
   const { requestId } = data;
-  const request = pendingRequests.get(requestId);
 
-  // ✅ EXTRACT MODELS FROM WEBSOCKET CONTEXT
-  // Use the models attached to the socket (injected in server.ts)
+  console.log(`[GAME_ACCEPT] 🚀 STARTING ACCEPT FLOW for Request ID: ${requestId}`);
+
+  // 1. VALIDATE WS CONTEXT
   if (!ws.db) {
-    console.error("❌ Critical: ws.db is undefined in handleGameRequestAccepted.");
+    console.error(`[GAME_ACCEPT] ❌ CRITICAL: ws.db is undefined.`);
     return;
   }
-  const { User, GameSession } = ws.db;
+  
+  // FIX: Rename 'User' to 'UserModel' to avoid "ReferenceError" with imported User model
+  const { User: UserModel, GameSession } = ws.db;
 
+  const request = pendingRequests.get(requestId);
+
+  // 2. VALIDATE REQUEST EXISTENCE
   if (!request) {
+    console.error(`[GAME_ACCEPT] ❌ Request expired or missing in memory.`);
     ws.send(
       JSON.stringify({
         type: 'ERRO',
@@ -43,301 +49,304 @@ export const handleGameRequestAccepted = async ({
     return;
   }
 
-  if (request) {
+  // Cleanup timeout immediately
+  if (request.timeout) {
     clearTimeout(request.timeout);
-    pendingRequests.delete(requestId);
   }
+  pendingRequests.delete(requestId);
 
-  const { user, opponent, gameType, stake } = request;
+  try {
+    const { user, opponent, gameType, stake } = request;
 
-  // Convert IDs to strings immediately to ensure consistency
-  const userId = String(user._id);
-  const opponentId = String(opponent._id);
+    // 3. ID SANITIZATION (Strict String Conversion)
+    const userId = String(user._id);
+    const opponentId = String(opponent._id);
 
-  // ==========================================
-  // CRITICAL: BALANCE CHECK - MUST BE FIRST
-  // ==========================================
-  // ✅ USE INJECTED USER MODEL
-  const [dbUser, dbOpponent] = await Promise.all([
-    User.findOne({ _id: userId }).lean(),
-    User.findOne({ _id: opponentId }).lean(),
-  ]);
+    console.log(`[GAME_ACCEPT] 🔍 Processing Match -> User: ${userId} vs Opponent: ${opponentId}`);
 
-  if (!dbUser || !dbOpponent) {
-    ws.send(
-      JSON.stringify({
+    // ==========================================
+    // CRITICAL: BALANCE CHECK
+    // ==========================================
+    
+    // Use UserModel (the aliased const) here
+    const [dbUser, dbOpponent] = await Promise.all([
+      UserModel.findOne({ _id: userId }).lean(),
+      UserModel.findOne({ _id: opponentId }).lean(),
+    ]);
+
+    // 4. VALIDATE DB USERS
+    if (!dbUser) {
+      console.error(`[GAME_ACCEPT] ❌ DB Lookup Failed for User: ${userId}`);
+      ws.send(JSON.stringify({ type: 'ERRO', message: 'User not found in DB' }));
+      return;
+    }
+    if (!dbOpponent) {
+      console.error(`[GAME_ACCEPT] ❌ DB Lookup Failed for Opponent: ${opponentId}`);
+      ws.send(JSON.stringify({ type: 'ERRO', message: 'Opponent not found in DB' }));
+      return;
+    }
+
+    // Ensure DB objects also use string IDs
+    const dbUserId = String(dbUser._id);
+    const dbOpponentId = String(dbOpponent._id);
+
+    const totalRequired = (stake?.amount || 0) + (stake?.charge || 0);
+
+    console.log(`[GAME_ACCEPT] 💰 Checking Balances. Required: ${totalRequired}`);
+    console.log(`[GAME_ACCEPT] -- User Bal: ${dbUser.balance}`);
+    console.log(`[GAME_ACCEPT] -- Opp Bal: ${dbOpponent.balance}`);
+
+    // Validate user balance
+    if (dbUser.balance < totalRequired) {
+      console.warn(`[GAME_ACCEPT] ⚠️ User Insufficient Funds`);
+      const fromPlayer = clients.get(userId);
+      const toPlayer = clients.get(opponentId);
+
+      const errorResponse = {
         type: 'ERRO',
-        message: 'User(s) not found in database',
-      }),
-    );
-    pendingRequests.delete(requestId);
-    return;
-  }
+        message: `Insufficient balance. Required: ${totalRequired}, Available: ${dbUser.balance}`,
+        code: 'INSUFFICIENT_BALANCE_USER',
+      };
 
-  // Ensure DB objects also use string IDs
-  const dbUserId = String(dbUser._id);
-  const dbOpponentId = String(dbOpponent._id);
-
-  // Calculate total required amount (stake + charge)
-  const totalRequired = (stake?.amount || 0) + (stake?.charge || 0);
-
-  // Validate user balance
-  if (dbUser.balance < totalRequired) {
-    const fromPlayer = clients.get(userId);
-    const toPlayer = clients.get(opponentId);
-
-    const errorResponse = {
-      type: 'ERRO',
-      message: `Insufficient balance. Required: ${totalRequired}, Available: ${dbUser.balance}`,
-      code: 'INSUFFICIENT_BALANCE_USER',
-    };
-
-    if (fromPlayer) {
-      fromPlayer.ws.send(JSON.stringify(errorResponse));
-    }
-    if (toPlayer) {
-      toPlayer.ws.send(
-        JSON.stringify({
-          type: 'ERRO',
-          message: `${
-            dbUser.username || 'Opponent'
-          } has insufficient balance to start the game`,
-          code: 'OPPONENT_INSUFFICIENT_BALANCE',
-        }),
-      );
+      if (fromPlayer) fromPlayer.ws.send(JSON.stringify(errorResponse));
+      if (toPlayer) {
+        toPlayer.ws.send(
+          JSON.stringify({
+            type: 'ERRO',
+            message: `${dbUser.username || 'Opponent'} has insufficient balance`,
+            code: 'OPPONENT_INSUFFICIENT_BALANCE',
+          }),
+        );
+      }
+      return;
     }
 
-    pendingRequests.delete(requestId);
-    return;
-  }
+    // Validate opponent balance
+    if (dbOpponent.balance < totalRequired) {
+      console.warn(`[GAME_ACCEPT] ⚠️ Opponent Insufficient Funds`);
+      const fromPlayer = clients.get(userId);
+      const toPlayer = clients.get(opponentId);
 
-  // Validate opponent balance
-  if (dbOpponent.balance < totalRequired) {
-    const fromPlayer = clients.get(userId);
-    const toPlayer = clients.get(opponentId);
+      const errorResponse = {
+        type: 'ERRO',
+        message: `Insufficient balance. Required: ${totalRequired}, Available: ${dbOpponent.balance}`,
+        code: 'INSUFFICIENT_BALANCE_OPPONENT',
+      };
 
-    const errorResponse = {
-      type: 'ERRO',
-      message: `Insufficient balance. Required: ${totalRequired}, Available: ${dbOpponent.balance}`,
-      code: 'INSUFFICIENT_BALANCE_OPPONENT',
-    };
-
-    if (toPlayer) {
-      toPlayer.ws.send(JSON.stringify(errorResponse));
-    }
-    if (fromPlayer) {
-      fromPlayer.ws.send(
-        JSON.stringify({
-          type: 'ERRO',
-          message: `${
-            dbOpponent.username || 'Opponent'
-          } has insufficient balance to start the game`,
-          code: 'OPPONENT_INSUFFICIENT_BALANCE',
-        }),
-      );
+      if (toPlayer) toPlayer.ws.send(JSON.stringify(errorResponse));
+      if (fromPlayer) {
+        fromPlayer.ws.send(
+          JSON.stringify({
+            type: 'ERRO',
+            message: `${dbOpponent.username || 'Opponent'} has insufficient balance`,
+            code: 'OPPONENT_INSUFFICIENT_BALANCE',
+          }),
+        );
+      }
+      return;
     }
 
-    pendingRequests.delete(requestId);
-    return;
-  }
+    // ==========================================
+    // CHECK EXISTING GAMES
+    // ==========================================
+    const userCurrentGameId = playerGameMap.get(userId);
+    const opponentCurrentGameId = playerGameMap.get(opponentId);
 
-  // ==========================================
-  // END BALANCE CHECK
-  // ==========================================
+    if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
+      if (userCurrentGameId) {
+        console.log(`[GAME_ACCEPT] ℹ️ User busy. Queuing request.`);
+        const currentGameState = gameStates.get(userCurrentGameId);
 
-  const userCurrentGameId = playerGameMap.get(userId);
-  const opponentCurrentGameId = playerGameMap.get(opponentId);
+        if (currentGameState) {
+          currentGameState.pendingRequestId = requestId;
+          gameStates.set(userCurrentGameId, currentGameState);
 
-  if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
-    if (userCurrentGameId) {
-      const currentGameState = gameStates.get(userCurrentGameId);
+          // Restore request to pending map since we aren't starting it yet
+          request.timeout = null;
+          pendingRequests.set(requestId, request);
 
-      if (currentGameState) {
-        currentGameState.pendingRequestId = requestId;
-        gameStates.set(userCurrentGameId, currentGameState);
+          const fromPlayer = clients.get(userId);
+          const toPlayer = clients.get(opponentId);
 
-        const fromPlayer = clients.get(userId);
-        const toPlayer = clients.get(opponentId);
-
-        if (fromPlayer && toPlayer) {
           const response = {
             type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
             data: {
               pending: true,
               pendingRequestId: requestId,
-              message: 'Tournament request queued - finish current game first',
+              message: 'Tournament request queued',
             },
           };
 
-          fromPlayer.ws.send(JSON.stringify(response));
-          toPlayer.ws.send(JSON.stringify(response));
+          if (fromPlayer) fromPlayer.ws.send(JSON.stringify(response));
+          if (toPlayer) toPlayer.ws.send(JSON.stringify(response));
+          return;
         }
-
-        if (request.timeout) {
-          clearTimeout(request.timeout);
-          request.timeout = null;
-        }
-
-        pendingRequests.set(requestId, request);
-
-        return;
       }
-    }
 
-    if (opponentCurrentGameId) {
-      const currentGameState = gameStates.get(opponentCurrentGameId);
+      if (opponentCurrentGameId) {
+        console.log(`[GAME_ACCEPT] ℹ️ Opponent busy. Queuing request.`);
+        const currentGameState = gameStates.get(opponentCurrentGameId);
 
-      if (currentGameState) {
-        currentGameState.pendingRequestId = requestId;
-        gameStates.set(opponentCurrentGameId, currentGameState);
+        if (currentGameState) {
+          currentGameState.pendingRequestId = requestId;
+          gameStates.set(opponentCurrentGameId, currentGameState);
 
-        const fromPlayer = clients.get(userId);
-        const toPlayer = clients.get(opponentId);
+          // Restore request to pending map
+          request.timeout = null;
+          pendingRequests.set(requestId, request);
 
-        if (fromPlayer && toPlayer) {
+          const fromPlayer = clients.get(userId);
+          const toPlayer = clients.get(opponentId);
+
           const response = {
             type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
             data: {
               gameState: encryptJSON(currentGameState),
               pendingRequestId: requestId,
-              message: 'Tournament request queued - finish current game first',
+              message: 'Tournament request queued',
             },
           };
 
-          fromPlayer.ws.send(JSON.stringify(response));
-          toPlayer.ws.send(JSON.stringify(response));
+          if (fromPlayer) fromPlayer.ws.send(JSON.stringify(response));
+          if (toPlayer) toPlayer.ws.send(JSON.stringify(response));
+          return;
         }
+      }
+    } else {
+      if (userCurrentGameId || opponentCurrentGameId) {
+        console.error(`[GAME_ACCEPT] ❌ Normal Game blocked: One player already busy.`);
+        ws.send(
+          JSON.stringify({
+            type: 'ERROR',
+            message: 'One or both players are already in a game',
+          }),
+        );
         return;
       }
     }
-  } else {
-    if (userCurrentGameId || opponentCurrentGameId) {
+
+    // ==========================================
+    // INITIALIZE GAME
+    // ==========================================
+    const fromPlayer = clients.get(userId);
+    const toPlayer = clients.get(opponentId);
+
+    if (!fromPlayer || !toPlayer) {
+      console.error(`[GAME_ACCEPT] ❌ Socket Missing. User: ${!!fromPlayer}, Opp: ${!!toPlayer}`);
       ws.send(
         JSON.stringify({
           type: 'ERROR',
-          message: 'One or both players are already in a game',
+          message: 'One or both players disconnected',
         }),
       );
       return;
     }
-  }
 
-  const fromPlayer = clients.get(userId);
-  const toPlayer = clients.get(opponentId);
-
-  if (!fromPlayer || !toPlayer) {
-    ws.send(
-      JSON.stringify({
-        type: 'ERROR',
-        message: 'One or both players disconnected',
-      }),
-    );
-    pendingRequests.delete(requestId);
-    return;
-  }
-
-  if (gameType === GAME_TYPES.TOURNAMENT) {
-    const tournamentId = request.tournamentId;
-
-    if (!tournamentId) {
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          message: 'Tournament ID is required for tournament games',
-        }),
-      );
-      pendingRequests.delete(requestId);
+    if (gameType === GAME_TYPES.TOURNAMENT && !request.tournamentId) {
+      console.error(`[GAME_ACCEPT] ❌ Missing Tournament ID`);
+      ws.send(JSON.stringify({ type: 'ERROR', message: 'Tournament ID is required' }));
       return;
     }
-  }
 
-  const { gameState } = await initializeDeck({
-    user: { ...dbUser, _id: dbUserId }, // Ensure _id passed to helper is string
-    opponent: { ...dbOpponent, _id: dbOpponentId }, // Ensure _id passed to helper is string
-    stake: stake,
-    gameType,
-    tournamentId: request.tournamentId,
-  });
+    console.log(`[GAME_ACCEPT] 🎲 Initializing Deck...`);
+    
+    // Pass explicit strings AND MODELS to deck initializer
+    const { gameState } = await initializeDeck({
+      user: { ...dbUser, _id: dbUserId }, 
+      opponent: { ...dbOpponent, _id: dbOpponentId },
+      stake: stake,
+      gameType,
+      tournamentId: request.tournamentId,
+      models: ws.db, // ✅ FIX: Pass the DB models object
+    });
 
-  playerGameMap.set(dbUserId, gameState.gameId);
-  playerGameMap.set(dbOpponentId, gameState.gameId);
-  gameStates.set(gameState.gameId, gameState);
+    console.log(`[GAME_ACCEPT] ✅ Deck Initialized. GameID: ${gameState.gameId}`);
 
-  // Mark players as in-game and broadcast update
-  if (fromPlayer) fromPlayer.inGame = true;
-  if (toPlayer) toPlayer.inGame = true;
-  broadcastOnlineUsers();
+    playerGameMap.set(dbUserId, gameState.gameId);
+    playerGameMap.set(dbOpponentId, gameState.gameId);
+    gameStates.set(gameState.gameId, gameState);
 
-  const response = {
-    type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-    data: {
-      gameState: encryptJSON(gameState),
-    },
-  };
+    if (fromPlayer) fromPlayer.inGame = true;
+    if (toPlayer) toPlayer.inGame = true;
+    
+    broadcastOnlineUsers();
 
-  fromPlayer.ws.send(JSON.stringify(response));
-  toPlayer.ws.send(JSON.stringify(response));
+    const response = {
+      type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
+      data: {
+        gameState: encryptJSON(gameState),
+      },
+    };
 
-  switch (gameType) {
-    case GAME_TYPES.TOURNAMENT:
-      if (request.tournamentId) {
-        // ✅ Use Injected User Model for updates
-        await Promise.all([
-          User.updateOne(
-            {
-              _id: dbUserId,
-              'tournamentProgress.tournamentId': request.tournamentId,
+    fromPlayer.ws.send(JSON.stringify(response));
+    toPlayer.ws.send(JSON.stringify(response));
+    
+    console.log(`[GAME_ACCEPT] 📡 Game Start sent to both players.`);
+
+    // ==========================================
+    // TOURNAMENT UPDATES
+    // ==========================================
+    if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
+      console.log(`[GAME_ACCEPT] 🏆 Updating Tournament Progress DB...`);
+      // Use UserModel (aliased) here
+      await Promise.all([
+        UserModel.updateOne(
+          {
+            _id: dbUserId,
+            'tournamentProgress.tournamentId': request.tournamentId,
+          },
+          {
+            $addToSet: {
+              'tournamentProgress.$.opponentsPlayed': dbOpponentId,
             },
-            {
-              $addToSet: {
-                'tournamentProgress.$.opponentsPlayed': dbOpponentId,
-              },
-              $set: { 'tournamentProgress.$.lastUpdated': new Date() },
-            },
-          ),
-          User.updateOne(
-            {
-              _id: dbOpponentId,
-              'tournamentProgress.tournamentId': request.tournamentId,
-            },
-            {
-              $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbUserId },
-              $set: { 'tournamentProgress.$.lastUpdated': new Date() },
-            },
-          ),
-        ]);
+            $set: { 'tournamentProgress.$.lastUpdated': new Date() },
+          },
+        ),
+        UserModel.updateOne(
+          {
+            _id: dbOpponentId,
+            'tournamentProgress.tournamentId': request.tournamentId,
+          },
+          {
+            $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbUserId },
+            $set: { 'tournamentProgress.$.lastUpdated': new Date() },
+          },
+        ),
+      ]);
 
-        // Revoke other pending requests for this tournament sent by the same user
-        for (const [key, val] of pendingRequests.entries()) {
-          if (
-            val.gameType === GAME_TYPES.TOURNAMENT &&
-            val.tournamentId === request.tournamentId &&
-            String(val.user._id) === userId
-          ) {
-            const opponentClient = clients.get(String(val.opponent._id));
+      // Revoke other pending requests
+      for (const [key, val] of pendingRequests.entries()) {
+        if (key === requestId) continue;
 
-            if (opponentClient) {
-              opponentClient.ws.send(
-                JSON.stringify({
-                  type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-                  message:
-                    'Tournament request revoked: Game accepted by another player',
-                  requestId: key,
-                }),
-              );
-            }
+        if (
+          val.gameType === GAME_TYPES.TOURNAMENT &&
+          val.tournamentId === request.tournamentId &&
+          String(val.user._id) === userId
+        ) {
+          const opponentClient = clients.get(String(val.opponent._id));
 
-            if (val.timeout) {
-              clearTimeout(val.timeout);
-            }
-            pendingRequests.delete(key);
+          if (opponentClient) {
+            opponentClient.ws.send(
+              JSON.stringify({
+                type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+                message:
+                  'Tournament request revoked: Game accepted by another player',
+                requestId: key,
+              }),
+            );
           }
+
+          if (val.timeout) {
+            clearTimeout(val.timeout);
+          }
+          pendingRequests.delete(key);
         }
       }
-      break;
+    }
+    console.log(`[GAME_ACCEPT] ✅✅ SUCCESS.`);
 
-    case GAME_TYPES.NORMAL:
-    default:
-      break;
+  } catch (error) {
+    console.error(`[GAME_ACCEPT] 💥 CRITICAL ERROR:`, error);
+    ws.send(JSON.stringify({ type: 'ERROR', message: 'Server error processing acceptance' }));
   }
 };
