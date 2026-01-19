@@ -100,8 +100,6 @@ const performBroadcast = () => {
     data: publicUsers,
   };
 
-  console.log(`Broadcasting ======= ${publicUsers.length}`, publicUsers);
-
   // Iterate over all connected clients and send the list
   for (const client of clients.values()) {
     // Skip AI bots as they don't have websockets
