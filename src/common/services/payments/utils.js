@@ -13,7 +13,8 @@ const {
 } = require('../wallet/wallet.service');
 const { DateTime } = require('luxon');
 const db = require('../firebase/config');
-const { sendPushNotification } = require('../utils/sendPushNotifications');
+const { sendPushNotification } = require('@common/firebase/notifications');
+// const { sendPushNotification } = require('../utils/sendPushNotifications');
 const User = db.collection('users');
 
 exports.extractData = (text) => {

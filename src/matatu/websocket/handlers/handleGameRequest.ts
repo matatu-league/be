@@ -414,12 +414,13 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     );
   }
 
+
   // Send push notification
   sendGameRequestNotification({
-    _id: userId,
+    _id: opponentId,
     requestId,
     stake: stake,
     tournamentId,
     gameType,
-  });
+  }, ws.db.User);
 };
