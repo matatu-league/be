@@ -160,6 +160,7 @@ const sendPushNotification = async (
       // 🚀 HIGH PRIORITY FLAGS
       priority: 10,                 
       android_visibility: 1,        
+      android_accent_color: "FFD700",
       android_channel_id: ANDROID_CHANNEL_ID,
       
       // ✅ CUSTOM SOUND: Uses provided sound or the default notification sound
@@ -249,12 +250,34 @@ const sendGameRequestNotification = async (
   UserModel: Model<any>
 ): Promise<NotificationResult | undefined> => {
   try {
+    // 🛡️ CHECK: Is the recipient active in the foreground?
+    // If yes, we SKIP the push notification because they see the in-game modal.
+    // If no (offline or background), we SEND the push.
+    const client = clients.get(_id);
+    if (client && client.isForeground === true) {
+        console.log(`[Notification] User ${_id} is in Foreground. Skipping push.`);
+        return;
+    }
+
     const user = (await UserModel.findById(_id)) as UserDocument | null;
     if (user?.isAI || !user) return;
 
     const isBattle = Boolean(tournamentId);
-    let title = isBattle ? `⚔️ ${stake?.amount}/- Battle Invite` : `${stake?.amount ? stake.amount + '/-' : 'Free'} Challenge`;
-    let body = `${user.username} challenges you to a match!`;
+    let title: string;
+    let body: string;
+
+    // ✅ LOGIC: Custom Text for Battles/Tournaments
+    if (isBattle) {
+        title = `⚔️ ${stake?.amount}/- Battle Invite`;
+        // Format: "User wants to join your battle ground! Best of 3"
+        // Or generic: "User challenges you to a Best of 3 match!"
+        const rounds = bestOf || 3;
+        body = `${user.username} challenges you to a Best of ${rounds} match!`;
+    } else {
+        // Normal Games
+        title = `${stake?.amount ? stake.amount + '/-' : 'Free'} Challenge`;
+        body = `${user.username} just challenged you.`;
+    }
 
     return await sendPushNotification({
       userIds: [user._id.toString()],
@@ -288,6 +311,9 @@ const sendBalanceUpdateNotification = async (
   { userId, newBalance }: BalanceUpdateParams,
   UserModel?: Model<any>
 ): Promise<NotificationResult> => {
+  const client = clients.get(userId);
+  if (client && client.isForeground === true) return;
+
   return await sendPushNotification({
     userIds: [userId],
     type: 'BALANCE_UPDATE',
@@ -311,6 +337,11 @@ const sendCongratulatoryNotifications = async (
   
   for (const player of players) {
     if (player.isAI) continue;
+    
+    // Skip if active
+    const client = clients.get(player._id.toString());
+    if (client && client.isForeground === true) continue;
+
     const message = generateCongratsMessage(player);
     if (!message) continue;
 
@@ -338,8 +369,12 @@ const sendGameLostTimeoutNotification = async (
 ): Promise<NotificationResult> => {
   if (user.isAI) return { success: false, error: 'Bot user' };
 
+  const targetId = user._id.toString();
+  const client = clients.get(targetId);
+  if (client && client.isForeground === true) return;
+
   return await sendPushNotification({
-    userIds: [user._id.toString()],
+    userIds: [targetId],
     type: 'GAME_LOST_TIMEOUT',
     title: 'Game Lost ⏱️',
     body: `You lost ${stake.amount} due to timeout.`,
@@ -359,6 +394,7 @@ const sendTransactionNotification = async (
     const client = clients.get(userId);
     if (client?.ws) {
       client.ws.send(JSON.stringify({ type: 'TRANSACTION_COMPLETED', ...payload }));
+      if (client.isForeground === true) return;
     }
 
     await sendPushNotification({

@@ -24,6 +24,7 @@ import '@common/models/Tournament';
 import '@common/models/AccountCounter';
 import '@common/models/VersionHistory';
 import '@common/models/Transaction'; // ✅ Added Transaction Import
+import '@common/models/Otp';
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -60,6 +61,7 @@ const registerModels = (conn) => {
   const AccountCounterSchema = mongoose.model('AccountCounter').schema;
   const AppVersionSchema = mongoose.model('AppVersion').schema; 
   const TransactionSchema = mongoose.model('Transaction').schema; // ✅ Get Schema
+  const OtpSchema = mongoose.model('Otp').schema; 
   
   return {
     User: conn.model('User', UserSchema),
@@ -69,6 +71,7 @@ const registerModels = (conn) => {
     GameSession: conn.model('GameSession', GameSessionSchema),
     AppVersion: conn.model('AppVersion', AppVersionSchema), 
     Transaction: conn.model('Transaction', TransactionSchema), // ✅ Register Model on Connection
+    Otp: conn.model('Otp', OtpSchema),
   };
 };
 

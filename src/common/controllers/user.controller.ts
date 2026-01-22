@@ -543,8 +543,9 @@ export const createUser = async (req, res) => {
   }
 };
 
-export const getUser = async (req, res) => {
-  const id = req.params.id || req.user?._id;
+export const getUser = async (req: Request, res: Response) => {
+  // Allow 'device_login' as a placeholder to skip ID check and go straight to deviceId logic
+  let id = req.params.id || req.user?._id;
   
   if (!req.db) {
     console.error("❌ Critical: req.db is undefined in getUser.");
@@ -554,13 +555,31 @@ export const getUser = async (req, res) => {
   const { User, Tournament, Prize, AppVersion } = req.db; 
 
   try {
-    const deviceId = req.headers['x-device-id'] || null;
-    const fcmToken = req.headers['x-fcm-token'] || null;
-    const country = req.headers['x-country'] || '';
+    const deviceId = req.headers['x-device-id'] as string || null;
+    const fcmToken = req.headers['x-fcm-token'] as string || null;
+    const country = req.headers['x-country'] as string || '';
 
-    const userDoc = await User.findById(id);
-    if (!userDoc) return res.status(404).json({ message: 'User not found' });
+    let userDoc = null;
 
+    // 1. Try finding by MongoDB _id if it looks valid
+    if (id && id.match(/^[0-9a-fA-F]{24}$/)) {
+      userDoc = await User.findById(id);
+    }
+
+    // 2. If user not found by ID (or ID wasn't provided), try Device ID
+    if (!userDoc && deviceId) {
+      console.log(`🔍 Looking up user by Device ID: ${deviceId}`);
+      userDoc = await User.findOne({ deviceId });
+    }
+
+    if (!userDoc) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    // Update ID for the nearby players handler
+    id = userDoc._id.toString();
+
+    // 3. Process Bonus
     let bonusClaimed = false;
     let bonusAmount = 0;
     let bonusExpired = false;
@@ -580,6 +599,7 @@ export const getUser = async (req, res) => {
       }
     }
 
+    // 4. Get Full Profile Data
     const user = await handleNearbyPlayers(
       id, 
       country, 
@@ -588,7 +608,7 @@ export const getUser = async (req, res) => {
       { User, Tournament, Prize, AppVersion }
     );
     
-    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!user) return res.status(404).json({ message: 'User not found after processing' });
 
     res.json({
       ...user,
@@ -596,7 +616,7 @@ export const getUser = async (req, res) => {
       bonusAmount,
       bonusExpired,
     });
-  } catch (err) {
+  } catch (err: any) {
     console.error('❌ Error fetching user:', err);
     return res.status(404).json({ message: 'Error fetching user', error: err.message });
   }

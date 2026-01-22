@@ -3,6 +3,7 @@ import express from 'express';
 import { Model } from 'mongoose';
 import { handleNearbyPlayers } from '../../matatu/websocket/handlers/handleNearbyPlayers';
 import { checkBlockStatus } from '../middleware/auth';
+import { sendMessage } from '@common/services/sms';
 
 const router = express.Router();
 
@@ -61,7 +62,7 @@ const ensureUserExists = async (
   country,
   deviceId,
   fcmToken,
-  UserModel: Model<any>
+  UserModel: Model<any>,
 ) => {
   let user = await UserModel.findOne({ phoneNumber: normalizedPhone });
 
@@ -111,7 +112,7 @@ const getUserData = async (user, country, deviceId, fcmToken, models) => {
       country || '',
       deviceId || null,
       fcmToken || null,
-      models // ✅ Pass models to handler
+      models, // ✅ Pass models to handler
     );
     return userData || user;
   } catch (error) {
@@ -120,21 +121,13 @@ const getUserData = async (user, country, deviceId, fcmToken, models) => {
   }
 };
 
-// Mocked SMS OTP sender - always fails to trigger auto-login
-const sendSMSOTPMocked = async (phoneNumber, code) => {
-  console.log(
-    `📱 [MOCKED SMS] Attempting to send OTP ${code} to ${phoneNumber}`,
-  );
-  // Simulate a small delay
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  // Always throw error to trigger auto-login fallback
-  throw new Error('SMS service unavailable (mocked failure)');
-};
-
 // POST /otp/send
 router.post('/send', async (req, res) => {
   // ✅ Extract models
-  if (!req.db) return res.status(500).json({ success: false, message: 'DB Context Missing' });
+  if (!req.db)
+    return res
+      .status(500)
+      .json({ success: false, message: 'DB Context Missing' });
   const { User, Otp, Tournament, Prize, AppVersion } = req.db;
 
   try {
@@ -156,33 +149,68 @@ router.post('/send', async (req, res) => {
       });
     }
 
+    // 🔒 ONE DEVICE ACCOUNT POLICY CHECK
+    if (deviceId) {
+      const existingDeviceUser = await User.findOne({ deviceId });
+
+      // If a user exists for this device AND the phone number doesn't match the one being entered
+      if (
+        existingDeviceUser &&
+        existingDeviceUser.phoneNumber !== normalizedPhone
+      ) {
+        console.log(
+          `🔒 Device ${deviceId} is restricted to user ${existingDeviceUser.phoneNumber}. Blocking ${normalizedPhone}.`,
+        );
+
+        // Get full data for the bound user to allow "Continue as..."
+        const boundUserData = await getUserData(
+          existingDeviceUser,
+          country,
+          deviceId,
+          fcmToken,
+          { User, Tournament, Prize, AppVersion },
+        );
+
+        return res.status(200).json({
+          success: true,
+          status: 'DEVICE_BOUND',
+          message: 'This device is linked to another account.',
+          user: boundUserData,
+          autoLogin: false, // Explicitly false so frontend shows the bound UI
+        });
+      }
+    }
+
     let existingUser = await User.findOne({ phoneNumber: normalizedPhone });
     const isDemoAccount = normalizedPhone === DEMO_PHONE;
 
     // AUTO-LOGIN LOGIC
-    // 1. Demo Account: Always auto-login
-    // 2. Device ID Match: If user exists and deviceId matches, auto-login
-    // 3. Username Match: Legacy check if username is phone number
+    // Only auto-login if the user ALREADY exists and matches criteria.
+    // If account is not found, shouldAutoLogin will be false (except for demo), preventing creation here.
     const shouldAutoLogin =
       isDemoAccount ||
       (existingUser && deviceId && existingUser.deviceId === deviceId) ||
       (existingUser && existingUser.username === normalizedPhone);
 
     if (shouldAutoLogin) {
-      // Ensure user exists (creates account for Demo if missing, updates tokens for others)
+      // Ensure user exists (for Demo account creation or existing user updates)
       const user = await ensureUserExists(
         normalizedPhone,
         country,
         deviceId,
         fcmToken,
-        User // ✅ Pass User Model
+        User,
       );
 
-      // Check and claim bonus for existing users
+      // Check and claim bonus
       const bonusResult = await checkAndClaimBonus(user);
 
-      // ✅ Pass all needed models
-      const userData = await getUserData(user, country, deviceId, fcmToken, { User, Tournament, Prize, AppVersion });
+      const userData = await getUserData(user, country, deviceId, fcmToken, {
+        User,
+        Tournament,
+        Prize,
+        AppVersion,
+      });
 
       return res.status(200).json({
         success: true,
@@ -195,16 +223,19 @@ router.post('/send', async (req, res) => {
       });
     }
 
-    // --- Standard OTP Flow (Mocked SMS - Always Fails) ---
+    // --- Standard OTP Flow (Real SMS) ---
+    // If code reaches here, the user either does not exist OR exists but is on a new device.
+    // We must verify ownership via SMS.
 
     const code = generateOTP();
     const smsPhone = convertToInternationalFormat(normalizedPhone);
-
-    // Mock SMS send - always fails to trigger auto-login
+    const message = `Your Matatu verification code is: ${code}`;
+    console.log(code);
     try {
-      await sendSMSOTPMocked(smsPhone, code);
+      // Send real SMS
+      await sendMessage({ to: smsPhone, message });
 
-      // This code will never be reached due to mocked failure
+      // Save OTP to database
       await Otp.findOneAndUpdate(
         { phoneNumber: normalizedPhone },
         {
@@ -222,34 +253,16 @@ router.post('/send', async (req, res) => {
         phoneNumber: normalizedPhone,
       });
     } catch (sendError) {
-      console.log('📱 SMS send failed (mocked), proceeding with auto-login');
+      console.error('📱 SMS send failed:', sendError.message);
 
-      // Auto-login fallback - create account if new, or login if existing
-      const user = await ensureUserExists(
-        normalizedPhone,
-        country,
-        deviceId,
-        fcmToken,
-        User // ✅ Pass User Model
-      );
+      // STRICT MODIFICATION:
+      // Previously, this block auto-created accounts as a fallback.
+      // This has been removed to ensure users MUST verify via OTP to create an account.
 
-      // Check and claim bonus for existing users
-      const bonusResult = await checkAndClaimBonus(user);
-
-      // ✅ Pass all needed models
-      const userData = await getUserData(user, country, deviceId, fcmToken, { User, Tournament, Prize, AppVersion });
-
-      return res.status(200).json({
-        success: true,
-        message: existingUser
-          ? 'Auto-login successful (existing user)'
-          : 'Account created and logged in successfully',
-        user: userData,
-        autoLogin: true,
-        isNewAccount: !existingUser,
-        bonusClaimed: bonusResult.bonusClaimed,
-        bonusAmount: bonusResult.bonusAmount || 0,
-        bonusExpired: bonusResult.bonusExpired || false,
+      return res.status(500).json({
+        success: false,
+        message:
+          'Failed to send verification code. Please check your number or try again later.',
       });
     }
   } catch (error) {
@@ -264,7 +277,10 @@ router.post('/send', async (req, res) => {
 // POST /otp/verify
 router.post('/verify', checkBlockStatus, async (req, res) => {
   // ✅ Extract models
-  if (!req.db) return res.status(500).json({ success: false, message: 'DB Context Missing' });
+  if (!req.db)
+    return res
+      .status(500)
+      .json({ success: false, message: 'DB Context Missing' });
   const { User, Otp, Tournament, Prize, AppVersion } = req.db;
 
   try {
@@ -307,20 +323,27 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
 
     await Otp.deleteOne({ _id: record._id });
 
-    // Ensure user exists
+    // ✅ ACCOUNT CREATION POINT
+    // This is the ONLY place a new account is created for non-demo users.
+    // ensureUserExists will create the user if they don't exist.
     const user = await ensureUserExists(
       normalizedPhone,
       country,
       deviceId,
       fcmToken,
-      User // ✅ Pass User Model
+      User,
     );
 
     // Check and claim bonus for existing users
     const bonusResult = await checkAndClaimBonus(user);
 
     // ✅ Pass all needed models
-    const userData = await getUserData(user, country, deviceId, fcmToken, { User, Tournament, Prize, AppVersion });
+    const userData = await getUserData(user, country, deviceId, fcmToken, {
+      User,
+      Tournament,
+      Prize,
+      AppVersion,
+    });
 
     return res.status(200).json({
       success: true,

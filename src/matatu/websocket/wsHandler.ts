@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { WebSocket } from 'ws';
+import { IncomingMessage } from 'http';
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import { handleAIGameRequest } from './aiPlayer';
 import { handleGameRequest } from './handlers/handleGameRequest';
@@ -25,6 +26,8 @@ export interface ExtendedWebSocket extends WebSocket {
   lastPingTime?: number; 
   isIdentified?: boolean; 
   db?: any; // ✅ Added db property to interface
+  upgradeReq?: IncomingMessage; // Common property in ws lib
+  req?: IncomingMessage; // Alternative property name
 }
 
 // ... (Utility functions kept as is) ...
@@ -101,32 +104,25 @@ type MessageHandler = (props: {
 const messageHandlers: Record<string, MessageHandler> = {
   [WebSocketMessageType.IDENTIFY]: async ({ ws, data }) => {
     try {
-      // ✅ EXTRACT MODEL FROM WEBSOCKET CONTEXT
-      const { User } = ws.db;
-
       // ⚡️ REVISION: Check if already identified via connection params
       if (ws.isIdentified) {
-        // Update only the country in database for already identified user
-        const userId = ws._id || data._id;
-        if (userId && data.country) {
-          try {
-            // Update user's country in database using injected Model
-            await User.findByIdAndUpdate(
-              userId,
-              { country: data.country },
-              { new: true },
-            );
-
-            // Also update in-memory client data
-            const client = clients.get(String(userId));
-            if (client) {
-              client.country = data.country;
-            }
-          } catch (dbError) {
-            console.error('Failed to update country in database:', dbError);
-          }
-        }
+        // We no longer update country or do anything else if already identified
         return;
+      }
+
+      const { User } = ws.db;
+
+      // ⚡️ REVISION: Find user by deviceId if _id is missing
+      if (!data._id && data.deviceId && User) {
+        try {
+          const user = await User.findOne({ deviceId: data.deviceId });
+          if (user) {
+            data._id = user._id.toString();
+            console.log(`🔍 Found user ${data._id} by deviceId ${data.deviceId} during IDENTIFY`);
+          }
+        } catch (dbError) {
+          console.error('Error finding user by deviceId during IDENTIFY:', dbError);
+        }
       }
 
       await handleIdentify({ ws, data });
@@ -208,6 +204,8 @@ const messageHandlers: Record<string, MessageHandler> = {
   },
   [WebSocketMessageType.GAME_REQUEST]: async ({ ws, data }) => {
     try {
+      console.log('============',data);
+      
       if (data.tournamentId) {
         await handleTournamentRequest({ ws, data });
         return;
@@ -262,9 +260,49 @@ const handleMessageError = (ws: ExtendedWebSocket, error: unknown) => {
   }
 };
 
-export const handleMatatuWS = (ws: ExtendedWebSocket) => {
+// ⚡️ REVISION: Accepted req as second argument here
+export const handleMatatuWS = async (ws: ExtendedWebSocket, req?: IncomingMessage) => {
   try {
     ws.isAlive = true;
+
+    // ⚡️ REVISION: Use the req passed from the server
+    if (req) {
+      try {
+        const urlString = req.url || '';
+        // Use a dummy base for relative URLs passed in req.url
+        const url = new URL(urlString, 'ws://base');
+        let _id = url.searchParams.get('_id');
+        const deviceId = url.searchParams.get('deviceId');
+
+        // Look up user by deviceId if _id is missing
+        if (!_id && deviceId && ws.db) {
+           const { User } = ws.db;
+           const user = await User.findOne({ deviceId });
+           if (user) {
+             _id = user._id.toString();
+             console.log(`🔍 Found user ${_id} by deviceId ${deviceId} on connection`);
+           }
+        }
+
+        if (_id) {
+          console.log(`⚡️ Pre-identifying user ${_id} from connection params`);
+          // Identify user immediately
+          await handleIdentify({ 
+            ws, 
+            data: { 
+              _id, 
+              deviceId: deviceId || '',
+              country: 'UG' // Default
+            } 
+          });
+          // Mark as identified so we don't process a subsequent IDENTIFY message repeatedly
+          ws.isIdentified = true;
+          ws._id = _id;
+        }
+      } catch (paramError) {
+        console.error('Error handling connection params:', paramError);
+      }
+    }
 
     ws.on('error', (error) => {
       console.warn(

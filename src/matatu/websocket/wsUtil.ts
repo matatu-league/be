@@ -159,10 +159,39 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
   if (gameId) {
     const gameState = gameStates.get(gameId);
     if (gameState) {
+      // ✅ NEW: Find the other player
+      const otherPlayerId = Object.keys(gameState.players).find(
+        (id) => id !== _id
+      );
+
+      if (otherPlayerId && gameState.status === 'PLAYING') {
+        // ✅ NEW: Award win to the player who didn't disconnect
+        console.log(
+          `🏆 Player ${_id} disconnected - awarding win to ${otherPlayerId}`
+        );
+        
+        const disconnectedPlayer = gameState.players[_id];
+        
+        await endGame({
+          gameId,
+          winner: otherPlayerId,  // The player who stayed connected wins
+          loser: { 
+            _id: _id,
+            stake: disconnectedPlayer.stake 
+          },
+          reason: 'OPPONENT_DISCONNECTED',
+          models: ws.db
+        });
+        
+        clients.delete(_id);
+        playerGameMap.delete(_id);
+        return; // Exit early - don't start timeout
+      }
+
+      // ✅ OLD CODE: Only run if game is not in PLAYING status
       console.log(
         `⏳ User ${_id} disconnected from game ${gameId} - Starting grace period`,
       );
-      // ✅ Pass ws.db explicitly to startTimeout
       startTimeout(gameId, ws.db);
       
       broadcastToGame({
@@ -188,6 +217,7 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
     broadcastOnlineUsers();
   }
 };
+
 
 export const clearGameStateTimeouts = (
   gameId: string,
