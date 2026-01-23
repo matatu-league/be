@@ -97,7 +97,7 @@ export const sendMessage = async (sms) => {
   // Try Primary Service First
   try {
     // Ensure environment variable exists
-    const smsUrl = process.env.SMS_URL1;
+    const smsUrl = process.env.SMS_URL;
     if (!smsUrl) {
       console.warn('⚠️ Missing SMS_URL1, switching immediately to fallback provider.');
       throw new Error('Primary SMS configuration missing');
@@ -142,6 +142,9 @@ export const sendMessage = async (sms) => {
     }
 
     const responses = await Promise.all(requests);
+
+    console.log('Primary SMS responses:', responses);
+    
     
     // Check each response for actual errors in the body
     const errors = [];

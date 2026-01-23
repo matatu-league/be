@@ -11,10 +11,9 @@ import {
 import { WsRequestProps, GameStake } from '../../types';
 import { generateId } from '../../wsUtil';
 import { sendGameRequestNotification } from '@common/firebase/notifications';
-import { handleAIGameRequest } from '@matatu/websocket/aiPlayer';
 
 // Configuration
-const allowAIUsers = false;
+const allowAIUsers = true;
 
 export const GAME_TYPES = {
   NORMAL: 'NORMAL',
@@ -32,7 +31,7 @@ interface GameModels {
   AppVersion: Model<any>;
 }
 
-interface BroadcastRequest {
+export interface BroadcastRequest {
   requesterId: string;
   tournamentId: string;
   sentRequestIds: string[];
@@ -86,6 +85,55 @@ interface TournamentData {
 export const broadcastRequests = new Map<string, BroadcastRequest>();
 
 // --- HELPERS ---
+
+/**
+ * ✅ NEW: Centralized helper to cancel a broadcast and clean up timeouts.
+ * This prevents race conditions and code duplication.
+ */
+export const cancelBroadcast = (broadcastId: string, acceptedRequestId: string | null) => {
+  const broadcast = broadcastRequests.get(broadcastId);
+  if (!broadcast) return;
+
+  // 1. Mark as completed immediately to block the main timeout
+  broadcast.isCompleted = true;
+  
+  // 2. Clear the main broadcast timeout
+  if (broadcast.timeout) {
+    clearTimeout(broadcast.timeout);
+  }
+
+  // 3. Cleanup other pending requests associated with this broadcast
+  broadcast.sentRequestIds.forEach((reqId) => {
+    // If this is the request that was accepted, we assume the caller handles deleting it from pendingRequests
+    // (or we can do it here, but usually the caller needs the request object first).
+    if (acceptedRequestId && reqId === acceptedRequestId) return;
+
+    const otherReq = pendingRequests.get(reqId);
+    if (otherReq) {
+      if (otherReq.timeout) clearTimeout(otherReq.timeout);
+      pendingRequests.delete(reqId);
+      
+      // Notify other humans they missed out
+      if (!otherReq.opponent.isAI) {
+        const otherClient = clients.get(otherReq.opponent._id);
+        if (otherClient) {
+          otherClient.ws.send(JSON.stringify({
+            type: WebSocketMessageType.GAME_REQUEST_DECLINED, // Using DECLINED or CANCELLED based on your client logic
+            data: { 
+              requestId: reqId, 
+              reason: 'Tournament request revoked - matched with another player',
+              revoked: true 
+            },
+          }));
+        }
+      }
+    }
+  });
+
+  // 4. Remove the broadcast record
+  broadcastRequests.delete(broadcastId);
+  console.log(`[Tournament] Broadcast ${broadcastId} cancelled successfully.`);
+};
 
 async function getTournamentById(
   tournamentId: string,
@@ -185,7 +233,9 @@ function getUserTournamentLevel(
 }
 
 const sendError = (ws: any, message: string) => {
-  ws.send(JSON.stringify({ type: 'ERROR', message }));
+  if (ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: 'ERROR', message }));
+  }
 };
 
 /**
@@ -203,60 +253,41 @@ async function findTournamentOpponents(
     const requiredCredits = (tournament.stake.amount || 0) + (tournament.stake.charge || 0);
     
     let candidates: string[] = [];
-
-    // ✅ TARGETED PATH (Allows Offline)
+    
     if (targetOpponentId) {
-
-      // Check if they are currently busy in a game
       if (playerGameMap.has(targetOpponentId)) {
         return [];
       }
-      
-      // We allow offline users for targeted requests so they get a Push Notification
       candidates = [targetOpponentId];
     } else {
-      // ✅ POOL PATH (Must be Online)
       const onlineUserIds = Array.from(clients.keys());
       candidates = onlineUserIds.filter(
         (_id) => !playerGameMap.has(_id) && _id !== requestingUser._id,
       );
-      
-      if (candidates.length === 0) return [];
     }
 
-    const queryConditions: any = { _id: { $in: candidates } };
-    
-    // Strict No-AI query
-    if (!allowAIUsers) queryConditions.isAI = { $ne: true };
-    queryConditions.balance = { $gte: requiredCredits };
+    let queryConditions: any = { 
+        _id: { $in: candidates },
+        balance: { $gte: requiredCredits },
+        isAI: { $ne: true }
+    };
 
-    // Private Tournament logic
     if (tournament.type === 'private' && tournament.allowedUsers) {
       const privateAllowed = tournament.allowedUsers;
       queryConditions._id = { $in: candidates.filter((id) => privateAllowed.includes(id)) };
     }
 
-    // Replay logic
     const requestingUserTournamentProgress = requestingUser.tournamentProgress?.find(
       (tp) => tp.tournamentId === tournamentId,
     );
     const opponentsPlayed = requestingUserTournamentProgress?.opponentsPlayed || [];
     
-    // Filter out played opponents from the candidate list entirely
     if (opponentsPlayed.length > 0 && tournament.levels > 1) {
-        candidates = candidates.filter(id => !opponentsPlayed.includes(id));
-        if (candidates.length === 0) return [];
-        queryConditions._id = { $in: candidates };
+        queryConditions._id['$nin'] = opponentsPlayed;
     }
 
-    // LEVEL LOGIC
     const levelConditions: any[] = [];
-    if (currentLevel === 1) {
-      // Level 1: Open to fresh players or those who haven't started THIS tournament
-      // Or explicitly those at level 1 of this tournament.
-      // Logic handled in loop below via stale check + defaulting
-    } else {
-      // Higher levels: Must have started and be at/above level
+    if (currentLevel > 1) {
       levelConditions.push({
         tournamentProgress: {
           $elemMatch: {
@@ -265,55 +296,66 @@ async function findTournamentOpponents(
           },
         },
       });
-    }
-    
-    if (levelConditions.length > 0) {
+      if (levelConditions.length > 0) {
         queryConditions.$or = levelConditions;
+      }
     }
 
-    // Increase limit slightly to verify candidate states
-    const eligibleOpponentsRaw = await UserModel.find(queryConditions)
+    let eligibleOpponentsRaw = await UserModel.find(queryConditions)
       .select('_id username avatar balance isAI tournamentProgress')
-      .limit(20) 
+      .limit(10) 
       .lean();
+
+    if (eligibleOpponentsRaw.length === 0 && !targetOpponentId && allowAIUsers) {
+        console.log(`[Tournament] No humans found. Falling back to AI search for Level ${currentLevel}`);
+        
+        const aiQueryConditions: any = {
+            isAI: true,
+            balance: { $gte: requiredCredits }
+        };
+
+        if (opponentsPlayed.length > 0) {
+            aiQueryConditions._id = { $nin: opponentsPlayed };
+        }
+
+        eligibleOpponentsRaw = await UserModel.find(aiQueryConditions)
+            .select('_id username avatar balance isAI tournamentProgress')
+            .limit(10)
+            .lean();
+            
+        eligibleOpponentsRaw = eligibleOpponentsRaw.sort(() => 0.5 - Math.random());
+    }
 
     const processedOpponents: any[] = [];
     const now = Date.now();
 
     for (const opponent of eligibleOpponentsRaw) {
-        if (!allowAIUsers && opponent.isAI) continue;
-
         const tp = opponent.tournamentProgress?.find(
             (t: any) => t.tournamentId.toString() === tournamentId
         );
         
         let effectiveLevel = tp?.currentLevel || 0;
         
-        // 🛡️ STALE PROGRESS CHECK
-        if (tp) {
+        if (tp && !opponent.isAI) {
             const updatedAt = tp.updatedAt ? new Date(tp.updatedAt).getTime() : 0;
             const timeDiff = now - updatedAt;
             const ONE_MINUTE = 60 * 1000;
 
-            if (timeDiff > ONE_MINUTE) {
-                if (effectiveLevel <= 1) {
-                    UserModel.updateOne(
-                        { _id: opponent._id },
-                        { $pull: { tournamentProgress: { tournamentId: tournamentId } } }
-                    ).exec().catch(err => console.error(`[TournamentDebug] Failed to clear stale progress: ${err.message}`));
-                    effectiveLevel = 0; 
-                } else {
-                    // For levels > 1, we "Reserve it"
-                }
+            if (timeDiff > ONE_MINUTE && effectiveLevel <= 1) {
+                UserModel.updateOne(
+                    { _id: opponent._id },
+                    { $pull: { tournamentProgress: { tournamentId: tournamentId } } }
+                ).exec().catch(err => console.error(`[TournamentDebug] Failed to clear stale progress: ${err.message}`));
+                effectiveLevel = 0; 
             }
+        } else if (opponent.isAI) {
+            effectiveLevel = currentLevel; 
         }
 
         let isMatch = false;
         if (currentLevel === 1) {
-            // Level 0 or 1 is acceptable for a Level 1 match
             if (effectiveLevel <= 1) isMatch = true;
         } else {
-            // Must match level requirement
             if (effectiveLevel >= currentLevel) isMatch = true;
         }
 
@@ -329,7 +371,6 @@ async function findTournamentOpponents(
         }
     }
 
-    // Limit final result
     return processedOpponents.slice(0, 10);
 
   } catch (error) {
@@ -337,6 +378,85 @@ async function findTournamentOpponents(
     return [];
   }
 }
+
+/**
+ * Shared Internal Logic for Processing Tournament Acceptance
+ */
+const processTournamentAcceptanceInternal = async (
+    requestId: string,
+    accepted: boolean,
+    models: GameModels
+) => {
+    const { User, Tournament } = models;
+    const request = pendingRequests.get(requestId);
+
+    if (!request) return; 
+    if (request.timeout) clearTimeout(request.timeout);
+
+    try {
+        if (!accepted) {
+            pendingRequests.delete(requestId);
+            const requesterClient = clients.get(request.user._id);
+            if (requesterClient) {
+                requesterClient.ws.send(JSON.stringify({
+                    type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+                    data: { requestId, opponent: request.opponent, message: `${request.opponent.username} declined` },
+                }));
+            }
+            return;
+        }
+
+        // ✅ FIX: Use centralized cancelBroadcast to ensure race conditions are handled
+        if (request.broadcastId) {
+             const broadcast = broadcastRequests.get(request.broadcastId);
+             // If broadcast exists and is already completed, another request won the race
+             if (broadcast && broadcast.isCompleted) return;
+             
+             // Cancel the broadcast and other requests, but keep THIS request active for processing
+             cancelBroadcast(request.broadcastId, requestId);
+        }
+
+        // Remove from pending map now that we are processing
+        pendingRequests.delete(requestId);
+
+        const requesterData = await getUserWithTournamentData(request.user._id, User);
+        const opponentData = await getUserWithTournamentData(request.opponent._id, User);
+
+        if (!requesterData || !opponentData) return;
+
+        const tournament = await getTournamentById(request.tournamentId, Tournament);
+        if (!tournament) return;
+
+        if (!validateUserEligibility(requesterData, tournament).eligible || 
+            !validateUserEligibility(opponentData, tournament).eligible) {
+             return;
+        }
+
+        // Notify Players
+        const requesterClient = clients.get(request.user._id);
+        
+        if (requesterClient) {
+            requesterClient.ws.send(JSON.stringify({
+                type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
+                data: { requestId, opponent: request.opponent, tournamentId: request.tournamentId, stake: request.stake, gameType: GAME_TYPES.TOURNAMENT },
+            }));
+        }
+
+        if (!request.opponent.isAI) {
+             const opponentClient = clients.get(request.opponent._id);
+             if (opponentClient) {
+                opponentClient.ws.send(JSON.stringify({
+                    type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
+                    data: { requestId, opponent: request.user, tournamentId: request.tournamentId, stake: tournament.stake, gameType: GAME_TYPES.TOURNAMENT },
+                }));
+             }
+        }
+
+    } catch (error) {
+        console.error('Error handling tournament acceptance internal:', error);
+    }
+}
+
 
 /**
  * Send tournament game requests
@@ -352,21 +472,12 @@ async function sendTournamentRequestsToAll(
   const broadcastId = generateId();
   const sentRequestIds: string[] = [];
   
-  // Timeout increased to 20s
   const REQUEST_TIMEOUT = 20000;
 
   for (const opponent of eligibleOpponents) {
     try {
       const requestId = generateId();
-      const expiresAt = Date.now() + REQUEST_TIMEOUT;
-
-      // Strict No-AI Logic
-      if (opponent.isAI) {
-        console.log(`[TournamentDebug] Skipping AI opponent ${opponent.username}`);
-        continue;
-      }
-
-      // Human Logic
+      
       const expiryTimeout = setTimeout(() => {
         pendingRequests.delete(requestId);
       }, REQUEST_TIMEOUT);
@@ -381,84 +492,108 @@ async function sendTournamentRequestsToAll(
         timeout: expiryTimeout,
         broadcastId,
       });
+      
+      sentRequestIds.push(requestId);
 
-      // 1. WebSocket Send (Online Only)
-      const opponentClient = clients.get(opponent._id);
-      if (opponentClient) {
-        opponentClient.ws.send(
-          JSON.stringify({
-            type: WebSocketMessageType.GAME_REQUEST,
-            data: {
-              requestId,
-              tournamentId: tournament._id,
-              tournamentName: tournament.name,
-              matchFormat: tournament.matchFormat,
-              requiredCredits: (tournament.stake.amount || 0) + (tournament.stake.charge || 0),
-              user: { _id: user._id, username: user.username, avatar: user.avatar },
-              opponent: { _id: opponent._id, username: opponent.username, avatar: opponent.avatar },
-              stake: tournament.stake,
-              gameType: GAME_TYPES.TOURNAMENT,
-              expiresAt,
-            },
-          }),
-        );
-        sentRequestIds.push(requestId);
+      if (opponent.isAI) {
+          const reactionDelay = Math.floor(Math.random() * 3000) + 2000;
+          
+          setTimeout(async () => {
+             if (pendingRequests.has(requestId)) {
+                 await processTournamentAcceptanceInternal(requestId, true, models);
+             }
+          }, reactionDelay);
+
       } else {
-        console.log(`[TournamentDebug] Opponent ${opponent.username} is OFFLINE. Sending Push.`);
-      }
+          const opponentClient = clients.get(opponent._id);
+          if (opponentClient) {
+            opponentClient.ws.send(
+              JSON.stringify({
+                type: WebSocketMessageType.GAME_REQUEST,
+                data: {
+                  requestId,
+                  tournamentId: tournament._id,
+                  tournamentName: tournament.name,
+                  matchFormat: tournament.matchFormat,
+                  requiredCredits: (tournament.stake.amount || 0) + (tournament.stake.charge || 0),
+                  user: { _id: user._id, username: user.username, avatar: user.avatar },
+                  opponent: { _id: opponent._id, username: opponent.username, avatar: opponent.avatar },
+                  stake: tournament.stake,
+                  gameType: GAME_TYPES.TOURNAMENT,
+                  expiresAt: Date.now() + REQUEST_TIMEOUT,
+                },
+              }),
+            );
+          }
 
-      // 2. Push Notification (Online & Offline)
-      await sendGameRequestNotification({
-        _id: opponent._id, // Target the Opponent
-        requestId,
-        stake: tournament.stake,
-        tournamentId: tournament._id,
-        gameType: GAME_TYPES.TOURNAMENT,
-        bestOf: tournament.matchFormat,
-        hostName: user.username, 
-        isBattle: true 
-      }, UserModel);
+          await sendGameRequestNotification({
+            _id: opponent._id, 
+            requestId,
+            stake: tournament.stake,
+            tournamentId: tournament._id,
+            gameType: GAME_TYPES.TOURNAMENT,
+            bestOf: tournament.matchFormat,
+            hostName: user.username, 
+            isBattle: true 
+          }, UserModel);
+      }
 
     } catch (error) {
       console.error(`Error sending request to ${opponent._id}:`, error);
     }
   }
 
-  // Broadcast timeout
+  // Broadcast timeout (Overall max wait)
   const broadcastTimeout = setTimeout(async () => {
     const broadcast = broadcastRequests.get(broadcastId);
-    if (broadcast && !broadcast.isCompleted) {
-      broadcast.isCompleted = true;
-      broadcastRequests.delete(broadcastId);
+    
+    // ✅ FIX: Fail-safe check. 
+    // If the timeout fires, but the broadcast is missing (already cleaned) 
+    // OR it is marked completed, do nothing.
+    if (!broadcast || broadcast.isCompleted) return;
 
-      broadcast.sentRequestIds.forEach((reqId) => {
-        const req = pendingRequests.get(reqId);
-        if (req) {
-          if (req.timeout) clearTimeout(req.timeout);
-          pendingRequests.delete(reqId);
-          const opponentClient = clients.get(req.opponent._id);
-          if (opponentClient) {
-            opponentClient.ws.send(JSON.stringify({
-              type: 'GAME_REQUEST_CANCELLED',
-              data: { requestId: reqId, reason: 'Request timed out' },
-            }));
-          }
-        }
-      });
-
-      if (isTargeted) {
-        const requesterClient = clients.get(user._id);
-        if (requesterClient) {
-          requesterClient.ws.send(JSON.stringify({
-            type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-            data: { message: 'Opponent did not respond in time.', tournamentId: tournament._id },
-          }));
-        }
-        return; 
-      }
-      // No AI Fallback
+    // ✅ CRITICAL FIX: Double check if user is ALREADY in a game.
+    // If they are in a game, it means a request was accepted but maybe the timeout wasn't cleared 
+    // fast enough due to event loop lag. In this case, DO NOT send an error.
+    if (playerGameMap.has(user._id)) {
+        console.log(`[Tournament] Broadcast timeout fired but user ${user._id} is already in game. Ignoring.`);
+        broadcast.isCompleted = true;
+        broadcastRequests.delete(broadcastId);
+        return;
     }
-  }, 19000); // Slightly less than individual timeout to clean up broadcast map
+
+    broadcast.isCompleted = true;
+    broadcastRequests.delete(broadcastId);
+
+    // Cancel all associated requests
+    broadcast.sentRequestIds.forEach((reqId) => {
+      const req = pendingRequests.get(reqId);
+      if (req) {
+        if (req.timeout) clearTimeout(req.timeout);
+        pendingRequests.delete(reqId);
+        
+        if (!req.opponent.isAI) {
+            const opponentClient = clients.get(req.opponent._id);
+            if (opponentClient) {
+              opponentClient.ws.send(JSON.stringify({
+                type: 'GAME_REQUEST_CANCELLED',
+                data: { requestId: reqId, reason: 'Request timed out' },
+              }));
+            }
+        }
+      }
+    });
+
+    if (isTargeted) {
+      const requesterClient = clients.get(user._id);
+      if (requesterClient) {
+        requesterClient.ws.send(JSON.stringify({
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+          data: { message: 'Opponent did not respond in time.', tournamentId: tournament._id },
+        }));
+      }
+    }
+  }, 19000); 
 
   broadcastRequests.set(broadcastId, {
     requesterId: user._id,
@@ -471,9 +606,6 @@ async function sendTournamentRequestsToAll(
   return { broadcastId, sentRequestIds };
 }
 
-/**
- * Handle Tournament Request
- */
 export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   if (!ws.db) return sendError(ws, "Internal Error: Database context missing");
   const { User, Tournament, Prize, AppVersion, GameSession } = ws.db;
@@ -554,90 +686,10 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   }
 };
 
-/**
- * Handle tournament acceptance
- */
 export const handleTournamentAcceptance = async ({ ws, data }: WsRequestProps) => {
   const { requestId, accepted } = data;
-  const request = pendingRequests.get(requestId);
-
-  if (!request) return sendError(ws, 'Request expired or not found');
-  if (request.timeout) clearTimeout(request.timeout);
-
-  try {
-    if (!accepted) {
-      pendingRequests.delete(requestId);
-      const requesterClient = clients.get(request.user._id);
-      if (requesterClient) {
-        requesterClient.ws.send(JSON.stringify({
-          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-          data: { requestId, opponent: request.opponent, message: `${request.opponent.username} declined` },
-        }));
-      }
-      return;
-    }
-
-    pendingRequests.delete(requestId);
-
-    const broadcast = request.broadcastId ? broadcastRequests.get(request.broadcastId) : null;
-    if (broadcast && broadcast.isCompleted) return sendError(ws, 'Tournament request no longer available');
-
-    if (broadcast) {
-      broadcast.isCompleted = true;
-      clearTimeout(broadcast.timeout);
-      broadcast.sentRequestIds.forEach((reqId) => {
-        if (reqId !== requestId) {
-          const otherReq = pendingRequests.get(reqId);
-          if (otherReq) {
-            if (otherReq.timeout) clearTimeout(otherReq.timeout);
-            pendingRequests.delete(reqId);
-            const otherClient = clients.get(otherReq.opponent._id);
-            if (otherClient) {
-              otherClient.ws.send(JSON.stringify({
-                type: 'GAME_REQUEST_CANCELLED',
-                data: { requestId: reqId, reason: 'Matched with another player' },
-              }));
-            }
-          }
-        }
-      });
-      broadcastRequests.delete(request.broadcastId);
-    }
-
-    if (!ws.db) return sendError(ws, "Internal Error");
-    const { User, Tournament } = ws.db;
-
-    const requesterData = await getUserWithTournamentData(request.user._id, User);
-    const opponentData = await getUserWithTournamentData(request.opponent._id, User);
-
-    if (!requesterData || !opponentData) return sendError(ws, 'Player data not found');
-
-    const tournament = await getTournamentById(request.tournamentId, Tournament);
-    if (!tournament) return sendError(ws, 'Tournament unavailable');
-
-    if (!validateUserEligibility(requesterData, tournament).eligible || 
-        !validateUserEligibility(opponentData, tournament).eligible) {
-      return sendError(ws, 'Eligibility check failed');
-    }
-
-    const requesterClient = clients.get(request.user._id);
-    if (requesterClient) {
-      requesterClient.ws.send(JSON.stringify({
-        type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-        data: { requestId, opponent: request.opponent, tournamentId: request.tournamentId, stake: request.stake, gameType: GAME_TYPES.TOURNAMENT },
-      }));
-    }
-
-    ws.send(JSON.stringify({
-      type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-      data: { requestId, opponent: request.user, tournamentId: request.tournamentId, stake: tournament.stake, gameType: GAME_TYPES.TOURNAMENT },
-    }));
-
-  } catch (error) {
-    console.error('Error handling tournament acceptance:', error);
-    if (request?.timeout) clearTimeout(request.timeout);
-    sendError(ws, 'Failed to process acceptance');
-  }
+  if (!ws.db) return sendError(ws, "Internal Error");
+  await processTournamentAcceptanceInternal(requestId, accepted, ws.db);
 };
 
 export const getUserActiveBroadcasts = (userId: string): BroadcastRequest[] => {

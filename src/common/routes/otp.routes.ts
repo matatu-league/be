@@ -75,9 +75,9 @@ const ensureUserExists = async (
     const validationRes = await validatePhone(msisdn);
 
     if (!validationRes.success || !validationRes.customer_name) {
-       // Decide: Do we block creation if validation fails? 
-       // For now, we will throw an error as the name is required for the new username logic.
-       throw new Error("Validation Failed: Could not verify identity.");
+      // Decide: Do we block creation if validation fails?
+      // For now, we will throw an error as the name is required for the new username logic.
+      throw new Error('Validation Failed: Could not verify identity.');
     }
 
     const realName = validationRes.customer_name;
@@ -85,7 +85,9 @@ const ensureUserExists = async (
     // 2. Check if this Real Name already exists in the system (Unique Constraint)
     const existingNameUser = await UserModel.findOne({ names: realName });
     if (existingNameUser) {
-      throw new Error(`The name "${realName}" is already linked to another account.`);
+      throw new Error(
+        `The name "${realName}" is already linked to another account.`,
+      );
     }
 
     // 3. Generate Username from First Name
@@ -94,7 +96,7 @@ const ensureUserExists = async (
 
     // Keep it lowercase
     let baseUsername = rawFirstName.toLowerCase();
-    
+
     // Ensure username is unique (in case there are two Ronalds)
     let finalUsername = baseUsername;
     let counter = 1;
@@ -103,7 +105,7 @@ const ensureUserExists = async (
     }
 
     const newAccountId = generateAccountId();
-    
+
     user = await UserModel.create({
       accountId: newAccountId,
       uid: Date.now().toString(),
@@ -179,11 +181,11 @@ router.post('/send', async (req, res) => {
 
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
 
-    if (!normalizedPhone.startsWith('07') || normalizedPhone.length !== 10) {
+    if (!/^(02|03|07)\d{8}$/.test(normalizedPhone)) {
       return res.status(400).json({
         success: false,
         message:
-          'Invalid phone number format. Must be a valid Ugandan number (07XXXXXXXX)',
+          'Invalid phone number format.',
       });
     }
 
@@ -196,7 +198,6 @@ router.post('/send', async (req, res) => {
         existingDeviceUser &&
         existingDeviceUser.phoneNumber !== normalizedPhone
       ) {
-
         // Get full data for the bound user to allow "Continue as..."
         const boundUserData = await getUserData(
           existingDeviceUser,
@@ -278,33 +279,32 @@ router.post('/send', async (req, res) => {
 
       try {
         const validationRes = await validatePhone(msisdn);
-        
+
         if (!validationRes.success || !validationRes.customer_name) {
           // If we can't validate the name, we probably shouldn't allow account creation
           return res.status(400).json({
             success: false,
-            message: 'Identity verification failed. Please check the number.'
+            message: 'Identity verification failed. Please check the number.',
           });
         }
 
         const realName = validationRes.customer_name;
-        
+
         // Check for duplicate names
         const duplicateNameUser = await User.findOne({ names: realName });
         if (duplicateNameUser) {
-           return res.status(400).json({
+          return res.status(400).json({
             success: false,
-            message: `The name "${realName}" is already linked to another account.`
+            message: `The name "${realName}" is already linked to another account.`,
           });
         }
-
       } catch (valErr) {
         console.error('Pre-OTP Validation Error:', valErr);
-        // Fallback: If validation service is down, maybe allow OTP but fail at creation? 
+        // Fallback: If validation service is down, maybe allow OTP but fail at creation?
         // Or fail safe here. Failing safe prevents bad data.
         return res.status(500).json({
           success: false,
-          message: 'Unable to verify identity at this time.'
+          message: 'Unable to verify identity at this time.',
         });
       }
     }
@@ -436,7 +436,6 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
         bonusAmount: bonusResult.bonusAmount || 0,
         bonusExpired: bonusResult.bonusExpired || false,
       });
-
     } catch (creationError: any) {
       // Handle the "Name already exists" or validation errors here
       console.error('Account creation failed:', creationError.message);
@@ -445,7 +444,6 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
         message: creationError.message || 'Account creation failed.',
       });
     }
-
   } catch (error) {
     console.error('OTP Verify Error:', error);
     return res.status(500).json({

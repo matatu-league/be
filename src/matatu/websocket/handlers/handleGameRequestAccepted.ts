@@ -4,12 +4,7 @@ import { encryptJSON } from '../../utils';
 import { initializeDeck } from '../../utils/cardUtils';
 import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
-
-export const GAME_TYPES = {
-  NORMAL: 'NORMAL',
-  TOURNAMENT: 'TOURNAMENT',
-  BATTLE: 'BATTLE',
-};
+import { cancelBroadcast, GAME_TYPES } from './tournaments'; // ✅ Import shared cleanup helper
 
 interface HandleGameRequestAcceptedProps {
   ws: any;
@@ -30,7 +25,6 @@ export const handleGameRequestAccepted = async ({
     return;
   }
   
-  // FIX: Rename 'User' to 'UserModel' to avoid "ReferenceError" with imported User model
   const { User: UserModel, GameSession } = ws.db;
 
   const request = pendingRequests.get(requestId);
@@ -51,6 +45,15 @@ export const handleGameRequestAccepted = async ({
   if (request.timeout) {
     clearTimeout(request.timeout);
   }
+  
+  // ✅ REVOKE BROADCAST IMMEDIATELY
+  // We do this BEFORE removing the request from memory entirely, so we have access to the ID.
+  // And we do it before DB calls to ensure the race condition against the 19s timer is won ASAP.
+  if (request.gameType === GAME_TYPES.TOURNAMENT && request.broadcastId) {
+    cancelBroadcast(request.broadcastId, requestId);
+  }
+
+  // Now safe to remove from pending map
   pendingRequests.delete(requestId);
 
   try {
@@ -59,11 +62,11 @@ export const handleGameRequestAccepted = async ({
     // 3. ID SANITIZATION (Strict String Conversion)
     const userId = String(user._id);
     const opponentId = String(opponent._id);
+
     // ==========================================
     // CRITICAL: BALANCE CHECK
     // ==========================================
     
-    // Use UserModel (the aliased const) here
     const [dbUser, dbOpponent] = await Promise.all([
       UserModel.findOne({ _id: userId }).lean(),
       UserModel.findOne({ _id: opponentId }).lean(),
@@ -235,14 +238,14 @@ export const handleGameRequestAccepted = async ({
       ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Tournament ID is required' }));
       return;
     }
-    // Pass explicit strings AND MODELS to deck initializer
+
     const { gameState } = await initializeDeck({
       user: { ...dbUser, _id: dbUserId }, 
       opponent: { ...dbOpponent, _id: dbOpponentId },
       stake: stake,
       gameType,
       tournamentId: request.tournamentId,
-      models: ws.db, // ✅ FIX: Pass the DB models object
+      models: ws.db,
     });
 
     playerGameMap.set(dbUserId, gameState.gameId);
@@ -263,11 +266,11 @@ export const handleGameRequestAccepted = async ({
 
     fromPlayer.ws.send(JSON.stringify(response));
     toPlayer.ws.send(JSON.stringify(response));
+
     // ==========================================
     // TOURNAMENT UPDATES
     // ==========================================
     if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
-      // Use UserModel (aliased) here
       await Promise.all([
         UserModel.updateOne(
           {
@@ -293,34 +296,7 @@ export const handleGameRequestAccepted = async ({
         ),
       ]);
 
-      // Revoke other pending requests
-      for (const [key, val] of pendingRequests.entries()) {
-        if (key === requestId) continue;
-
-        if (
-          val.gameType === GAME_TYPES.TOURNAMENT &&
-          val.tournamentId === request.tournamentId &&
-          String(val.user._id) === userId
-        ) {
-          const opponentClient = clients.get(String(val.opponent._id));
-
-          if (opponentClient) {
-            opponentClient.ws.send(
-              JSON.stringify({
-                type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-                message:
-                  'Tournament request revoked: Game accepted by another player',
-                requestId: key,
-              }),
-            );
-          }
-
-          if (val.timeout) {
-            clearTimeout(val.timeout);
-          }
-          pendingRequests.delete(key);
-        }
-      }
+      console.log(`[GAME_ACCEPT] Tournament ${request.tournamentId} - Players matched successfully`);
     }
   } catch (error) {
     console.error(`[GAME_ACCEPT] 💥 CRITICAL ERROR:`, error);

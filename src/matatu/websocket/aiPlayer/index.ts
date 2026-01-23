@@ -26,23 +26,33 @@ const GAME_EXPIRATION_TIME = 30 * 60 * 1000; // 30 minutes
 const INACTIVE_GAME_TIME = 5 * 60 * 1000; // 5 minutes of inactivity
 const GC_INTERVAL = 2 * 60 * 1000; // Run garbage collection every 2 minutes
 
-// Cleanup helper function
+// ----------------------------------------------------------------------
+// 1. CLEANUP & GARBAGE COLLECTION
+// ----------------------------------------------------------------------
+
 const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
   const game = gameStates.get(gameId);
-  if (!game) return;
+  if (!game) {
+    console.warn(`[cleanupGame] ⚠️ Game ${gameId} not found in state map.`);
+    return;
+  }
 
   if (game.waitTimeout) {
     clearTimeout(game.waitTimeout);
   }
 
+  // Remove players from the map
   Object.keys(game.players).forEach((playerId) => {
-    playerGameMap.delete(playerId);
+    // Only remove if they are still mapped to THIS game
+    if (playerGameMap.get(playerId) === gameId) {
+      playerGameMap.delete(playerId);
+    }
   });
 
   gameStates.delete(gameId);
+  console.log(`[cleanupGame] 🧹 Game ${gameId} cleaned up. Reason: ${reason}`);
 };
 
-// Check if game is expired or inactive
 const isGameExpired = (game: any): { expired: boolean; reason?: string } => {
   if (!game) return { expired: true, reason: 'game not found' };
 
@@ -71,28 +81,21 @@ const isGameExpired = (game: any): { expired: boolean; reason?: string } => {
   return { expired: false };
 };
 
-// Garbage collection function
 export const runGameGarbageCollection = () => {
-  const now = Date.now();
   let cleanedCount = 0;
-
   for (const [gameId, game] of gameStates.entries()) {
     const { expired, reason } = isGameExpired(game);
-
     if (expired) {
       cleanupGame(gameId, reason);
       cleanedCount++;
     }
   }
-
 };
 
 let gcInterval: NodeJS.Timeout | null = null;
 
 export const startGarbageCollection = () => {
-  if (gcInterval) {
-    clearInterval(gcInterval);
-  }
+  if (gcInterval) clearInterval(gcInterval);
   gcInterval = setInterval(runGameGarbageCollection, GC_INTERVAL);
 };
 
@@ -103,57 +106,65 @@ export const stopGarbageCollection = () => {
   }
 };
 
+// ----------------------------------------------------------------------
+// 2. AI MOVEMENT LOGIC
+// ----------------------------------------------------------------------
+
 export const manageAIMove = async ({ data }) => {
-  const gameState = gameStates.get(data.gameId);
-  if (!gameState) return;
+  try {
+    const gameState = gameStates.get(data.gameId);
+    if (!gameState) {
+      console.warn(`[manageAIMove] ⚠️ Warning: Game state missing for GameID: ${data.gameId}`);
+      return;
+    }
 
-  const currentPlayer = gameState.players[gameState.currentTurn];
+    const currentPlayer = gameState.players[gameState.currentTurn];
 
-  if (currentPlayer?.isAI && gameState?.status !== 'GAME_OVER') {
-    const delay = 300 + Math.floor(Math.random() * (4000 - 300));
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    // Only proceed if it is actually the AI's turn
+    if (currentPlayer?.isAI && gameState?.status !== 'GAME_OVER') {
+      // Human-like delay
+      const delay = 300 + Math.floor(Math.random() * (4000 - 300));
+      await new Promise((resolve) => setTimeout(resolve, delay));
 
-    const moveData = await handleAIMove(gameState);
-    await handleMove({ data: moveData });
+      // Execute AI Logic
+      const moveData = await handleAIMove(gameState);
+      await handleMove({ data: moveData });
+    }
+  } catch (error) {
+    console.error(`[manageAIMove] ❌ Error executing AI move for GameID: ${data?.gameId}`, error);
   }
 };
+
+// ----------------------------------------------------------------------
+// 3. MAIN HANDLER: AI GAME REQUEST (AUTO-ACCEPT)
+// ----------------------------------------------------------------------
 
 export const handleAIGameRequest = async ({
   ws,
   data,
 }: WsRequestProps): Promise<void> => {
-  // ✅ EXTRACT MODELS FROM WEBSOCKET CONTEXT
+  
+  // 1. VALIDATE DATABASE CONTEXT
   if (!ws.db) {
     console.error("❌ Critical: ws.db is undefined in handleAIGameRequest.");
-    ws.send(JSON.stringify({
-      type: 'ERROR',
-      message: 'Internal Server Error: DB Context missing'
-    }));
-    return;
+    return ws.send(JSON.stringify({ type: 'ERROR', message: 'Internal Server Error: DB Context missing' }));
   }
-  
-  // ✅ Destructure ALL required models (User, GameSession, AND Tournament)
+   
   const { User, GameSession, Tournament } = ws.db;
 
-  // ✅ DB CONNECTION CHECK
   if (User.db.readyState !== 1) {
-    console.error(`❌ DB Not Ready in handleAIGameRequest. State: ${User.db.readyState}`);
-    ws.send(JSON.stringify({
-      type: 'ERROR',
-      message: 'Server Database Unavailable. Please try again.'
-    }));
-    return;
+    console.error(`❌ DB Not Ready. State: ${User.db.readyState}`);
+    return ws.send(JSON.stringify({ type: 'ERROR', message: 'Server Database Unavailable.' }));
   }
 
   const humanPlayerId = String(data.user._id);
   const { gameType, tournamentId } = data;
 
   if (!humanPlayerId) {
-    ws.send(JSON.stringify({ type: 'ERROR', message: 'Player ID required' }));
-    return;
+    return ws.send(JSON.stringify({ type: 'ERROR', message: 'Player ID required' }));
   }
 
-  // Check if player is already in a game
+  // 2. CHECK EXISTING GAMES (Concurrency Safety)
   const existingGameId = playerGameMap.get(humanPlayerId);
 
   if (existingGameId) {
@@ -163,9 +174,10 @@ export const handleAIGameRequest = async ({
       const { expired, reason } = isGameExpired(existingGame);
 
       if (expired) {
-        console.log(`Cleaning up expired game ${existingGameId} for player ${humanPlayerId}: ${reason}`);
+        // Clean up stale game and allow new one
         cleanupGame(existingGameId, reason);
       } else {
+        // 🚨 QUEUE LOGIC: If user is busy, queue the AI request
         if (gameType === 'TOURNAMENT') {
           const requestId = generateId();
 
@@ -197,7 +209,7 @@ export const handleAIGameRequest = async ({
           ws.send(
             JSON.stringify({
               type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-              message: 'Tournament game request registered. Will start after current game completes.',
+              message: 'Tournament game queued. Will start after current game.',
               data: {
                 requestId,
                 tournamentId,
@@ -209,77 +221,69 @@ export const handleAIGameRequest = async ({
           return;
         }
 
-        ws.send(
+        console.warn(`[handleAIGameRequest] ⚠️ User ${humanPlayerId} is busy in GameID: ${existingGameId}`);
+        return ws.send(
           JSON.stringify({
             type: 'ERROR',
             message: 'Already in an active game',
             data: { gameId: existingGameId, gameStatus: existingGame.status },
           }),
         );
-        return;
       }
     } else {
+      // Stale map entry found (no game state), remove it
       playerGameMap.delete(humanPlayerId);
     }
   }
 
-  const missed = missedGameResults.get(humanPlayerId);
-  if (missed) {
-    missedGameResults.delete(humanPlayerId);
-  }
+  // Clean up missed results (User is starting new game, so clear "missed" flags)
+  missedGameResults.delete(humanPlayerId);
 
+  // 3. VALIDATE STAKES
   if (gameType === 'TOURNAMENT') {
     if (!tournamentId || !data.stake || data.stake.amount < 0) {
-      ws.send(JSON.stringify({ type: 'ERROR', message: 'Invalid tournament data' }));
-      return;
+      return ws.send(JSON.stringify({ type: 'ERROR', message: 'Invalid tournament data' }));
     }
   }
 
   const stake: GameStake = data.stake;
   if (!stake) {
-    ws.send(JSON.stringify({ type: 'ERROR', message: 'Stake is required' }));
-    return;
+    return ws.send(JSON.stringify({ type: 'ERROR', message: 'Stake is required' }));
   }
 
   let requiredAmount = stake.amount;
 
   try {
-    // ✅ Safe User Fetch (using injected model)
+    // 4. FETCH USER & AI DATA
     const dbUser = await User.findOne({ _id: humanPlayerId }).lean();
-
     if (!dbUser) {
-      ws.send(JSON.stringify({ type: 'ERROR', message: 'User not found in database' }));
-      return;
+      return ws.send(JSON.stringify({ type: 'ERROR', message: 'User not found in database' }));
     }
 
+    // Balance Check
     if (stake.amount > 0) {
       const { charge = 0 } = stake;
       const totalCost = requiredAmount + charge;
       if (dbUser.balance < totalCost) {
-        ws.send(JSON.stringify({
+        return ws.send(JSON.stringify({
           type: 'ERROR',
-          message: `You have insufficient balance to join this ${gameType}`,
+          message: `Insufficient balance for ${gameType}`,
         }));
-        return;
       }
     }
 
     if (!data.opponent._id) {
-      ws.send(JSON.stringify({ type: 'ERROR', message: 'AI user ID is required' }));
-      return;
+      return ws.send(JSON.stringify({ type: 'ERROR', message: 'AI user ID is required' }));
     }
 
     const opponentId = String(data.opponent._id);
-    
-    // ✅ Safe User Fetch (using injected model)
     const dbAIUser = await User.findOne({ _id: opponentId, isAI: true }).lean();
 
     if (!dbAIUser) {
-      ws.send(JSON.stringify({
+      return ws.send(JSON.stringify({
         type: 'ERROR',
-        message: 'Specified AI user not found in database',
+        message: 'Specified AI user not found',
       }));
-      return;
     }
 
     const aiPlayer: PlayerInfo = convertAIUserToPlayerInfo(
@@ -303,42 +307,52 @@ export const handleAIGameRequest = async ({
       stake: { ...stake, amount: requiredAmount },
       gameType,
       tournamentId,
-      // ✅ CRITICAL FIX: Pass models object here so initializeDeck doesn't crash
-      models: { User, Tournament }
+      models: { User, Tournament } // ✅ Pass models for internal use
     };
 
+    // 5. AUTO ACCEPT: INITIALIZE GAME IMMEDIATELY
+    // We do NOT create a pendingRequest. We go straight to Game State.
     const { gameState } = await initializeDeck(gameInitData);
     gameState.lastActionAt = Date.now();
 
+    // 6. LOCK STATE
     playerGameMap.set(humanPlayerInfo._id, gameState.gameId);
     playerGameMap.set(aiPlayer._id, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
 
+    // 7. CRITICAL: CLEANUP OTHER PENDING REQUESTS
+    // Since the AI "Auto Accepted", we must revoke any other pending requests 
+    // involving this user to prevent "Double Games".
     if (gameType === 'TOURNAMENT' && tournamentId) {
-      for (const [key, val] of pendingRequests.entries()) {
+      for (const [reqId, req] of pendingRequests.entries()) {
         if (
-          val.gameType === 'TOURNAMENT' &&
-          val.tournamentId === tournamentId &&
-          String(val.user._id) === humanPlayerInfo._id
+          req.gameType === 'TOURNAMENT' &&
+          req.tournamentId === tournamentId &&
+          String(req.user._id) === humanPlayerInfo._id
         ) {
-          const opponentClient = clients.get(String(val.opponent._id));
-          if (opponentClient) {
-            opponentClient.ws.send(
+          // Notify the OTHER opponent (Human) that this user is now busy
+          const otherOpponentClient = clients.get(String(req.opponent._id));
+          if (otherOpponentClient) {
+            otherOpponentClient.ws.send(
               JSON.stringify({
                 type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-                message: 'Tournament request revoked: Game accepted by another player',
-                requestId: key,
+                message: 'Request revoked: Player matched with AI',
+                requestId: reqId,
+                revoked: true
               }),
             );
           }
-          if (val.timeout) clearTimeout(val.timeout);
-          pendingRequests.delete(key);
+          if (req.timeout) clearTimeout(req.timeout);
+          pendingRequests.delete(reqId);
+          console.log(`[handleAIGameRequest] 🧹 Auto-cleaned pending request ${reqId} because AI game started.`);
         }
       }
     }
 
+    // 8. SEND ACCEPTANCE TO CLIENT
     const { waitTimeout, ...cleanGameState } = gameState;
 
+    // Small delay to simulate "Matching" feel, but state is already locked
     setTimeout(() => {
       ws.send(
         JSON.stringify({
@@ -351,8 +365,9 @@ export const handleAIGameRequest = async ({
         }),
       );
     }, 1000);
+
   } catch (error) {
-    console.error(`Error creating AI game:`, error);
+    console.error(`[handleAIGameRequest] ❌ CRITICAL: Error creating AI game for user ${humanPlayerId}:`, error);
     ws.send(
       JSON.stringify({
         type: 'ERROR',
