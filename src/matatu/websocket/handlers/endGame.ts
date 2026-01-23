@@ -1,4 +1,4 @@
-//// @ts-nocheck
+// @ts-nocheck
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import {
   clients,
