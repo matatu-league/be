@@ -83,7 +83,7 @@ const ensureUserExists = async (
     const realName = validationRes.customer_name;
 
     // 2. Check if this Real Name already exists in the system (Unique Constraint)
-    const existingNameUser = await UserModel.findOne({ customer_name: realName });
+    const existingNameUser = await UserModel.findOne({ names: realName });
     if (existingNameUser) {
       throw new Error(`The name "${realName}" is already linked to another account.`);
     }
@@ -290,7 +290,7 @@ router.post('/send', async (req, res) => {
         const realName = validationRes.customer_name;
         
         // Check for duplicate names
-        const duplicateNameUser = await User.findOne({ customer_name: realName });
+        const duplicateNameUser = await User.findOne({ names: realName });
         if (duplicateNameUser) {
            return res.status(400).json({
             success: false,

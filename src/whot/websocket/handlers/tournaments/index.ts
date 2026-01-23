@@ -275,9 +275,6 @@ async function findTournamentOpponents(
     }
 
     if (usersNotInGame.length === 0) {
-      // If no online humans, we return empty.
-      // The logic in handleTournamentRequest will proceed to call sendTournamentRequestsToAll with empty list
-      // which triggers the AI fallback timer.
       return [];
     }
 
@@ -374,7 +371,7 @@ async function findTournamentOpponents(
 
 /**
  * Send tournament game requests to ALL eligible opponents
- * Includes AI Fallback (Waits 9 seconds)
+ * Includes AI Fallback
  */
 async function sendTournamentRequestsToAll(
   user: UserWithTournamentData,
@@ -388,19 +385,43 @@ async function sendTournamentRequestsToAll(
   const sentRequestIds: string[] = [];
   const requiredCredits = (tournament.stake.amount || 0) + (tournament.stake.charge || 0);
 
-  // 1. Send requests ONLY to Human players first
   for (const opponent of eligibleOpponents) {
     try {
-      // SKIP AI here. We don't want to start AI game immediately.
-      // We wait for the timeout to handle AI.
-      if (opponent.isAI) continue;
-
       const requestId = generateId();
-      const expiresAt = Date.now() + 9000; // Match the timeout duration
+      const expiresAt = Date.now() + 10000;
 
+      // 🟢 Special case: AI player
+      if (allowAIUsers && opponent.isAI) {
+        const requesterClient = clients.get(user._id);
+        if (!requesterClient) {
+          console.error(`No WebSocket found for requester ${user._id}`);
+          continue;
+        }
+
+        // ✅ Inject ws.db implicitly by using the ws object which has it attached
+        // or ensure handleAIGameRequest extracts it from ws
+        await handleAIGameRequest({
+          ws: requesterClient.ws,
+          data: {
+            requestId,
+            user: { _id: user._id, username: user.username, avatar: user.avatar },
+            opponent: { _id: opponent._id, username: opponent.username, avatar: opponent.avatar },
+            stake: tournament.stake,
+            expiresAt,
+            tournamentId: tournament._id,
+            gameType: GAME_TYPES.TOURNAMENT,
+          },
+        });
+
+        console.log(`AI request handled directly for ${opponent.username} (${requestId})`);
+        sentRequestIds.push(requestId);
+        continue;
+      }
+
+      // 🟡 Normal flow: Human opponent
       const expiryTimeout = setTimeout(() => {
         pendingRequests.delete(requestId);
-      }, 9000);
+      }, 10000);
 
       pendingRequests.set(requestId, {
         user: user as any,
@@ -450,16 +471,17 @@ async function sendTournamentRequestsToAll(
     }
   }
 
-  // 2. ⏳ Broadcast timeout (9s) - Triggers AI Fallback
+  // ⏳ Broadcast timeout with AI Fallback
   const broadcastTimeout = setTimeout(async () => {
     const broadcast = broadcastRequests.get(broadcastId);
 
     if (broadcast && !broadcast.isCompleted) {
+      console.log(`No human response for ${user.username} in 9s. Falling back to AI.`);
 
       broadcast.isCompleted = true;
       broadcastRequests.delete(broadcastId);
 
-      // Cancel pending human requests
+      // Cancel pending
       broadcast.sentRequestIds.forEach((reqId) => {
         const req = pendingRequests.get(reqId);
         if (req) {
@@ -476,53 +498,47 @@ async function sendTournamentRequestsToAll(
         }
       });
 
-      // 🤖 Fallback to AI (Wait 9s logic)
-      if (allowAIUsers) {
-        try {
-          // ✅ Use injected UserModel to find a bot
-          const aiUser = await UserModel.findOne({ isAI: true }).select('_id username avatar balance isAI').lean();
+      // Fallback to AI
+      try {
+        // ✅ Use injected UserModel
+        const aiUser = await UserModel.findOne({ isAI: true }).select('_id username avatar balance isAI').lean();
 
-          if (aiUser) {
-            const requesterClient = clients.get(user._id);
-            if (requesterClient) {
-              requesterClient.ws.send(JSON.stringify({
-                type: 'TOURNAMENT_OPPONENT_NOT_FOUND_SWITCHING_TO_AI',
-                data: { message: 'Matching with AI...' },
-              }));
+        if (aiUser) {
+          const requesterClient = clients.get(user._id);
+          if (requesterClient) {
+            requesterClient.ws.send(JSON.stringify({
+              type: 'TOURNAMENT_OPPONENT_NOT_FOUND_SWITCHING_TO_AI',
+              data: { message: 'Matching with AI...' },
+            }));
 
-              const aiRequestId = generateId();
-              // Pass db context implicitly via ws or models if handleAIGameRequest supports it
-              await handleAIGameRequest({
-                ws: requesterClient.ws,
-                data: {
-                  requestId: aiRequestId,
-                  user: { _id: user._id, username: user.username, avatar: user.avatar },
-                  opponent: { _id: aiUser._id.toString(), username: aiUser.username, avatar: aiUser.avatar },
-                  stake: tournament.stake,
-                  expiresAt: Date.now() + 10000,
-                  tournamentId: tournament._id,
-                  gameType: GAME_TYPES.TOURNAMENT,
-                },
-              });
-              
-              return; // Exit after successful AI match
-            }
+            const aiRequestId = generateId();
+            await handleAIGameRequest({
+              ws: requesterClient.ws,
+              data: {
+                requestId: aiRequestId,
+                user: { _id: user._id, username: user.username, avatar: user.avatar },
+                opponent: { _id: aiUser._id.toString(), username: aiUser.username, avatar: aiUser.avatar },
+                stake: tournament.stake,
+                expiresAt: Date.now() + 10000,
+                tournamentId: tournament._id,
+                gameType: GAME_TYPES.TOURNAMENT,
+              },
+            });
           }
-        } catch (err) {
-          console.error('Error in AI fallback:', err);
+        } else {
+          const requesterClient = clients.get(user._id);
+          if (requesterClient) {
+            requesterClient.ws.send(JSON.stringify({
+              type: WebSocketMessageType.TOURNAMENT_NO_OPPONENTS_FOUND,
+              data: { message: 'No opponents accepted', tournamentId: tournament._id },
+            }));
+          }
         }
-      }
-
-      // If AI disabled or failed
-      const requesterClient = clients.get(user._id);
-      if (requesterClient) {
-        requesterClient.ws.send(JSON.stringify({
-          type: WebSocketMessageType.TOURNAMENT_NO_OPPONENTS_FOUND,
-          data: { message: 'No opponents accepted', tournamentId: tournament._id },
-        }));
+      } catch (err) {
+        console.error('Error in AI fallback:', err);
       }
     }
-  }, 9000); // 9 Seconds Wait
+  }, 9000);
 
   broadcastRequests.set(broadcastId, {
     requesterId: user._id,
@@ -590,11 +606,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       targetOpponentId
     );
 
-    // 🛑 LOGIC UPDATE: 
-    // If no opponents found BUT AI is allowed, we proceed to sendTournamentRequestsToAll
-    // (with an empty list) so the timeout can trigger the AI fallback.
-    // If AI is NOT allowed, we return error as before.
-    if (eligibleOpponents.length === 0 && !allowAIUsers) {
+    if (eligibleOpponents.length === 0) {
       const msg = targetOpponentId
         ? 'Selected opponent unavailable.'
         : 'No eligible opponents found.';
@@ -610,7 +622,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       }));
     }
 
-    // Send Requests (or start 9s timer if list is empty)
+    // Send Requests
     const { broadcastId, sentRequestIds } = await sendTournamentRequestsToAll(
       userWithData,
       eligibleOpponents,
@@ -618,32 +630,20 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       models // ✅ Pass Models object
     );
 
-    // If we sent requests, notify user. 
-    // If no requests were sent (because we are waiting for AI), we notify 'Searching...'
-    if (sentRequestIds.length > 0) {
-      ws.send(JSON.stringify({
-        type: 'TOURNAMENT_REQUESTS_SENT',
-        data: {
-          message: `Requests sent to ${sentRequestIds.length} opponents`,
-          tournamentId: tournament._id,
-          tournamentName: tournament.name,
-          opponentsCount: sentRequestIds.length,
-          broadcastId
-        },
-      }));
-    } else if (allowAIUsers) {
-      // Notify user we are searching (waiting the 9s)
-      ws.send(JSON.stringify({
-        type: 'TOURNAMENT_SEARCHING_OPPONENTS',
-        data: {
-          message: `Searching for opponents...`,
-          tournamentId: tournament._id,
-          broadcastId
-        },
-      }));
-    } else {
-       return sendError(ws, 'Failed to send requests');
+    if (sentRequestIds.length === 0) {
+      return sendError(ws, 'Failed to send requests');
     }
+
+    ws.send(JSON.stringify({
+      type: 'TOURNAMENT_REQUESTS_SENT',
+      data: {
+        message: `Requests sent to ${sentRequestIds.length} opponents`,
+        tournamentId: tournament._id,
+        tournamentName: tournament.name,
+        opponentsCount: sentRequestIds.length,
+        broadcastId
+      },
+    }));
 
   } catch (error) {
     console.error('Error handling tournament request:', error);

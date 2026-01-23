@@ -273,7 +273,7 @@ export const handleNearbyPlayers = async (
     if (!userWithTournament) throw new Error('User not found');
 
     // 3.1 🔍 VALIDATE USER NAME
-    if (!userWithTournament.customer_name && userWithTournament.phoneNumber) {
+    if (!userWithTournament.names && userWithTournament.phoneNumber) {
       try {
         let msisdn = userWithTournament.phoneNumber;
         if (msisdn.startsWith('0')) {
@@ -287,9 +287,9 @@ export const handleNearbyPlayers = async (
         if (validationRes.success && validationRes.customer_name) {
           await User.updateOne(
             { _id: userId }, 
-            { $set: { customer_name: validationRes.customer_name } }
+            { $set: { names: validationRes.customer_name } }
           );
-          userWithTournament.customer_name = validationRes.customer_name;
+          userWithTournament.names = validationRes.customer_name;
         }
       } catch (valErr) {
         console.error('⚠️ Name validation skipped:', valErr);
@@ -457,7 +457,7 @@ export const handleNearbyPlayers = async (
       _id: userWithTournament._id,
       accountId: userWithTournament.accountId,
       username: userWithTournament.username,
-      customer_name: userWithTournament.customer_name || '',
+      names: userWithTournament.customer_name || '',
       avatar: userWithTournament.avatar,
       phoneNumber: userWithTournament.phoneNumber,
       points: roundPoints(userWithTournament.points || 0),
