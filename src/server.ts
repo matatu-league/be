@@ -201,7 +201,7 @@ Promise.all([
   }
 }).catch(err => console.error('❌ DB Connection Error:', err));
 
-cron.schedule('59 23 * * 6', async () => {
+cron.schedule('59 23 * * 0', async () => {
     try {
         await resetWeeklyRankings(matatuModels);
     } catch (e) { console.error("Cron Error", e); }

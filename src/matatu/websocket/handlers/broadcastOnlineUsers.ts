@@ -12,6 +12,9 @@ export interface PublicPlayerData extends Omit<PlayerData, 'ws'> {
 /**
  * ⚡️ OPTIMIZATION: Single-pass List Builder
  * Builds, sanitizes, and sorts the user list in one go.
+ * 
+ * AI PLAYERS: Always included with stake set to 0
+ * REAL PLAYERS: Only included if online (WebSocket OPEN)
  */
 const getOptimizedUserList = (): PublicPlayerData[] => {
   const realUsers: PublicPlayerData[] = [];
@@ -20,25 +23,36 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
   for (const [_id, clientData] of clients) {
     if (!_id || !clientData) continue;
 
-    const isReady = clientData.ws?.readyState === WebSocket.OPEN;
+    // AI Players: Always include, force stake to 0
+    if (clientData.isAI) {
+      const publicProfile: PublicPlayerData = {
+        _id,
+        username: clientData.username,
+        avatar: clientData.avatar,
+        balance: clientData.balance,
+        stake: { amount: 0 }, // Force zero stake for AI players
+        isAI: true,
+        inGame: clientData.inGame || false,
+        myBattle: clientData.myBattle,
+      };
+      aiUsers.push(publicProfile);
+      continue;
+    }
 
-    if (clientData.isAI || isReady) {
+    // Real Players: Only include if websocket is OPEN
+    const isReady = clientData.ws?.readyState === WebSocket.OPEN;
+    if (isReady) {
       const publicProfile: PublicPlayerData = {
         _id,
         username: clientData.username,
         avatar: clientData.avatar,
         balance: clientData.balance,
         stake: clientData.stake,
-        isAI: clientData.isAI || false,
-        inGame: clientData.inGame || false, // Included in broadcast
-        myBattle: clientData.myBattle, // Included in broadcast
+        isAI: false,
+        inGame: clientData.inGame || false,
+        myBattle: clientData.myBattle,
       };
-
-      if (clientData.isAI) {
-        aiUsers.push(publicProfile);
-      } else {
-        realUsers.push(publicProfile);
-      }
+      realUsers.push(publicProfile);
     }
   }
 
@@ -47,7 +61,7 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
   // Sorting Logic:
   // 1. Available Users (Not Free, Not InGame) - TOP
   // 2. InGame Users (Not Free) - MIDDLE
-  // 3. Free Users (Bottom)
+  // 3. Free Users (Bottom) - AI players will always be here since stake is 0
   return allUsers.sort((a, b) => {
     // Helper to determine if "Free" (Stake amount is 0)
     const isAFree = (a.stake?.amount || 0) === 0;
@@ -60,6 +74,10 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
     // 2. InGame users below available users (within their tier)
     if (a.inGame && !b.inGame) return 1;
     if (!a.inGame && b.inGame) return -1;
+
+    // 3. AI users after real users (within same tier)
+    if (a.isAI && !b.isAI) return 1;
+    if (!a.isAI && b.isAI) return -1;
 
     return 0; // Keep original order if status matches
   });

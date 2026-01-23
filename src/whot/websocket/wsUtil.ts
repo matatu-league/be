@@ -316,7 +316,6 @@ export const validateNewStake = async ({
   userId,
 }: ValidateStakeParams) => {
   const levels = [
-    { amount: 50, charge: 0, points: 3, name: 'LOSER_PAY' },
     { amount: 200, charge: 25, points: 2, name: 'ALL_PAY' },
     { amount: 500, charge: 25, points: 2, name: 'ALL_PAY' },
     { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' },
