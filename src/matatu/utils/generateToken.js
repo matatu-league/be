@@ -3,7 +3,6 @@ import admin from './firebase/config.js';
 export const  generateToken = (_id) => {
   try {
     const customToken = await admin.auth().createCustomToken(_id);
-    console.log('Custom Token:', customToken);
     
     // Exchange for ID token using REST API
     const response = await fetch(
@@ -16,7 +15,6 @@ export const  generateToken = (_id) => {
     );
     
     const data = await response.json();
-    console.log('ID Token:', data.idToken);
   } catch (error) {
     console.error('Error:', error);
   }

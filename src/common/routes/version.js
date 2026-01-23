@@ -118,8 +118,7 @@ router.post('/update', async (req, res) => {
     // Send notifications to users if enabled
     if (notifyUsers) {
       try {
-        console.log('Sending app update notifications...');
-        
+
         // Send notifications asynchronously (don't wait for completion)
         sendAppUpdateNotification({
           version,
@@ -128,7 +127,6 @@ router.post('/update', async (req, res) => {
           platform
         })
           .then((notificationResult) => {
-            console.log('✅ App update notifications sent:', notificationResult);
           })
           .catch((error) => {
             console.error('❌ Error sending app update notifications:', error);

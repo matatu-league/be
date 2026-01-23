@@ -204,10 +204,6 @@ router.post('/api/close-browser', async (req, res) => {
 
 export default router;
 
-// Start server
-// app.listen(PORT, () => {
-//   console.log(`Server running on http://localhost:${PORT}`);
-// });
 
 // // Cleanup on exit
 // process.on('SIGINT', async () => {

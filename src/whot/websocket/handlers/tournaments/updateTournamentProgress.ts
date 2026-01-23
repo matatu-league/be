@@ -259,9 +259,6 @@ export const handleTournamentContinuation = async (
 
   const winnerIdStr = String(winnerUser._id);
   const loserIdStr = String(loserUser._id);
-
-  console.log(`🔄 Auto-initializing next round for ${winnerIdStr} vs ${loserIdStr}. Request ID: ${requestId}`);
-
   // Updated: Check boolean flag
   const isLoserAI = loserUser.isAI;
   const isWinnerAI = winnerUser.isAI;

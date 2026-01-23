@@ -206,11 +206,9 @@ async function findTournamentOpponents(
 
     // ✅ TARGETED PATH (Allows Offline)
     if (targetOpponentId) {
-      console.log(`[TournamentDebug] Targeting specific opponent: ${targetOpponentId}`);
-      
+
       // Check if they are currently busy in a game
       if (playerGameMap.has(targetOpponentId)) {
-        console.log(`[TournamentDebug] Target ${targetOpponentId} is currently BUSY in a game.`);
         return [];
       }
       
@@ -273,8 +271,6 @@ async function findTournamentOpponents(
         queryConditions.$or = levelConditions;
     }
 
-    console.log(`[TournamentDebug] Querying ${candidates.length} candidates for Level ${currentLevel}.`);
-    
     // Increase limit slightly to verify candidate states
     const eligibleOpponentsRaw = await UserModel.find(queryConditions)
       .select('_id username avatar balance isAI tournamentProgress')
@@ -301,7 +297,6 @@ async function findTournamentOpponents(
 
             if (timeDiff > ONE_MINUTE) {
                 if (effectiveLevel <= 1) {
-                    console.log(`[TournamentDebug] Found STALE Level 1 progress for ${opponent.username}. Clearing...`);
                     UserModel.updateOne(
                         { _id: opponent._id },
                         { $pull: { tournamentProgress: { tournamentId: tournamentId } } }

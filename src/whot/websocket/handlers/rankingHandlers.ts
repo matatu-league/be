@@ -62,8 +62,7 @@ export const resetWeeklyRankings = async (models: any): Promise<void> => {
       // ✅ Use INJECTED WeeklyRanking model
       await WeeklyRanking.bulkWrite(bulkOps);
     }
-    
-    console.log(`✅ Weekly rankings reset for ${currentWeekStart.toISOString()}`);
+
   } catch (error: any) {
     console.error("❌ Error resetting weekly rankings:", error.message);
   }

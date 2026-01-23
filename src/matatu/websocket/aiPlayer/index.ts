@@ -31,8 +31,6 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
   const game = gameStates.get(gameId);
   if (!game) return;
 
-  console.log(`Cleaning up game ${gameId}: ${reason}`);
-
   if (game.waitTimeout) {
     clearTimeout(game.waitTimeout);
   }
@@ -87,9 +85,6 @@ export const runGameGarbageCollection = () => {
     }
   }
 
-  if (cleanedCount > 0) {
-    console.log(`Garbage collection: cleaned up ${cleanedCount} games`);
-  }
 };
 
 let gcInterval: NodeJS.Timeout | null = null;
@@ -99,14 +94,12 @@ export const startGarbageCollection = () => {
     clearInterval(gcInterval);
   }
   gcInterval = setInterval(runGameGarbageCollection, GC_INTERVAL);
-  console.log('Game garbage collection started');
 };
 
 export const stopGarbageCollection = () => {
   if (gcInterval) {
     clearInterval(gcInterval);
     gcInterval = null;
-    console.log('Game garbage collection stopped');
   }
 };
 

@@ -182,7 +182,6 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
     }
     clients.delete(_id);
   } else {
-    console.log(`🏠 Lobby user ${_id} disconnected - removing`);
     clients.delete(_id);
     playerGameMap.delete(_id);
     broadcastOnlineUsers();

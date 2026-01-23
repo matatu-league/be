@@ -29,20 +29,13 @@ const DATABASE_URIS = [
 ];
 
 async function migrateDatabase(dbName: string, uri: string) {
-  console.log(`\n==================================================`);
-  console.log(`🚀 Starting migration for ${dbName} database...`);
-  console.log(`URI: ${uri.replace(/:([^:@]{1,})@/, ':****@')}`); // Log masked URI
-  console.log(`==================================================\n`);
-
   try {
     // Connect to specific database
     // The global 'User' model will attach to this connection automatically
     await mongoose.connect(uri);
-    console.log(`✅ Connected to ${dbName}`);
 
     const bulkOps = [];
     const users = await User.find({ themes: { $exists: true } }).lean();
-    console.log(`Found ${users.length} users to process`);
 
     let totalThemesUpdated = 0;
     let updatedUsersCount = 0;
@@ -60,7 +53,6 @@ async function migrateDatabase(dbName: string, uri: string) {
         if (defaultPrice !== undefined && theme.price !== defaultPrice) {
           needsUpdate = true;
           totalThemesUpdated++;
-          // console.log(`  Update: ${theme.name} (${theme.id}) ${theme.price} -> ${defaultPrice}`);
           return { ...theme, price: defaultPrice };
         }
         
@@ -86,13 +78,7 @@ async function migrateDatabase(dbName: string, uri: string) {
     }
 
     if (bulkOps.length > 0) {
-      console.log(`\nExecuting bulk update for ${bulkOps.length} users...`);
       const result = await User.bulkWrite(bulkOps);
-      console.log(`✅ ${dbName} Migration Complete`);
-      console.log(`   - Users Modified: ${result.modifiedCount}`);
-      console.log(`   - Themes Updated: ${totalThemesUpdated}`);
-    } else {
-      console.log(`✨ No updates needed for ${dbName} - all prices are current!`);
     }
 
   } catch (error) {
@@ -100,13 +86,11 @@ async function migrateDatabase(dbName: string, uri: string) {
   } finally {
     // Close connection to allow connecting to next DB cleanly
     await mongoose.disconnect();
-    console.log(`🔌 Disconnected from ${dbName}`);
   }
 }
 
 async function runAllMigrations() {
-  console.log('Starting Multi-Database Migration: Update Theme Prices');
-  
+
   for (const db of DATABASE_URIS) {
     if (!db.uri || db.uri.includes('undefined')) {
         console.warn(`Skipping ${db.name} - Invalid URI configured`);
@@ -115,7 +99,6 @@ async function runAllMigrations() {
     await migrateDatabase(db.name, db.uri);
   }
 
-  console.log('\n🎉 All migrations finished.');
   process.exit(0);
 }
 

@@ -1,6 +1,7 @@
 // @ts-nocheck
 import mongoose, { Model } from 'mongoose';
 import { DateTime } from 'luxon';
+import { validatePhone } from '@matatu/utils/payments';
 
 // Interface for the models we need to function correctly
 interface GameModels {
@@ -43,7 +44,7 @@ async function getCachedGlobalData(Tournament: Model<any>, Prize: Model<any>, Ap
   globalCache = {
     prizes,
     appVersion: version,
-    publicTournamentId: publicTourn, // Store the whole doc or just ID if needed later
+    publicTournamentId: publicTourn,
     lastUpdated: now,
   };
 
@@ -98,6 +99,7 @@ export const ensureUserTournamentProgress = async (
     if (!publicTournament)
       throw new Error('Failed to ensure public tournament exists');
 
+    // Fetch user with populated tournament data
     let user = await User.findById(userId)
       .populate(
         'tournamentProgress.tournamentId',
@@ -117,6 +119,7 @@ export const ensureUserTournamentProgress = async (
     let needsCleanup = false;
 
     for (const progress of user.tournamentProgress) {
+      // Ensure tournamentId is a populated object, not just an ID string
       if (progress.tournamentId && typeof progress.tournamentId === 'object' && '_id' in progress.tournamentId) {
         validProgress.push(progress);
         if (progress.tournamentId._id.toString() === publicTournIdStr) {
@@ -154,12 +157,15 @@ export const ensureUserTournamentProgress = async (
     }
 
     if (needsUpdate) {
+      // ADDED .lean() HERE: Important to keep return type consistent (POJO)
       const updatedUser = await User.findByIdAndUpdate(userId, updateOps, {
         new: true,
-      }).populate(
+      })
+      .populate(
         'tournamentProgress.tournamentId',
         'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode',
-      );
+      )
+      .lean();
 
       return updatedUser;
     }
@@ -258,12 +264,44 @@ export const handleNearbyPlayers = async (
     }
 
     // 3. Load User Data (Critical Path)
-    // Note: ensureUserTournamentProgress is assumed to be imported or defined elsewhere in actual codebase
-    // For this snippet, I assume it exists. If not, basic findById logic applies.
-    const userWithTournament = await User.findById(userId).lean(); 
-    // In real app: await ensureUserTournamentProgress(userId, User, Tournament);
+    // -------------------------------------------------------
+    // 🔥 UPDATED: Use the helper to get user AND ensure tournament linkage
+    // This populates 'tournamentProgress.tournamentId' which is needed for getUserTournaments
+    // -------------------------------------------------------
+    let userWithTournament = await ensureUserTournamentProgress(userId, User, Tournament);
     
     if (!userWithTournament) throw new Error('User not found');
+
+    // 3.1 🔍 VALIDATE USER NAME
+    if (!userWithTournament.customer_name && userWithTournament.phoneNumber) {
+      try {
+        let msisdn = userWithTournament.phoneNumber;
+        if (msisdn.startsWith('0')) {
+          msisdn = '+256' + msisdn.slice(1);
+        } else if (msisdn.startsWith('256')) {
+          msisdn = '+' + msisdn;
+        }
+        
+        const validationRes = await validatePhone(msisdn);
+        
+        if (validationRes.success && validationRes.customer_name) {
+          await User.updateOne(
+            { _id: userId }, 
+            { $set: { customer_name: validationRes.customer_name } }
+          );
+          userWithTournament.customer_name = validationRes.customer_name;
+        }
+      } catch (valErr) {
+        console.error('⚠️ Name validation skipped:', valErr);
+      }
+    }
+
+    // 4. GENERATE TOURNAMENT LIST
+    // -------------------------------------------------------
+    // 🔥 UPDATED: Generate the list using the populated user object
+    // -------------------------------------------------------
+    const userTournaments = getUserTournaments(userWithTournament);
+
 
     const currentPoints = userWithTournament.points || 0;
     const currentId = userWithTournament._id;
@@ -273,9 +311,6 @@ export const handleNearbyPlayers = async (
     // ⚡ OPTIMIZED PARALLEL FETCHING
     // -----------------------------------------------------------
 
-    // Prepare Queries
-    
-    // A. Count ranks (Standard DB count)
     const rankQuery = User.countDocuments({
       $or: [
         { points: { $gt: currentPoints } },
@@ -283,7 +318,6 @@ export const handleNearbyPlayers = async (
       ],
     });
 
-    // B. Find Player Above (Limit 1, Lean)
     const aboveQuery = User.findOne({
       $or: [
         { points: { $gt: currentPoints } },
@@ -295,7 +329,6 @@ export const handleNearbyPlayers = async (
     .select('username points _id')
     .lean();
 
-    // C. Find Player Below (Limit 1, Lean)
     const belowQuery = User.findOne({
       $or: [
         { points: { $lt: currentPoints } },
@@ -307,15 +340,13 @@ export const handleNearbyPlayers = async (
     .select('username points _id')
     .lean();
 
-    // D. My Private Battle
     const battleQuery = Tournament.findOne({ userId: currentId })
       .sort({ createdAt: -1 })
       .select('grandPrize stake _id matchFormat levels type')
       .lean();
 
     // E. Global Cache (Prizes, Version)
-    // Assumed helper: getCachedGlobalData
-    const allPrizes = await Prize.find({}).lean(); // Simplified for snippet
+    const allPrizes = await Prize.find({}).lean(); 
     const latestAppVersion = await AppVersion.findOne().sort({ createdAt: -1 }).lean();
 
     // 🔥 EXECUTE ALL IN PARALLEL
@@ -332,10 +363,9 @@ export const handleNearbyPlayers = async (
     ]);
 
     // -----------------------------------------------------------
-    // 🧮 CALCULATE RANKS (Math instead of DB queries)
+    // 🧮 CALCULATE RANKS
     // -----------------------------------------------------------
     const myPosition = myRankCount + 1;
-    
     const aboveRank = playerAbove ? myPosition - 1 : null;
     const belowRank = playerBelow ? myPosition + 1 : null;
 
@@ -374,11 +404,10 @@ export const handleNearbyPlayers = async (
     if (myBattleDoc) {
       myBattle = myBattleDoc;
       const progress = userWithTournament.tournamentProgress?.find(
-        (tp: any) => tp.tournamentId && tp.tournamentId.toString() === myBattle._id.toString(),
+        (tp: any) => tp.tournamentId && tp.tournamentId._id.toString() === myBattle._id.toString(),
       );
 
       if (progress) {
-        // Simplified progress logic
         myBattle.userProgress = {
           currentLevel: progress.currentLevel,
           status: progress.status,
@@ -387,11 +416,10 @@ export const handleNearbyPlayers = async (
       }
     }
 
-    // Fire-and-forget rank update
     User.updateOne({ _id: userId }, { $set: { rank: nearby, position: myPosition } }).exec().catch(() => {});
 
     // -----------------------------------------------------------
-    // 💰 PAYMENTS & BONUS (Fast Sync Logic)
+    // 💰 PAYMENTS & BONUS
     // -----------------------------------------------------------
     const payments = [];
     payments.push({ type: 'BUY', min: 500 });
@@ -399,8 +427,7 @@ export const handleNearbyPlayers = async (
     const gamesPlayed = userWithTournament.gamesPlayed || 0;
     const winRate = userWithTournament.winRate || 0;
     const isBlocked = userWithTournament.isBlocked || false;
-    const phoneNumber = userWithTournament.phoneNumber;
-    const isRestrictedNumber = phoneNumber === '0712345678';
+    const isRestrictedNumber = userWithTournament.phoneNumber === '0712345678';
     const hasPlayedEnough = gamesPlayed >= 5;
     const hasRealisticWinRate = winRate <= 85;
 
@@ -430,6 +457,7 @@ export const handleNearbyPlayers = async (
       _id: userWithTournament._id,
       accountId: userWithTournament.accountId,
       username: userWithTournament.username,
+      customer_name: userWithTournament.customer_name || '',
       avatar: userWithTournament.avatar,
       phoneNumber: userWithTournament.phoneNumber,
       points: roundPoints(userWithTournament.points || 0),
@@ -439,7 +467,7 @@ export const handleNearbyPlayers = async (
       deviceId: userWithTournament.deviceId,
       fcmToken: userWithTournament.fcmToken,
       appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
-      tournaments: [], // Simplified for snippet
+      tournaments: userTournaments, // ✅ RETURNED CORRECTLY HERE
       myBattle: myBattle || null,
       payments,
       prizes: allPrizes,

@@ -10,7 +10,6 @@ import Versions from './version';
 import themes from './theme.routes';
 import userStats from './statistics.routes';
 import Telegram from './telegram';
-import { sendMessage } from '../services/payments/sms';
 import WeeklyRanking from '../models/WeeklyRanking';
 import GameSession from '../models/GameSession';
 import otpRoutes from './otp.routes';

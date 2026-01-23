@@ -1,4 +1,4 @@
-// @ts-nocheck
+//// @ts-nocheck
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import {
   clients,
@@ -29,6 +29,54 @@ const GAME_TYPES = {
 
 const SPECIAL_GAME_AMOUNT = 50;
 const AI_POINTS_REWARD = 0;
+
+// Prize Configuration for Tournaments
+const PRIZE_CONFIG = {
+  tiers: [
+    {
+      amount: 1000,
+      multiplier: 2,
+      formats: [
+        { gamesCount: 3, charge: 75, points: 9 },
+        { gamesCount: 5, charge: 125, points: 15 },
+      ],
+    },
+    {
+      amount: 2000,
+      multiplier: 2,
+      formats: [
+        { gamesCount: 3, charge: 75, points: 9 },
+        { gamesCount: 5, charge: 125, points: 15 },
+        { gamesCount: 7, charge: 175, points: 21 },
+        { gamesCount: 9, charge: 225, points: 27 },
+      ],
+    },
+    {
+      amount: 5000,
+      multiplier: 2,
+      formats: [
+        { gamesCount: 3, charge: 150, points: 9 },
+        { gamesCount: 5, charge: 250, points: 15 },
+        { gamesCount: 7, charge: 350, points: 21 },
+        { gamesCount: 9, charge: 400, points: 27 },
+        { gamesCount: 11, charge: 500, points: 33 },
+        { gamesCount: 13, charge: 600, points: 39 },
+      ],
+    },
+    {
+      amount: 10000,
+      multiplier: 2,
+      formats: [
+        { gamesCount: 3, charge: 300, points: 9 },
+        { gamesCount: 5, charge: 500, points: 15 },
+        { gamesCount: 7, charge: 700, points: 21 },
+        { gamesCount: 9, charge: 800, points: 27 },
+        { gamesCount: 11, charge: 1000, points: 33 },
+        { gamesCount: 13, charge: 1200, points: 39 },
+      ],
+    },
+  ],
+};
 
 export interface PlayerInfo {
   _id: string;
@@ -74,6 +122,15 @@ const getRequiredWins = (matchFormat: number): number => {
 
 const isZeroStake = (amount: number): boolean => amount === 0;
 const isFreeGame = (amount: number): boolean => amount === SPECIAL_GAME_AMOUNT;
+
+// Helper to look up points from PRIZE_CONFIG
+const getTournamentPoints = (prizeAmount: number, matchFormat: number): number => {
+  const tier = PRIZE_CONFIG.tiers.find((t) => t.amount === prizeAmount);
+  if (!tier) return 0;
+  
+  const format = tier.formats.find((f) => f.gamesCount === matchFormat);
+  return format ? format.points : 0;
+};
 
 // Helper to modify the object in-place WITHOUT saving to avoid VersionError
 const clearTournamentProgressInPlace = (user: any, tournamentId: string) => {
@@ -259,7 +316,7 @@ const calculatePlayerRewards = (
     }
 
     if (freeGame && gameType !== GAME_TYPES.TOURNAMENT) {
-      pointsChange = 5; 
+      pointsChange = 6; 
       gamesPlayedInc = 1;
       gamesWonInc = 1;
       // Modified: Deduct amount + charge even for winner in freestake (50)
@@ -279,12 +336,20 @@ const calculatePlayerRewards = (
           break;
         case TournamentPhase.ROUND_COMPLETE:
         case TournamentPhase.LEVEL_COMPLETE:
-          pointsChange = 0;
+          pointsChange = 0; // No points for intermediate games or levels
           gamesPlayedInc = 1;
           gamesWonInc = 1;
           break;
         case TournamentPhase.TOURNAMENT_COMPLETE:
-          pointsChange = points;
+          // Determine points based on PRIZE_CONFIG
+          const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
+          const matchFormat = Number(tournamentData?.matchFormat || 1);
+          
+          const configPoints = getTournamentPoints(prizeAmount, matchFormat);
+          
+          // Use config points if available, otherwise fallback to per-game stake points
+          pointsChange = configPoints > 0 ? configPoints : points;
+          
           gamesPlayedInc = 1;
           gamesWonInc = 1;
 
@@ -334,8 +399,11 @@ const calculatePlayerRewards = (
           tournamentPhase === TournamentPhase.LEVEL_COMPLETE ||
           tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE
         ) {
+          // User is eliminated. They get the standard points from the stake (Consolation/Participation)
+          // or 0 depending on strict interpretation. defaulting to stake points as 'consolation'.
           pointsChange = points;
         } else {
+          // Intermediate game loss
           pointsChange = 0;
         }
         gamesPlayedInc = 1;
@@ -573,13 +641,6 @@ export const endGame = async ({
       tournamentPhase === TournamentPhase.TIMEOUT,
     ...additionalData,
   };
-
-  console.log('==== Game Over State Created ====', {
-    winner,
-    loser: loser?._id,
-    gameType,
-    reason,
-  });
 
   const allPlayers = Object.keys(gameState.players);
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;

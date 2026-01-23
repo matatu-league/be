@@ -255,7 +255,6 @@ const sendGameRequestNotification = async (
     // If no (offline or background), we SEND the push.
     const client = clients.get(_id);
     if (client && client.isForeground === true) {
-        console.log(`[Notification] User ${_id} is in Foreground. Skipping push.`);
         return;
     }
 

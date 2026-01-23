@@ -57,9 +57,6 @@ export const cleanupConnectionTimeouts = (_id: string): void => {
 
 // ✅ UPDATED: Accepts GameSessionModel
 export const startHeartbeatCleanup = (GameSessionModel: Model<any>): void => {
-  console.log(
-    `🚀 Starting heartbeat system (Interval: ${PING_INTERVAL}ms, Timeout: ${PONG_TIMEOUT}ms, Strike Limit: ${MAX_PING_FAILURES})...`,
-  );
 
   // Initial cleanup of old games (Pass Model)
   if (GameSessionModel) {
@@ -120,9 +117,6 @@ export const startHeartbeatCleanup = (GameSessionModel: Model<any>): void => {
           const timeSinceLastPing = now - (ws.lastPingSent || now);
 
           if (ws.pingFailures >= MAX_PING_FAILURES) {
-            console.log(
-              `⏰ Max ping failures (${ws.pingFailures}) for user ${_id} after ${timeSinceLastPing}ms - forcing disconnect`,
-            );
 
             cleanupConnectionTimeouts(_id);
 
@@ -135,9 +129,7 @@ export const startHeartbeatCleanup = (GameSessionModel: Model<any>): void => {
               );
             }
           } else {
-            console.log(
-              `⚠️ Ping missed for user ${_id} (Strike ${ws.pingFailures}/${MAX_PING_FAILURES}) - Session maintained`,
-            );
+
           }
         }, PONG_TIMEOUT);
 
@@ -161,11 +153,6 @@ export const handlePongResponse = (_id: string): void => {
   const ws = playerData.ws as ExtendedWebSocket;
   const now = Date.now();
 
-  const rtt = ws.lastPingSent ? now - ws.lastPingSent : 0;
-  if (rtt > 1000) {
-    console.log(`⚠️ High latency detected for ${_id}: ${rtt}ms`);
-  }
-
   ws.awaitingPong = false;
 
   if (ws.pongTimeout) {
@@ -181,8 +168,6 @@ export const handlePongResponse = (_id: string): void => {
 };
 
 export const handleReconnection = (_id: string, gameId: string): void => {
-  console.log(`🔄 Reconnection attempt: ${_id} to game ${gameId}`);
-
   const gameState = gameStates.get(gameId);
   const playerData = clients.get(_id);
 
@@ -247,12 +232,6 @@ export const handleReconnection = (_id: string, gameId: string): void => {
     }
 
     const { waitTimeout, disconnectTimeout, ...cleanGameState } = gameState;
-
-    console.log(
-      `✅ Player reconnected: ${_id} to game ${gameId} (Disconnected for ${
-        player.disconnectedAt ? Date.now() - player.disconnectedAt : 0
-      }ms)`,
-    );
 
     broadcastToGame({
       gameId,

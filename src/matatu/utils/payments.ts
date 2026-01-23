@@ -6,8 +6,8 @@ import { Model } from 'mongoose';
 // CONSTANTS
 // ============================================================================
 
-const API_KEY = 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
-const ACCOUNT_NO = 'REL30D14C8768';
+const API_KEY = process.env.REL_API_KEY;
+const ACCOUNT_NO = process.env.REL_ACCOUNT_NO;
 const BASE_URL = 'https://payments.relworx.com/api/mobile-money';
 const CURRENCY = 'UGX';
 
@@ -95,10 +95,12 @@ const updateTransactionStatus = async (transactionId, status, additionalData = {
 // ============================================================================
 
 export const validatePhone = async (msisdn) => {
+
   try {
     const response = await axios.post(`${BASE_URL}/validate`, { msisdn }, { headers: getApiHeaders() });
     return response.data;
   } catch (error) {
+    console.log(error.response?.data);
     throw new Error(error.response?.data?.message || 'Phone validation failed');
   }
 };
@@ -138,8 +140,6 @@ export const mobileMoneyPayment = async (user, { amount, type = TRANSACTION_TYPE
       description: meta.description || 'Payment Request',
     }, { headers: getApiHeaders() });
 
-    console.log('Payment request successful:', response.data);
-    
     return { 
       ...response.data, 
       transactionId, 

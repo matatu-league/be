@@ -86,9 +86,6 @@ export const drawCards = (
   activePenaltyCount: number = 0,
 ): { success: boolean; drawnCards: CardType[]; error?: string } => {
 
-  console.log('============', gameState.deck.length);
-  
-
   // 1. DETERMINE REQUIRED COUNT
   // If we have an active penalty, we MUST ensure the deck has enough for that penalty.
   // Otherwise, we use the number of actions the user sent (usually 1 for a normal draw).

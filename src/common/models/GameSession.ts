@@ -164,7 +164,6 @@ export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessi
           gameState.turnExpiresAt < now - FIVE_MINUTES);
 
       if (isExpired) {
-        console.log(`🗑️ Deleting expired game ${session.gameId}`);
         expiredIds.push(session.gameId);
         continue;
       }
@@ -183,10 +182,8 @@ export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessi
 
     if (expiredIds.length > 0) {
       await GameSessionModel.deleteMany({ gameId: { $in: expiredIds } });
-      console.log(`🧹 Deleted ${expiredIds.length} expired games from DB`);
     }
 
-    console.log(`✅ Populated ${populatedCount} active game sessions from DB`);
     return { gameStates: populatedCount, players: playerGameMap.size };
   } catch (err) {
     console.error('❌ Failed to populate game states from DB:', err);
@@ -214,10 +211,6 @@ export const cleanupOldGames = async (GameSessionModel: Model<GameSessionDoc>) =
         },
       ],
     });
-
-    if (result.deletedCount && result.deletedCount > 0) {
-      console.log(`🧹 Cleaned ${result.deletedCount} stale game sessions (5-min rule)`);
-    }
 
     return result.deletedCount;
   } catch (err) {

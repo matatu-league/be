@@ -571,13 +571,6 @@ export const endGame = async ({
     ...additionalData,
   };
 
-  console.log('==== Game Over State Created ====', {
-    winner,
-    loser: loser?._id,
-    gameType,
-    reason,
-  });
-
   const allPlayers = Object.keys(gameState.players);
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;
   gameStates.delete(gameId);

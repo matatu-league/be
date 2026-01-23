@@ -31,7 +31,7 @@
   },
   "scripts": {
     "start": "node dist/server.js",
-    "dev": "ts-node-dev -r tsconfig-paths/register --respawn --transpile-only src/server.ts",
+    "dev": "ts-node-dev --env-file=.env -r tsconfig-paths/register --respawn --transpile-only src/server.ts",
     "build": "tsc || true && tsc-alias && copyfiles -u 1 src/public/** dist/public",
     "build:watch": "tsc -w",
     "lint:ts": "tsc --noEmit",

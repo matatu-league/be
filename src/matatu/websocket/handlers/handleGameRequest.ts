@@ -27,7 +27,6 @@ const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
   let cleanedCount = 0;
 
   for (const [reqId, request] of pendingRequests.entries()) {
-    // Ensure strict string comparison for stored requests
     const requestUserId = String(request.user._id);
     const requestOpponentId = String(request.opponent._id);
 
@@ -37,7 +36,6 @@ const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
     if (isInvolvedInRequest) {
       const requestAge = now - request.timestamp;
 
-      // Clean up if expired or if explicitly requested
       if (requestAge > REQUEST_EXPIRATION_TIME || reason === 'force') {
         if (request.timeout) {
           clearTimeout(request.timeout);
@@ -60,8 +58,7 @@ const cleanupRequestsBetweenPlayers = (
   let cleanedCount = 0;
 
   for (const [reqId, request] of pendingRequests.entries()) {
-    // Skip the excluded request if specified
-    if (excludeRequestId && reqId === reqId) {
+    if (excludeRequestId && reqId === excludeRequestId) {
       continue;
     }
 
@@ -85,9 +82,17 @@ const cleanupRequestsBetweenPlayers = (
 };
 
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
+  // ✅ 1. SAFETY: Check DB Context
+  if (!ws.db || !ws.db.User) {
+    console.error("Critical: Database context missing in handleGameRequest");
+    ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Internal Server Error' }));
+    return;
+  }
+  const { User } = ws.db;
+
   const { user, opponent, gameType, tournamentId, stake } = data;
 
-  // 1. Validation & ID Conversion
+  // 2. Validation & ID Conversion
   if (!user || !user._id || !opponent || !opponent._id) {
     ws.send(
       JSON.stringify({
@@ -103,11 +108,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  // Convert IDs to strings immediately to ensure consistency throughout function
   const userId = String(user._id);
   const opponentId = String(opponent._id);
 
-  // 2. Balance Validation
+  // 3. Balance Validation (SOURCE OF TRUTH: DATABASE)
   let requiredAmount = stake.amount;
 
   if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
@@ -117,51 +121,68 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     );
   }
 
-  const userHasInsufficientBalance = user.balance < requiredAmount;
-  const opponentHasInsufficientBalance = opponent.balance < requiredAmount;
+  try {
+    // ✅ FETCH REAL BALANCES FROM DB
+    // We fetch both users to ensure neither is broke according to the server
+    const [dbUser, dbOpponent] = await Promise.all([
+      User.findById(userId).select('balance').lean(),
+      User.findById(opponentId).select('balance').lean()
+    ]);
 
-  if (userHasInsufficientBalance) {
-    cleanupStaleRequests(userId);
-    ws.send(
-      JSON.stringify({
-        type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-        message: "You don't have enough coins to join this game",
-        reason: 'INSUFFICIENT_BALANCE',
-        to: opponentId,
-        from: userId,
-        gameType,
-        tournamentId,
-        data: {
-          required: requiredAmount,
-          current: user.balance,
-        },
-      }),
-    );
+    if (!dbUser) {
+      ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'User not found in database' }));
+      return;
+    }
+
+    // ✅ CHECK 1: REAL USER BALANCE
+    if (dbUser.balance < requiredAmount) {
+      cleanupStaleRequests(userId);
+      ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+          message: "You don't have enough coins to join this game",
+          reason: 'INSUFFICIENT_BALANCE',
+          to: opponentId,
+          from: userId,
+          gameType,
+          tournamentId,
+          data: {
+            required: requiredAmount,
+            current: dbUser.balance, // Return real balance to update UI
+          },
+        }),
+      );
+      return;
+    }
+
+    // ✅ CHECK 2: REAL OPPONENT BALANCE
+    if (dbOpponent && dbOpponent.balance < requiredAmount) {
+      cleanupStaleRequests(opponentId);
+      ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+          message: "Your opponent doesn't have enough coins to join this game",
+          reason: 'OPPONENT_INSUFFICIENT_BALANCE',
+          to: opponentId,
+          from: userId,
+          gameType,
+          tournamentId,
+          data: {
+            required: requiredAmount,
+            opponentBalance: dbOpponent.balance,
+          },
+        }),
+      );
+      return;
+    }
+
+  } catch (err) {
+    console.error("Error fetching user balances:", err);
+    ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Balance check failed' }));
     return;
   }
 
-  if (opponentHasInsufficientBalance) {
-    cleanupStaleRequests(opponentId);
-    ws.send(
-      JSON.stringify({
-        type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-        message: "Your opponent doesn't have enough coins to join this game",
-        reason: 'OPPONENT_INSUFFICIENT_BALANCE',
-        to: opponentId,
-        from: userId,
-        gameType,
-        tournamentId,
-        data: {
-          required: requiredAmount,
-          opponentBalance: opponent.balance,
-        },
-      }),
-    );
-    return;
-  }
-
-  // 3. Existing Game Check - STRICT MODE
-  // We do not check for expiration. If the user is in a game state, they are blocked.
+  // 4. Existing Game Check - STRICT MODE
   const userGameId = playerGameMap.get(userId);
   const opponentGameId = playerGameMap.get(opponentId);
 
@@ -179,8 +200,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         }, 10000);
 
         const gameRequest = {
-          user: { ...user, _id: userId }, // Store with string ID
-          opponent: { ...opponent, _id: opponentId }, // Store with string ID
+          user: { ...user, _id: userId },
+          opponent: { ...opponent, _id: opponentId },
           stake,
           tournamentId,
           gameType,
@@ -189,15 +210,12 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         };
 
         pendingRequests.set(requestId, gameRequest);
-
-        // Attach pending request to active game
         userGame.pendingRequestId = requestId;
 
         ws.send(
           JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
-            message:
-              'Tournament game request registered. Will start after current game completes.',
+            message: 'Tournament game request registered. Will start after current game.',
             data: {
               requestId,
               tournamentId,
@@ -206,6 +224,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
             },
           }),
         );
+        
         // Notify opponent
         const toPlayer = clients.get(opponentId);
         if (toPlayer) {
@@ -247,8 +266,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       );
       return;
     } else {
-      // Orphaned mapping - Map says they are in game, but GameState is missing.
-      // This is the ONLY case we auto-cleanup.
+      // Orphaned mapping - cleanup
       playerGameMap.delete(userId);
     }
   }
@@ -258,13 +276,11 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     const opponentGame = gameStates.get(opponentGameId);
 
     if (opponentGame) {
-      // For tournament games with opponent busy
       if (gameType === GAME_TYPES.TOURNAMENT) {
         ws.send(
           JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-            message:
-              'Your opponent is currently in another game. Please try again later.',
+            message: 'Your opponent is currently in another game.',
             reason: 'OPPONENT_IN_ACTIVE_GAME',
             to: opponentId,
             from: userId,
@@ -279,7 +295,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         return;
       }
 
-      // For non-tournament games, REJECT STRICTLY
       cleanupStaleRequests(opponentId);
       ws.send(
         JSON.stringify({
@@ -298,32 +313,26 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       );
       return;
     } else {
-      // Orphaned mapping
       playerGameMap.delete(opponentId);
     }
   }
 
   // Clean up any missed game results
-  const missed = missedGameResults.get(userId);
-  if (missed) {
+  if (missedGameResults.has(userId)) {
     missedGameResults.delete(userId);
   }
 
-  // 4. Mutual Request Check (Auto-Accept)
+  // 5. Mutual Request Check (Auto-Accept)
   let existingRequest = null;
 
-  // Robust handling for Tournament ID (handle 0 vs null)
   const currentTournamentId =
     tournamentId !== undefined && tournamentId !== null
       ? String(tournamentId)
       : '';
 
   for (const [reqId, request] of pendingRequests.entries()) {
-    // Ensure strict string comparison for stored requests
     const requestUserId = String(request.user._id);
     const requestOpponentId = String(request.opponent._id);
-
-    // Robust handling for Stored Tournament ID
     const requestTournamentId =
       request.tournamentId !== undefined && request.tournamentId !== null
         ? String(request.tournamentId)
@@ -332,7 +341,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     if (
       requestUserId === opponentId &&
       requestOpponentId === userId &&
-      // Ensure numeric match for stake
       Number(request.stake.amount) === Number(stake.amount) &&
       request.gameType === gameType &&
       requestTournamentId === currentTournamentId
@@ -344,20 +352,14 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   // If there's a mutual request, auto-accept it
   if (existingRequest) {
-    // Clear the timeout to prevent auto-expiry
     if (existingRequest.timeout) {
       clearTimeout(existingRequest.timeout);
     }
 
-    // Clean up OTHER pending requests between these players
-    // BUT exclude the one we're about to accept
     cleanupRequestsBetweenPlayers(userId, opponentId, existingRequest.id);
-
-    // Now that we secured the match, we can clean up other stale requests
     cleanupStaleRequests(userId);
     cleanupStaleRequests(opponentId);
 
-    // Now accept the request (handleGameRequestAccepted will handle its own cleanup)
     await handleGameRequestAccepted({
       ws,
       data: {
@@ -367,16 +369,13 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  // If no mutual match found, NOW we clean up stale requests
-  // This ensures we don't clean up a request that was about to match
+  // 6. Create New Request
   cleanupStaleRequests(userId);
   cleanupStaleRequests(opponentId);
 
-  // 5. Create New Request
   const toPlayer = clients.get(opponentId);
   const requestId = generateId();
 
-  // Create pending request for non-battle games
   if (gameType !== GAME_TYPES.BATTLE) {
     const expiryTimeout = setTimeout(() => {
       const request = pendingRequests.get(requestId);
@@ -386,8 +385,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     }, 10000);
 
     pendingRequests.set(requestId, {
-      user: { ...user, _id: userId }, // Store with string ID
-      opponent: { ...opponent, _id: opponentId }, // Store with string ID
+      user: { ...user, _id: userId },
+      opponent: { ...opponent, _id: opponentId },
       stake,
       tournamentId,
       gameType,
@@ -396,7 +395,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     });
   }
 
-  // Send request to opponent if online
   if (toPlayer) {
     toPlayer.ws.send(
       JSON.stringify({
@@ -414,7 +412,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     );
   }
 
-
   // Send push notification
   sendGameRequestNotification({
     _id: opponentId,
@@ -422,5 +419,5 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     stake: stake,
     tournamentId,
     gameType,
-  }, ws.db.User);
+  }, User); // Pass the User model we extracted earlier
 };

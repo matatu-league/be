@@ -92,9 +92,6 @@ export const broadcastOnlineUsers = () => {
 const performBroadcast = () => {
   const publicUsers = getOptimizedUserList();
 
-  // Log for debugging (disable in production)
-  // console.log(`📢 Broadcasting ${publicUsers.length} users to all clients.`);
-
   const message = {
     type: WebSocketMessageType.ONLINE_USERS,
     data: publicUsers,

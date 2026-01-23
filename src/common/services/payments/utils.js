@@ -60,7 +60,6 @@ exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
     try {
       // 1. Check if transaction already exists locally to avoid duplicates
       const transactionExists = await getSingleTransaction(transactionId);
-      if (transactionExists) return console.log('trans exists');
 
       // 2. Try to find the user.
       // If userId is passed, use it. If not, try to resolve it via phone (fallback)
@@ -143,15 +142,8 @@ exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
       } else {
         // Handle unallocated payments
         const transaction = await getTransactionsByPhoneNumber(transactionId);
-        if (transaction) return console.log('user paid already');
-
-        // Logic for account creation/orphan payments removed as we cannot send Push Notification to unknown users
-        console.log(
-          'Payment received but user not found. No notification sent.',
-        );
       }
     } catch (error) {
-      console.log('Error==', error.message);
       throw error;
     }
   }
@@ -168,7 +160,6 @@ exports.depositApi = async ({
     const transaction = await getTransactionById(transactionId);
 
     if (!transaction) {
-      console.log('Transaction not found for ID:', transactionId);
       return;
     }
 
@@ -177,9 +168,6 @@ exports.depositApi = async ({
     const userId = transaction.userID;
 
     if (!userId) {
-      console.log(
-        'No UserID attached to this transaction. Cannot match user safely.',
-      );
       return;
     }
 
@@ -192,8 +180,6 @@ exports.depositApi = async ({
     });
 
     if (user) {
-      console.log('user found via ID:', userId);
-
       // 3. Update Balance using the User ID
       await updateBalance({
         phoneNumber: userId, // Assuming wallet service accepts ID now, or maps internally
@@ -201,8 +187,6 @@ exports.depositApi = async ({
         getFuel: true,
         repay: true,
       });
-
-      console.log('balance updated');
       const userBalance = Number(user.balance);
       const paymentAmount = Number(amount);
       let message = '';
@@ -248,7 +232,6 @@ exports.depositApi = async ({
 
       // SMS sending removed
     } else {
-      console.log('User not found for ID:', userId);
       // Handle orphan transactions logic here if needed
     }
   } catch (error) {

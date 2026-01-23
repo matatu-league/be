@@ -39,8 +39,6 @@ export async function runPrizeDistributionWithNotifications(
   players: PlayerWithPrize[];
 }> {
   try {
-    console.log('🏁 Starting prize distribution and notifications...');
-
     // Step 1: Assign prizes to players (Pass models)
     const playersWithPrizes = await assignPrizesToPlayers(
       models,
@@ -59,9 +57,7 @@ export async function runPrizeDistributionWithNotifications(
 
     // Step 3: Send congratulatory notifications (Pass User model)
     await sendCongratulatoryNotifications(playersWithPrizes, models.User);
-
-    console.log('🎉 Prize distribution and notifications completed!');
-
+    
     return {
       players: playersWithPrizes,
     };

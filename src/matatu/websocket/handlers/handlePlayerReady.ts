@@ -32,10 +32,6 @@ export const handleNoShow = async ({
 
   if (!gameState) return;
 
-  console.log(
-    `🚫 HandleNoShow triggered for Game ${gameId}. No credits will be deducted.`,
-  );
-
   // Clean up player game mappings
   playerGameMap.delete(readyPlayerId);
   playerGameMap.delete(noShowPlayerId);
@@ -104,8 +100,6 @@ export const handlePlayerReady = async ({
 
   // Mark this player as ready
   gameState.players[_id].ready = true;
-  console.log(`Player ${_id} is READY for game ${gameId}`);
-
   // Check if all players are ready
   const allPlayersReady = Object.values(gameState.players).every(
     (player) => player.ready,
@@ -113,8 +107,6 @@ export const handlePlayerReady = async ({
 
   // CASE 1: BOTH PLAYERS READY -> START GAME
   if (allPlayersReady && gameState?.status === 'ACTIVE') {
-    console.log(`✅ All players ready for game ${gameId}. Starting...`);
-
     // Clear any pending retry/fail timeouts immediately
     if (gameState.waitTimeout) {
       clearTimeout(gameState.waitTimeout);
@@ -163,10 +155,6 @@ export const handlePlayerReady = async ({
 
   // If this is the first player to be ready, start the retry/timeout loop
   if (readyPlayers.length === 1 && !gameState.waitTimeout) {
-    console.log(
-      `⏳ One player ready for ${gameId}. Starting connection retry loop...`,
-    );
-
     const MAX_RETRIES = 4;
     const RETRY_INTERVAL = 10000; // 10 seconds
     let attempts = 0;
@@ -184,9 +172,6 @@ export const handlePlayerReady = async ({
       }
 
       if (attempts >= MAX_RETRIES) {
-        console.log(
-          `❌ Game ${gameId} timed out waiting for players. Cancelling.`,
-        );
         // Final Failure - Trigger No Show
         const allPlayerIds = Object.keys(currentGameState.players);
         const rPlayerId = _id;
@@ -199,10 +184,6 @@ export const handlePlayerReady = async ({
           reason: 'OPPONENT_NO_SHOW',
         });
       } else {
-        console.log(
-          `🔄 Retry attempt ${attempts}/${MAX_RETRIES} for game ${gameId}`,
-        );
-
         // Identify unready players
         const unreadyPlayerIds = Object.values(currentGameState.players)
           .filter((p) => !p.ready)

@@ -84,9 +84,6 @@ export const autoCreateTournamentGame = async ({
   try {
     // Check if player is already in a game
     if (playerGameMap.has(playerId)) {
-      console.log(
-        `Player ${playerId} is already in a game, cannot auto-create tournament game`,
-      );
       return false;
     }
 
@@ -97,9 +94,6 @@ export const autoCreateTournamentGame = async ({
     ]);
 
     if (!player || !tournament) {
-      console.log(
-        `Player or tournament not found for auto-create: ${playerId}, ${tournamentId}`,
-      );
       return false;
     }
 
@@ -112,9 +106,6 @@ export const autoCreateTournamentGame = async ({
       !playerTournamentProgress ||
       playerTournamentProgress.currentLevel !== currentLevel
     ) {
-      console.log(
-        `Player tournament progress not found or level mismatch: ${playerId}`,
-      );
       return false;
     }
 
@@ -124,9 +115,6 @@ export const autoCreateTournamentGame = async ({
     );
 
     if (!currentLevelData || !currentLevelData.opponent.userId) {
-      console.log(
-        `Current level data or opponent not found: ${playerId}, level ${currentLevel}`,
-      );
       return false;
     }
 
@@ -140,32 +128,22 @@ export const autoCreateTournamentGame = async ({
 
     // Check if level is already complete
     if (playerWins >= requiredWins || opponentWins >= requiredWins) {
-      console.log(
-        `Level ${currentLevel} already complete for player ${playerId}`,
-      );
       return false;
     }
 
     // Check if at least one game has been played
     if (playerWins === 0 && opponentWins === 0) {
-      console.log(
-        `No games played yet in level ${currentLevel} for player ${playerId}`,
-      );
       return false;
     }
 
     // ✅ Use injected User model
     const opponent = await User.findById(currentLevelData.opponent.userId);
     if (!opponent) {
-      console.log(`Opponent not found: ${currentLevelData.opponent.userId}`);
       return false;
     }
 
     // Check if opponent is already in a game
     if (playerGameMap.has(opponent._id.toString())) {
-      console.log(
-        `Opponent ${opponent._id} is already in a game, cannot auto-create tournament game`,
-      );
       return false;
     }
 
@@ -179,9 +157,6 @@ export const autoCreateTournamentGame = async ({
       playerClient.ws.readyState !== WebSocket.OPEN ||
       opponentClient.ws.readyState !== WebSocket.OPEN
     ) {
-      console.log(
-        `One or both players are not online for auto-create: ${playerId}, ${opponent._id}`,
-      );
       return false;
     }
 
@@ -264,10 +239,6 @@ export const autoCreateTournamentGame = async ({
       gameStates.delete(gameState.gameId);
       return false;
     }
-
-    console.log(
-      `🎮 Tournament game auto-created: ${gameState.gameId} for level ${currentLevel} (Score: ${playerWins}-${opponentWins})`,
-    );
     return true;
   } catch (error) {
     console.error('Error in autoCreateTournamentGame:', error);
@@ -344,7 +315,6 @@ export const attemptAutoCreateForBothPlayers = async (
         requiredWins,
       )
     ) {
-      console.log(`Attempting auto-create for winner: ${winnerId}`);
       setTimeout(async () => {
         // ✅ Pass models
         await autoCreateTournamentGame({
@@ -365,7 +335,6 @@ export const attemptAutoCreateForBothPlayers = async (
         requiredWins,
       )
     ) {
-      console.log(`Attempting auto-create for loser: ${loserId}`);
       setTimeout(async () => {
         // ✅ Pass models
         await autoCreateTournamentGame({

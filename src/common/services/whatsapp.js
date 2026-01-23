@@ -90,7 +90,6 @@ export const sendWhatsAppOTP = async (phoneNumber, otpCode) => {
     await axios.post(url, payload, config);
     return true;
   } catch (error) {
-    console.log("WhatsApp Send Error:", error.response ? error.response.data : error.message);
     throw new Error('Failed to send WhatsApp message');
   }
 };

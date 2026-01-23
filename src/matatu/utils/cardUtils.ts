@@ -155,14 +155,8 @@ async function processPlayerTournamentStake(
     const totalDeduction = stakeAmount + charge;
     playerDoc.balance -= totalDeduction;
     await playerDoc.save();
-    console.log(
-      `✅ ${role} ${playerId}: First entry - Deducted ${totalDeduction} (New Balance: ${playerDoc.balance})`,
-    );
   } else {
     const levelsCount = tournamentProgress?.levels?.length || 0;
-    console.log(
-      `ℹ️ ${role} ${playerId}: Already has ${levelsCount} levels - No deduction`,
-    );
   }
 }
 
@@ -208,7 +202,6 @@ function findBestTournamentMatch(
   );
 
   const bestMatch = eligibleTournaments[0];
-  console.log('Best match found:', bestMatch.name, 'with stake:', bestMatch.stake?.amount);
   return bestMatch;
 }
 
@@ -405,11 +398,8 @@ export async function initializeDeck({
     if (userCurrentTournamentProgress) {
       isTournamentContinuation = !shouldDeductTournamentStake(userCurrentTournamentProgress);
     }
-
-    console.log(`\n=== PROCESS TOURNAMENT STAKES ===`);
     await processPlayerTournamentStake(userDoc, userCurrentTournamentProgress, stake.amount, stake.charge || 0, 'User');
     await processPlayerTournamentStake(opponentDoc, opponentTournamentProgress, stake.amount, stake.charge || 0, 'Opponent');
-    console.log(`=== TOURNAMENT STAKES COMPLETED ===\n`);
   }
 
   let tournamentMatchResult: TournamentMatchResult | null = null;

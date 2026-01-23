@@ -209,8 +209,6 @@ const messageHandlers: Record<string, MessageHandler> = {
   [WebSocketMessageType.GAME_REQUEST]: async ({ ws, data }) => {
     try {
       if (data.tournamentId) {
-        console.log('====', data);
-
         await handleTournamentRequest({ ws, data });
         return;
       }

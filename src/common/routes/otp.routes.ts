@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import { handleNearbyPlayers } from '../../matatu/websocket/handlers/handleNearbyPlayers';
 import { checkBlockStatus } from '../middleware/auth';
 import { sendMessage } from '@common/services/sms';
+import { validatePhone } from '@matatu/utils/payments';
 
 const router = express.Router();
 
@@ -47,8 +48,6 @@ const checkAndClaimBonus = async (user) => {
   user.activeBonus.status = 'claimed';
   await user.save();
 
-  console.log(`🎉 Bonus claimed: ${user.username} received ${bonusAmount} UGX`);
-
   return {
     bonusClaimed: true,
     bonusAmount: bonusAmount,
@@ -66,12 +65,50 @@ const ensureUserExists = async (
 ) => {
   let user = await UserModel.findOne({ phoneNumber: normalizedPhone });
 
+  // If user does NOT exist, perform validation and creation logic
   if (!user) {
+    // 1. Validate Phone Number to get Real Name
+    let msisdn = normalizedPhone;
+    if (msisdn.startsWith('0')) msisdn = '+256' + msisdn.slice(1);
+    else if (msisdn.startsWith('256')) msisdn = '+' + msisdn;
+
+    const validationRes = await validatePhone(msisdn);
+
+    if (!validationRes.success || !validationRes.customer_name) {
+       // Decide: Do we block creation if validation fails? 
+       // For now, we will throw an error as the name is required for the new username logic.
+       throw new Error("Validation Failed: Could not verify identity.");
+    }
+
+    const realName = validationRes.customer_name;
+
+    // 2. Check if this Real Name already exists in the system (Unique Constraint)
+    const existingNameUser = await UserModel.findOne({ customer_name: realName });
+    if (existingNameUser) {
+      throw new Error(`The name "${realName}" is already linked to another account.`);
+    }
+
+    // 3. Generate Username from First Name
+    // "Split the names where we have space and take the first position"
+    const rawFirstName = realName.split(' ')[0]; // e.g., "RONALD" from "RONALD JUUKO"
+
+    // Keep it lowercase
+    let baseUsername = rawFirstName.toLowerCase();
+    
+    // Ensure username is unique (in case there are two Ronalds)
+    let finalUsername = baseUsername;
+    let counter = 1;
+    while (await UserModel.findOne({ username: finalUsername })) {
+      finalUsername = `${baseUsername}${generateAccountId().toString().slice(0, 3)}`; // Add random suffix if taken
+    }
+
     const newAccountId = generateAccountId();
+    
     user = await UserModel.create({
       accountId: newAccountId,
       uid: Date.now().toString(),
-      username: `Player_${newAccountId}`,
+      username: finalUsername, // Uses the first name (or first name + suffix)
+      names: realName, // Store the full validated name
       phoneNumber: normalizedPhone,
       balance: 500,
       country: country,
@@ -85,6 +122,7 @@ const ensureUserExists = async (
       lastActive: new Date(),
     });
   } else {
+    // Existing user update logic
     let updated = false;
     if (deviceId && user.deviceId !== deviceId) {
       user.deviceId = deviceId;
@@ -158,9 +196,6 @@ router.post('/send', async (req, res) => {
         existingDeviceUser &&
         existingDeviceUser.phoneNumber !== normalizedPhone
       ) {
-        console.log(
-          `🔒 Device ${deviceId} is restricted to user ${existingDeviceUser.phoneNumber}. Blocking ${normalizedPhone}.`,
-        );
 
         // Get full data for the bound user to allow "Continue as..."
         const boundUserData = await getUserData(
@@ -194,38 +229,85 @@ router.post('/send', async (req, res) => {
 
     if (shouldAutoLogin) {
       // Ensure user exists (for Demo account creation or existing user updates)
-      const user = await ensureUserExists(
-        normalizedPhone,
-        country,
-        deviceId,
-        fcmToken,
-        User,
-      );
+      try {
+        const user = await ensureUserExists(
+          normalizedPhone,
+          country,
+          deviceId,
+          fcmToken,
+          User,
+        );
 
-      // Check and claim bonus
-      const bonusResult = await checkAndClaimBonus(user);
+        // Check and claim bonus
+        const bonusResult = await checkAndClaimBonus(user);
 
-      const userData = await getUserData(user, country, deviceId, fcmToken, {
-        User,
-        Tournament,
-        Prize,
-        AppVersion,
-      });
+        const userData = await getUserData(user, country, deviceId, fcmToken, {
+          User,
+          Tournament,
+          Prize,
+          AppVersion,
+        });
 
-      return res.status(200).json({
-        success: true,
-        message: 'Auto-login successful',
-        user: userData,
-        autoLogin: true,
-        bonusClaimed: bonusResult.bonusClaimed,
-        bonusAmount: bonusResult.bonusAmount || 0,
-        bonusExpired: bonusResult.bonusExpired || false,
-      });
+        return res.status(200).json({
+          success: true,
+          message: 'Auto-login successful',
+          user: userData,
+          autoLogin: true,
+          bonusClaimed: bonusResult.bonusClaimed,
+          bonusAmount: bonusResult.bonusAmount || 0,
+          bonusExpired: bonusResult.bonusExpired || false,
+        });
+      } catch (err) {
+        // Handle validation errors during auto-creation (unlikely for existing users, but possible for demo)
+        return res.status(400).json({
+          success: false,
+          message: err.message || 'Auto-login failed',
+        });
+      }
     }
 
     // --- Standard OTP Flow (Real SMS) ---
-    // If code reaches here, the user either does not exist OR exists but is on a new device.
-    // We must verify ownership via SMS.
+    // User either does not exist OR exists but is on a new device.
+
+    // 🆕 VALIDATION CHECK BEFORE SENDING OTP
+    // Only perform this check if the user does NOT exist (checking for new account creation eligibility)
+    if (!existingUser) {
+      let msisdn = normalizedPhone;
+      if (msisdn.startsWith('0')) msisdn = '+256' + msisdn.slice(1);
+      else if (msisdn.startsWith('256')) msisdn = '+' + msisdn;
+
+      try {
+        const validationRes = await validatePhone(msisdn);
+        
+        if (!validationRes.success || !validationRes.customer_name) {
+          // If we can't validate the name, we probably shouldn't allow account creation
+          return res.status(400).json({
+            success: false,
+            message: 'Identity verification failed. Please check the number.'
+          });
+        }
+
+        const realName = validationRes.customer_name;
+        
+        // Check for duplicate names
+        const duplicateNameUser = await User.findOne({ customer_name: realName });
+        if (duplicateNameUser) {
+           return res.status(400).json({
+            success: false,
+            message: `The name "${realName}" is already linked to another account.`
+          });
+        }
+
+      } catch (valErr) {
+        console.error('Pre-OTP Validation Error:', valErr);
+        // Fallback: If validation service is down, maybe allow OTP but fail at creation? 
+        // Or fail safe here. Failing safe prevents bad data.
+        return res.status(500).json({
+          success: false,
+          message: 'Unable to verify identity at this time.'
+        });
+      }
+    }
 
     const code = generateOTP();
     const smsPhone = convertToInternationalFormat(normalizedPhone);
@@ -326,33 +408,44 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
     // ✅ ACCOUNT CREATION POINT
     // This is the ONLY place a new account is created for non-demo users.
     // ensureUserExists will create the user if they don't exist.
-    const user = await ensureUserExists(
-      normalizedPhone,
-      country,
-      deviceId,
-      fcmToken,
-      User,
-    );
+    try {
+      const user = await ensureUserExists(
+        normalizedPhone,
+        country,
+        deviceId,
+        fcmToken,
+        User,
+      );
 
-    // Check and claim bonus for existing users
-    const bonusResult = await checkAndClaimBonus(user);
+      // Check and claim bonus for existing users
+      const bonusResult = await checkAndClaimBonus(user);
 
-    // ✅ Pass all needed models
-    const userData = await getUserData(user, country, deviceId, fcmToken, {
-      User,
-      Tournament,
-      Prize,
-      AppVersion,
-    });
+      // ✅ Pass all needed models
+      const userData = await getUserData(user, country, deviceId, fcmToken, {
+        User,
+        Tournament,
+        Prize,
+        AppVersion,
+      });
 
-    return res.status(200).json({
-      success: true,
-      message: 'Verification successful',
-      user: userData,
-      bonusClaimed: bonusResult.bonusClaimed,
-      bonusAmount: bonusResult.bonusAmount || 0,
-      bonusExpired: bonusResult.bonusExpired || false,
-    });
+      return res.status(200).json({
+        success: true,
+        message: 'Verification successful',
+        user: userData,
+        bonusClaimed: bonusResult.bonusClaimed,
+        bonusAmount: bonusResult.bonusAmount || 0,
+        bonusExpired: bonusResult.bonusExpired || false,
+      });
+
+    } catch (creationError: any) {
+      // Handle the "Name already exists" or validation errors here
+      console.error('Account creation failed:', creationError.message);
+      return res.status(400).json({
+        success: false,
+        message: creationError.message || 'Account creation failed.',
+      });
+    }
+
   } catch (error) {
     console.error('OTP Verify Error:', error);
     return res.status(500).json({

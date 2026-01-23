@@ -124,7 +124,6 @@ export const catchAsync = (fn: Function) => {
 // Handle uncaught exceptions - log but keep server running
 export const handleUncaughtException = () => {
   process.on('uncaughtException', (err: Error) => {
-    console.log('Stack trace:', err.stack);
     // Don't exit - just log the error
   });
 };
@@ -132,20 +131,12 @@ export const handleUncaughtException = () => {
 // Handle unhandled promise rejections - log but keep server running
 export const handleUnhandledRejection = () => {
   process.on('unhandledRejection', (err: Error) => {
-    console.log('Stack trace:', err.stack);
-    // Don't exit or close server - just log the error
+
   });
 };
 
 // Handle SIGTERM - graceful shutdown only (no forced exit)
 export const handleSigterm = (server: any) => {
-//   process.on('SIGTERM', () => {
-//     console.log('👋 SIGTERM RECEIVED. Attempting graceful shutdown...');
-//     server.close(() => {
-//       console.log('✅ Server closed gracefully');
-//     });
-//     // Don't call process.exit() - let the process manager handle it
-//   });
 };
 
 // 404 handler middleware

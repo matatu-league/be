@@ -1,20 +1,17 @@
 // @ts-nocheck
 import axios from 'axios';
 import { Model } from 'mongoose';
-import { sendMessage } from '@common/services/payments/sms';
 
 // ============================================================================
 // CONSTANTS
 // ============================================================================
 
-const API_KEY = 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
-const ACCOUNT_NO = 'REL30D14C8768';
 const BASE_URL = 'https://payments.relworx.com/api/mobile-money';
 const CURRENCY = 'UGX';
 
 const TRANSACTION_TYPES = {
   DEPOSIT: 'BUY',
-  WITHDRAWAL: 'WITHDRAWAL',
+  SELL: 'SELL',       // ✅ UPDATED
   TRANSFER: 'TRANSFER',
   PAYMENT: 'PAYMENT',
 };
@@ -54,12 +51,20 @@ const generateTransactionId = (length = 32) => {
 
 /**
  * Create API headers
+ * ✅ Access env var inside function to ensure it is loaded
  */
-const getApiHeaders = () => ({
-  'Content-Type': 'application/json',
-  Accept: 'application/vnd.relworx.v2',
-  Authorization: `Bearer ${API_KEY}`,
-});
+const getApiHeaders = () => {
+  const apiKey = process.env.REL_API_KEY;
+  if (!apiKey) {
+    console.warn('⚠️ REL_API_KEY is missing from environment variables');
+  }
+
+  return {
+    'Content-Type': 'application/json',
+    Accept: 'application/vnd.relworx.v2',
+    Authorization: `Bearer ${apiKey}`,
+  };
+};
 
 /**
  * Create pending transaction record
@@ -126,10 +131,14 @@ export const validatePhone = async (msisdn) => {
 export const mobileMoneyPayment = async (
   user,
   { amount, type = TRANSACTION_TYPES.DEPOSIT, meta = {} },
-  models: PaymentModels // ✅ Inject Models
+  models: PaymentModels 
 ) => {
   const { Transaction } = models;
   const transactionId = generateTransactionId();
+
+  // ✅ Access env var here
+  const accountNo = process.env.REL_ACCOUNT_NO;
+  if (!accountNo) throw new Error("REL_ACCOUNT_NO is not defined in env");
 
   try {
     // Validate user
@@ -150,13 +159,13 @@ export const mobileMoneyPayment = async (
       amount,
       meta,
       type: 'BUY',
-    }, Transaction); // ✅ Pass Model
+    }, Transaction);
 
     // Request payment from mobile money
     const response = await axios.post(
       `${BASE_URL}/request-payment`,
       {
-        account_no: ACCOUNT_NO,
+        account_no: accountNo, // Use the local variable
         reference: transactionId,
         msisdn,
         currency: CURRENCY,
@@ -165,8 +174,6 @@ export const mobileMoneyPayment = async (
       },
       { headers: getApiHeaders() },
     );
-
-    console.log('Payment request successful:', response.data);
 
     return {
       ...response.data,
@@ -184,7 +191,7 @@ export const mobileMoneyPayment = async (
 
     // Mark transaction as failed
     if (transactionId) {
-      await updateTransactionStatus(transactionId, 'FAILED', {}, Transaction); // ✅ Pass Model
+      await updateTransactionStatus(transactionId, 'FAILED', {}, Transaction);
     }
 
     throw new Error(error.response?.data?.message || 'Payment request failed');
@@ -192,7 +199,7 @@ export const mobileMoneyPayment = async (
 };
 
 /**
- * Send payment to user (Mobile Money Withdrawal)
+ * Send payment to user (Mobile Money Withdrawal/Sell)
  * System sends money to user's mobile money account
  */
 export const sendPayment = async (
@@ -201,13 +208,17 @@ export const sendPayment = async (
     amount,
     phoneNumber,
     description = 'Send Payment',
-    type = TRANSACTION_TYPES.WITHDRAWAL,
+    type = TRANSACTION_TYPES.SELL, // ✅ UPDATED DEFAULT
     meta = {},
   },
-  models: PaymentModels // ✅ Inject Models
+  models: PaymentModels
 ) => {
   const { User, Transaction } = models;
   const transactionId = generateTransactionId();
+
+  // ✅ Access env var here
+  const accountNo = process.env.REL_ACCOUNT_NO;
+  if (!accountNo) throw new Error("REL_ACCOUNT_NO is not defined in env");
 
   try {
     // Fetch user using injected model
@@ -236,14 +247,14 @@ export const sendPayment = async (
       msisdn,
       amount,
       meta: { ...meta, description },
-      type: 'WITHDRAWAL',
-    }, Transaction); // ✅ Pass Model
+      type: 'SELL', // ✅ UPDATED TYPE
+    }, Transaction);
 
     // Send payment via mobile money
     const response = await axios.post(
       `${BASE_URL}/send-payment`,
       {
-        account_no: ACCOUNT_NO,
+        account_no: accountNo, // Use the local variable
         reference: transactionId,
         msisdn,
         currency: CURRENCY,
@@ -261,9 +272,7 @@ export const sendPayment = async (
     );
 
     // Update transaction status
-    await updateTransactionStatus(transactionId, 'COMPLETED', {}, Transaction); // ✅ Pass Model
-
-    console.log('Send payment successful:', response.data);
+    await updateTransactionStatus(transactionId, 'COMPLETED', {}, Transaction);
 
     return {
       ...response.data,
@@ -274,7 +283,7 @@ export const sendPayment = async (
 
     // Mark transaction as failed
     if (transactionId) {
-      await updateTransactionStatus(transactionId, 'FAILED', {}, Transaction); // ✅ Pass Model
+      await updateTransactionStatus(transactionId, 'FAILED', {}, Transaction);
     }
 
     throw new Error(error.response?.data?.message || 'Send payment failed');
@@ -297,12 +306,21 @@ export const getAccessToken = async () => {
     return cachedToken;
   }
 
+  // ✅ Env vars are accessed here at runtime, so they will be defined
+  const flwUrl = process.env.FLW_IDP_URL;
+  const flwClientId = process.env.FLW_CLIENT_ID;
+  const flwClientSecret = process.env.FLW_CLIENT_SECRET;
+
+  if (!flwUrl || !flwClientId || !flwClientSecret) {
+    throw new Error("Missing Flutterwave Environment Variables");
+  }
+
   try {
     const response = await axios.post(
-      process.env.FLW_IDP_URL,
+      flwUrl,
       new URLSearchParams({
-        client_id: process.env.FLW_CLIENT_ID,
-        client_secret: process.env.FLW_CLIENT_SECRET,
+        client_id: flwClientId,
+        client_secret: flwClientSecret,
         grant_type: 'client_credentials',
       }),
       { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },

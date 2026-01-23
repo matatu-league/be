@@ -122,8 +122,7 @@ export const validateActionCardList = (
   cards: ActionCardType[],
   playerHand?: CardType[], // Add optional parameter for player's hand
 ): { isValid: boolean; error?: string } => {
-  console.log('=====', cards);
-
+  
   if (cards.length === 0) {
     console.warn('Must play at least one card');
     return { isValid: false, error: 'Must play at least one card' };

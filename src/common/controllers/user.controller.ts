@@ -524,9 +524,6 @@ export const createUser = async (req, res) => {
       phoneNumber: phoneNumber || null,
       deviceId,
     });
-
-    console.log(`✅ Created new user: ${username} (${accountId})`);
-
     res.status(201).json(newUser);
   } catch (err) {
     console.error('❌ Error creating user:', err);
@@ -568,7 +565,6 @@ export const getUser = async (req: Request, res: Response) => {
 
     // 2. If user not found by ID (or ID wasn't provided), try Device ID
     if (!userDoc && deviceId) {
-      console.log(`🔍 Looking up user by Device ID: ${deviceId}`);
       userDoc = await User.findOne({ deviceId });
     }
 
@@ -668,8 +664,6 @@ export const addUserToTournament = async (userId, tournamentId, UserModel, Tourn
       { $push: { tournamentProgress: tournamentProgress } },
       { new: true },
     );
-
-    console.log(`✅ Added user ${user.username} to tournament: ${tournament.name}`);
     return tournament;
   } catch (error) {
     console.error('❌ Error adding user to tournament:', error);

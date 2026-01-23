@@ -118,7 +118,6 @@ const messageHandlers: Record<string, MessageHandler> = {
           const user = await User.findOne({ deviceId: data.deviceId });
           if (user) {
             data._id = user._id.toString();
-            console.log(`🔍 Found user ${data._id} by deviceId ${data.deviceId} during IDENTIFY`);
           }
         } catch (dbError) {
           console.error('Error finding user by deviceId during IDENTIFY:', dbError);
@@ -203,9 +202,9 @@ const messageHandlers: Record<string, MessageHandler> = {
     if (ws._id) handlePongResponse(ws._id);
   },
   [WebSocketMessageType.GAME_REQUEST]: async ({ ws, data }) => {
+    console.log('=====', data);
+    
     try {
-      console.log('============',data);
-      
       if (data.tournamentId) {
         await handleTournamentRequest({ ws, data });
         return;
@@ -285,7 +284,6 @@ export const handleMatatuWS = async (ws: ExtendedWebSocket, req?: IncomingMessag
         }
 
         if (_id) {
-          console.log(`⚡️ Pre-identifying user ${_id} from connection params`);
           // Identify user immediately
           await handleIdentify({ 
             ws, 

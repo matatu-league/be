@@ -61,7 +61,6 @@ export const checkBlockStatus = async (req, res, next) => {
     }).select('blockReason');
 
     if (blockedUser) {
-      console.log(`⛔ Blocked Access Detected. Device: ${deviceId}, Phone: ${rawPhoneNumber}`);
       return res.status(403).json({
         success: false,
         message: 'Access Denied: This account or device has been suspended.',
@@ -110,7 +109,7 @@ export const verifyToken = async (req, res, next) => {
     req.user = user;
     return next();
   } catch (firebaseError) {
-    // console.log('Firebase token verification failed, trying Bearer JWT...');
+
   }
 
   try {

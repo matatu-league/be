@@ -35,9 +35,6 @@ export const depositApi = async (
 
     // Check if already processed (SUCCESS or FAILED)
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(
-        `⚠️ Transaction ${transactionId} already processed with status: ${transaction.status}`,
-      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -71,9 +68,6 @@ export const depositApi = async (
     );
 
     if (!updatedTransaction) {
-      console.log(
-        `⚠️ Transaction ${transactionId} was already processed by another request`,
-      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -96,11 +90,6 @@ export const depositApi = async (
     if (!user) {
       throw new Error('User not found');
     }
-
-    console.log(
-      `✅ Deposit processed: ${transactionId} - Amount: ${amount} - Points: ${points}`,
-    );
-
     return {
       ...updatedTransaction.toObject(),
       userID: updatedTransaction.userID,
@@ -136,9 +125,6 @@ export const depositFailed = async (
 
     // Check if already processed
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(
-        `⚠️ Transaction ${transactionId} already marked as ${transaction.status}`,
-      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -158,15 +144,12 @@ export const depositFailed = async (
     ).populate('user');
 
     if (!updatedTransaction) {
-      console.log(`⚠️ Transaction ${transactionId} was already processed`);
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
         alreadyProcessed: true,
       };
     }
-
-    console.log(`❌ Transaction failed: ${transactionId} - Reason: ${message}`);
 
     return {
       ...updatedTransaction.toObject(),
@@ -207,9 +190,6 @@ export const withdrawalApi = async (
 
     // Check if already processed
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(
-        `⚠️ Withdrawal ${transactionId} already processed with status: ${transaction.status}`,
-      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -246,19 +226,12 @@ export const withdrawalApi = async (
     );
 
     if (!updatedTransaction) {
-      console.log(
-        `⚠️ Withdrawal ${transactionId} was already processed by another request`,
-      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
         alreadyProcessed: true,
       };
     }
-
-    console.log(
-      `✅ Withdrawal processed: ${transactionId} - Amount: ${amount}`,
-    );
 
     // Note: Balance deduction should happen at withdrawal request time, not here
     // Uncomment below if balance should be deducted at SUCCESS confirmation
@@ -313,9 +286,6 @@ export const withdrawalFailed = async (
 
     // Check if already processed
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
-      console.log(
-        `⚠️ Withdrawal ${transactionId} already marked as ${transaction.status}`,
-      );
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
@@ -335,16 +305,12 @@ export const withdrawalFailed = async (
     ).populate('user');
 
     if (!updatedTransaction) {
-      console.log(`⚠️ Withdrawal ${transactionId} was already processed`);
       return {
         ...transaction.toObject(),
         userID: transaction.userID,
         alreadyProcessed: true,
       };
     }
-
-    console.log(`❌ Withdrawal failed: ${transactionId} - Reason: ${message}`);
-
     // Optional: Refund logic if balance was already deducted
     // if (transaction.balanceDeducted) {
     //   await User.findOneAndUpdate(

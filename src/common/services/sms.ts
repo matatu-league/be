@@ -36,8 +36,6 @@ const sendViaAfricasTalking = async (recipients: string[], message: string) => {
   const recipientsList = Array.isArray(recipients) ? recipients : [recipients];
   const phoneNumbers = recipientsList.map(formatPhoneNumberForAT);
 
-  console.log(`🌍 Sending fallback SMS via Africa's Talking to ${phoneNumbers.length} recipients: ${phoneNumbers.join(', ')}`);
-
   const payload: any = {
     username: username,
     message: message,
@@ -76,7 +74,6 @@ const sendViaAfricasTalking = async (recipients: string[], message: string) => {
          throw new Error(`AT SMS Failed for all recipients. Reason: ${reason}`);
       }
 
-      console.log(`✅ Africa's Talking SMS sent. Success: ${recipientsData.length - failures.length}, Failed: ${failures.length}`);
       return response.data;
     } else {
       console.warn('⚠️ Unexpected Africa\'s Talking response format:', response.data);
@@ -210,13 +207,10 @@ export const sendMessage = async (sms) => {
       throw error;
     }
     
-    // All responses are successful
-    console.log(`✅ SMS sent successfully via Primary Service to ${recipientsArray.length} recipient(s)`);
     return responses;
     
   } catch (primaryError: any) {
     console.error(`⚠️ Primary SMS Service Failed: ${primaryError.message}`);
-    console.log("🔄 Attempting to send via Fallback Service (Africa's Talking)...");
 
     // --- Fallback Mechanism ---
     try {

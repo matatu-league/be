@@ -34,8 +34,6 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
     return;
   }
 
-  console.log(`[cleanupGame] 🧹 Cleaning up game ${gameId}. Reason: ${reason}`);
-
   if (game.waitTimeout) {
     clearTimeout(game.waitTimeout);
   }
@@ -89,10 +87,6 @@ export const runGameGarbageCollection = () => {
       cleanedCount++;
     }
   }
-
-  if (cleanedCount > 0) {
-    console.log(`[GarbageCollection] 🗑️ Cleaned up ${cleanedCount} games`);
-  }
 };
 
 let gcInterval: NodeJS.Timeout | null = null;
@@ -102,14 +96,12 @@ export const startGarbageCollection = () => {
     clearInterval(gcInterval);
   }
   gcInterval = setInterval(runGameGarbageCollection, GC_INTERVAL);
-  console.log('[GarbageCollection] ✅ Started');
 };
 
 export const stopGarbageCollection = () => {
   if (gcInterval) {
     clearInterval(gcInterval);
     gcInterval = null;
-    console.log('[GarbageCollection] 🛑 Stopped');
   }
 };
 
@@ -181,7 +173,6 @@ export const handleAIGameRequest = async ({
       const { expired, reason } = isGameExpired(existingGame);
 
       if (expired) {
-        console.log(`[handleAIGameRequest] 🧹 Cleaning up expired game ${existingGameId} for player ${humanPlayerId}: ${reason}`);
         cleanupGame(existingGameId, reason);
       } else {
         if (gameType === 'TOURNAMENT') {
@@ -211,7 +202,6 @@ export const handleAIGameRequest = async ({
           };
 
           pendingRequests.set(requestId, gameRequest);
-          console.log(`[handleAIGameRequest] 📝 Tournament Request Queued. RequestID: ${requestId}, User: ${humanPlayerId}`);
 
           ws.send(
             JSON.stringify({
@@ -353,7 +343,6 @@ export const handleAIGameRequest = async ({
         ) {
           const opponentClient = clients.get(String(val.opponent._id));
           if (opponentClient) {
-            console.log(`[handleAIGameRequest] ℹ️ Revoking previous tournament request ${key} for user ${humanPlayerInfo._id}`);
             opponentClient.ws.send(
               JSON.stringify({
                 type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -369,8 +358,6 @@ export const handleAIGameRequest = async ({
     }
 
     const { waitTimeout, ...cleanGameState } = gameState;
-
-    console.log(`[handleAIGameRequest] ✅ Game Created. ID: ${gameState.gameId}, Type: ${gameType}, User: ${humanPlayerInfo._id}`);
 
     setTimeout(() => {
       ws.send(

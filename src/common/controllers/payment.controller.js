@@ -15,8 +15,11 @@ import {
 } from '@matatu/utils/transactionHooks';
 import { sendToClient, clients } from '@matatu/websocket/wsUtil';
 
+// Configuration
+const MAX_DAILY_WITHDRAWAL = 30000;
+
 export const processDeposit = async (req, res) => {
-  // ✅ FIX: Use req.db models
+  // ✅ Extract models from request context
   const { User, Transaction } = req.db;
 
   try {
@@ -64,10 +67,130 @@ export const processDeposit = async (req, res) => {
 };
 
 export const withdrawMoney = async (req, res) => {
+  // ✅ Added Prize to injected models
+  const { User, Transaction, Prize } = req.db;
+
   try {
     const { _id, amount, phoneNumber } = req.body;
 
-    // ✅ Pass req.db models
+    // 1. Fetch User
+    const user = await User.findById(_id);
+    if (!user) {
+      return res.status(404).send({ status: 404, error: 'User not found' });
+    }
+
+    // 0. Security Check: Is User Blocked?
+    if (user.isBlocked) {
+      return res.status(403).send({ 
+        status: 403, 
+        error: 'Account blocked due to suspicious activity. Contact support.' 
+      });
+    }
+
+    // 2. PRIMARY CHECK: Wallet Balance (Before anything else)
+    if (user.balance < amount) {
+      return res.status(422).send({ 
+        status: 422, 
+        error: 'Insufficient wallet balance' 
+      });
+    }
+
+    // 3. SCAM DETECTION: Descending Amounts Logic
+    // Fetch the last 2 withdrawal attempts (SELL) for this user, sorted by most recent
+    const lastTransactions = await Transaction.find({
+      userID: _id,
+      type: 'SELL'
+    })
+    .sort({ createdAt: -1 })
+    .limit(2);
+
+    // We need at least 2 previous transactions to compare with the current one (making 3 total)
+    if (lastTransactions.length === 2) {
+      const last1 = lastTransactions[0]; // Most recent
+      const last2 = lastTransactions[1]; // One before that
+
+      // Check pattern: Last2 > Last1 > Current Request (Descending Order)
+      // This detects users trying to guess their max withdrawable amount or draining accounts
+      if (last2.amount > last1.amount && last1.amount > amount) {
+        
+        console.warn(`Scam detected for user ${_id}: Descending withdrawal amounts (${last2.amount} -> ${last1.amount} -> ${amount})`);
+
+        // Block the user
+        await User.findByIdAndUpdate(_id, { isBlocked: true });
+
+        return res.status(403).send({
+          status: 403,
+          error: 'Suspicious transaction pattern detected. Your account has been temporarily blocked.'
+        });
+      }
+    }
+
+    // 4. DYNAMIC DAILY LIMIT CHECK
+    const now = new Date();
+    const startOfDay = new Date(now);
+    startOfDay.setHours(0, 0, 0, 0);
+
+    // Start with default limit
+    let effectiveDailyLimit = MAX_DAILY_WITHDRAWAL;
+
+    // Check if today is Sunday (0 = Sunday)
+    if (now.getDay() === 0) {
+      try {
+        // Fetch the prize configuration
+        const prizeConfig = await Prize.findOne();
+        
+        if (prizeConfig && prizeConfig.rewards && prizeConfig.rewards.length > 0) {
+          // Find the maximum coin reward available in the prizes
+          const maxPrizeCoin = Math.max(...prizeConfig.rewards.map(r => r.coins || 0));
+          
+          // If the prize amount is higher than default limit, increase the limit for Sunday
+          if (maxPrizeCoin > effectiveDailyLimit) {
+            effectiveDailyLimit = maxPrizeCoin;
+          }
+        }
+      } catch (err) {
+        console.error("Error fetching Prize configuration for Sunday limit:", err);
+        // Continue with default limit if Prize fetch fails
+      }
+    }
+
+    // Calculate total successful withdrawals for today
+    const dailyStats = await Transaction.aggregate([
+      {
+        $match: {
+          userID: user._id, // Ensure ObjectId matching
+          type: 'SELL',     // Only withdrawals
+          status: 'SUCCESS', // Only successful ones
+          createdAt: { $gte: startOfDay }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalWithdrawn: { $sum: '$amount' }
+        }
+      }
+    ]);
+
+    const totalWithdrawnToday = dailyStats[0]?.totalWithdrawn || 0;
+    const remainingLimit = effectiveDailyLimit - totalWithdrawnToday;
+
+    // Check if current request exceeds remaining limit
+    if (amount > remainingLimit) {
+      if (remainingLimit <= 0) {
+        return res.status(422).send({ 
+          status: 422, 
+          error: `Daily withdrawal limit of ${effectiveDailyLimit} reached. Please try again tomorrow.` 
+        });
+      }
+      
+      return res.status(422).send({ 
+        status: 422, 
+        error: `Daily limit exceeded. You can only withdraw ${remainingLimit} more today.` 
+      });
+    }
+
+    // 5. Proceed with Payment
     const data = await sendPayment(
       _id,
       {
@@ -77,7 +200,9 @@ export const withdrawMoney = async (req, res) => {
       req.db
     );
     return res.status(200).send({ status: 200, data });
+
   } catch (error) {
+    console.error("Withdrawal Error:", error);
     return res
       .status(422)
       .send({ status: 422, error: error.message || 'Unable to process your transaction' });
@@ -112,7 +237,7 @@ const REWARD_CONFIG = {
 };
 
 export const handlePaymentWebhook = async (req, res) => {
-  // ✅ FIX: Extract models from request context
+  // ✅ Check for database context
   if (!req.db) {
     console.error("❌ Critical: req.db missing in webhook handler");
     return res.status(500).send('Database Context Error');
@@ -130,7 +255,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
   try {
     // First, determine transaction type by checking the transaction record
-    // ✅ Use injected Transaction model
     const transaction = await Transaction.findOne({
       transactionId: customer_reference,
     });
@@ -156,7 +280,6 @@ export const handlePaymentWebhook = async (req, res) => {
       // Handle based on transaction type
       if (transactionType === 'SELL') {
         // Process withdrawal
-        // ✅ Pass req.db models
         result = await withdrawalApi({
           amount,
           provider,
@@ -197,7 +320,6 @@ export const handlePaymentWebhook = async (req, res) => {
         };
       } else {
         // Process deposit (default)
-        // ✅ Pass req.db models
         result = await depositApi({
           amount,
           infoMessage: message,
@@ -247,7 +369,6 @@ export const handlePaymentWebhook = async (req, res) => {
       }
 
       // Always send Firebase notification (for push notifications)
-      // ✅ Pass User model to notification service
       await sendTransactionNotification(userID, fbMessage, User);
     } else {
       // Handle failed transactions
@@ -256,7 +377,6 @@ export const handlePaymentWebhook = async (req, res) => {
       let fbMessage;
 
       if (transactionType === 'SELL') {
-        // ✅ Pass req.db models
         failureResult = await withdrawalFailed({
           transactionId: customer_reference,
           message,
@@ -299,7 +419,6 @@ export const handlePaymentWebhook = async (req, res) => {
           },
         };
       } else {
-        // ✅ Pass req.db models
         failureResult = await depositFailed({
           transactionId: customer_reference,
           message,
@@ -350,7 +469,6 @@ export const handlePaymentWebhook = async (req, res) => {
       }
 
       // Always send Firebase notification
-      // ✅ Pass User model
       await sendTransactionNotification(userID, fbMessage, User);
     }
 
@@ -370,7 +488,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
       // Try to send WebSocket notification for error
       try {
-        // ✅ Use injected Transaction model
         const transaction = await Transaction.findOne({
           transactionId: customer_reference,
         });
@@ -380,7 +497,7 @@ export const handlePaymentWebhook = async (req, res) => {
           const client = clients.get(String(transaction.userID));
           if (client) sendToClient(client, errorMessage);
 
-          // ✅ Pass User model
+          // Send Firebase
           await sendTransactionNotification(transaction.userID, errorMessage, User);
         }
       } catch (notificationError) {
