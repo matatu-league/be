@@ -93,15 +93,50 @@ const updateTransactionStatus = async (transactionId, status, additionalData = {
 // ============================================================================
 // PUBLIC API OPERATIONS
 // ============================================================================
+const sanitizeUgandanPhoneNumber = (phoneNumber) => {
+  // 1. Remove all non-numeric characters (spaces, dashes, +, brackets)
+  let cleanNumber = String(phoneNumber).replace(/\D/g, '');
+
+  // 2. Handle leading '0' (e.g., 0772...) -> convert to 256772...
+  if (cleanNumber.startsWith('0')) {
+    cleanNumber = '256' + cleanNumber.substring(1);
+  }
+
+  // 3. Define the Regex
+  // ^256 : Must start with 256
+  // (70|72|74|75|76|77|78|79|39|20) : Must match one of your specific prefixes
+  // \d{7} : Must be followed by exactly 7 digits
+  const ugandaRegex = /^256(70|72|74|75|76|77|78|79|39|20)\d{7}$/;
+
+  // 4. Validate
+  if (!ugandaRegex.test(cleanNumber)) {
+    throw new Error('Invalid Ugandan phone number or unsupported network prefix.');
+  }
+
+  // 5. Return formatted with '+'
+  return `+${cleanNumber}`;
+};
 
 export const validatePhone = async (msisdn) => {
-
   try {
-    const response = await axios.post(`${BASE_URL}/validate`, { msisdn }, { headers: getApiHeaders() });
+    // Sanitize input BEFORE the API call
+    const formattedMsisdn = sanitizeUgandanPhoneNumber(msisdn);
+
+    console.log(`Validating formatted number: ${formattedMsisdn}`);
+
+    const response = await axios.post(
+      `${BASE_URL}/validate`, 
+      { msisdn: formattedMsisdn }, 
+      { headers: getApiHeaders() }
+    );
+    
     return response.data;
+
   } catch (error) {
-    console.log(error.response?.data);
-    throw new Error(error.response?.data?.message || 'Phone validation failed');
+    // Handle validation errors vs API errors
+    const errorMessage = error.response?.data?.message || error.message || 'Phone validation failed';
+    console.error('Validation Error:', errorMessage);
+    throw new Error(errorMessage);
   }
 };
 

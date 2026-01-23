@@ -281,6 +281,9 @@ export const handleNearbyPlayers = async (
         } else if (msisdn.startsWith('256')) {
           msisdn = '+' + msisdn;
         }
+
+        console.log('🔍 Validating name for MSISDN:=====', msisdn);
+        
         
         const validationRes = await validatePhone(msisdn);
         
