@@ -85,12 +85,13 @@ interface SendCongratulatoryResult {
 }
 
 interface GameRequestParams {
-  _id: string;
+  _id: string;           // Recipient ID
   requestId: string;
-  stake?: GameStake;
-  gameType: string;
+  stake: any;
+  gameType?: string;
   tournamentId?: string;
-  bestOf?: number;
+  senderUsername?: string;  // ✅ ADD THIS
+  senderId?: string;        // ✅ ADD THIS (optional, for future use)
 }
 
 interface BalanceUpdateParams {
@@ -246,16 +247,23 @@ const generateCongratsMessage = (player: Player): CongratsMessage | null => {
  * Uses GAME_REQUEST_SOUND for a distinct alert
  */
 const sendGameRequestNotification = async (
-  { _id, requestId, stake, gameType, tournamentId, bestOf }: GameRequestParams & { bestOf?: number },
+  { 
+    _id,              // Recipient ID
+    requestId, 
+    stake, 
+    gameType, 
+    tournamentId, 
+    bestOf,
+    senderUsername,   // ✅ NEW: Sender's username
+    senderId          // ✅ NEW: Sender's ID (optional)
+  }: GameRequestParams & { bestOf?: number },
   UserModel: Model<any>
 ): Promise<NotificationResult | undefined> => {
   try {
     // 🛡️ CHECK: Is the recipient active in the foreground?
-    // If yes, we SKIP the push notification because they see the in-game modal.
-    // If no (offline or background), we SEND the push.
     const client = clients.get(_id);
     if (client && client.isForeground === true) {
-        return;
+      return;
     }
 
     const user = (await UserModel.findById(_id)) as UserDocument | null;
@@ -265,17 +273,16 @@ const sendGameRequestNotification = async (
     let title: string;
     let body: string;
 
-    // ✅ LOGIC: Custom Text for Battles/Tournaments
+    // ✅ Use the SENDER's username, not the recipient's
+    const displayName = senderUsername || 'Someone'; // Fallback if missing
+
     if (isBattle) {
-        title = `⚔️ ${stake?.amount}/- Battle Invite`;
-        // Format: "User wants to join your battle ground! Best of 3"
-        // Or generic: "User challenges you to a Best of 3 match!"
-        const rounds = bestOf || 3;
-        body = `${user.username} challenges you to a Best of ${rounds} match!`;
+      title = `⚔️ ${stake?.amount}/- Battle Invite`;
+      const rounds = bestOf || 3;
+      body = `${displayName} challenges you to a Best of ${rounds} match!`;
     } else {
-        // Normal Games
-        title = `${stake?.amount ? stake.amount + '/-' : 'Free'} Challenge`;
-        body = `${user.username} just challenged you.`;
+      title = `${stake?.amount ? stake.amount + '/-' : 'Free'} Challenge`;
+      body = `${displayName} just challenged you.`;
     }
 
     return await sendPushNotification({
@@ -283,7 +290,6 @@ const sendGameRequestNotification = async (
       type: 'GAME_REQUEST',
       title,
       body,
-      // ✅ Specific sound for game requests
       sound: GAME_REQUEST_SOUND, 
       buttons: [
         { id: "accept_invite", text: "Accept", icon: "ic_stat_onesignal_default" },
@@ -293,7 +299,7 @@ const sendGameRequestNotification = async (
         type: 'GAME_REQUEST',
         requestId,
         stake: stake?.amount?.toString() || '0',
-        hostName: user.username,
+        hostName: displayName,  // ✅ Use sender's name here too
         isBattle: isBattle.toString()
       },
     });

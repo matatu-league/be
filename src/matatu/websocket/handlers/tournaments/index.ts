@@ -527,14 +527,14 @@ async function sendTournamentRequestsToAll(
           }
 
           await sendGameRequestNotification({
-            _id: opponent._id, 
+            _id: opponent._id,              // Recipient
             requestId,
             stake: tournament.stake,
             tournamentId: tournament._id,
             gameType: GAME_TYPES.TOURNAMENT,
             bestOf: tournament.matchFormat,
-            hostName: user.username, 
-            isBattle: true 
+            senderUsername: user.username,  // ✅ Sender's username
+            senderId: user._id,             // ✅ Sender's ID
           }, UserModel);
       }
 

@@ -412,12 +412,13 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     );
   }
 
-  // Send push notification
   sendGameRequestNotification({
-    _id: opponentId,
-    requestId,
-    stake: stake,
-    tournamentId,
-    gameType,
-  }, User); // Pass the User model we extracted earlier
+  _id: opponentId,              // Recipient
+  requestId,
+  stake: stake,
+  tournamentId,
+  gameType,
+  senderUsername: user.username, // ✅ ADD: Sender's username
+  senderId: userId,              // ✅ ADD: Sender's ID (optional)
+}, User);
 };
