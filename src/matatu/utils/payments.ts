@@ -6,8 +6,8 @@ import { Model } from 'mongoose';
 // CONSTANTS
 // ============================================================================
 
-const API_KEY = process.env.REL_API_KEY;
-const ACCOUNT_NO = process.env.REL_ACCOUNT_NO;
+const API_KEY = 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
+const ACCOUNT_NO = 'REL30D14C8768';
 const BASE_URL = 'https://payments.relworx.com/api/mobile-money';
 const CURRENCY = 'UGX';
 
