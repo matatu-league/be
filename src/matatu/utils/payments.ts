@@ -122,6 +122,8 @@ export const validatePhone = async (msisdn) => {
     // Sanitize input BEFORE the API call
     const formattedMsisdn = sanitizeUgandanPhoneNumber(msisdn);
 
+    console.log(`Validating formatted number: ${formattedMsisdn}`);
+
     // Check if the number starts with +25674, +25676, or +25679
     // If so, skip API validation and return success
     if (
@@ -131,9 +133,10 @@ export const validatePhone = async (msisdn) => {
     ) {
       console.log(`Skipping API validation for number: ${formattedMsisdn}`);
       
-      // Generate unique player name with timestamp
+      // Generate shorter unique player name with last 6 digits of timestamp
       const timestamp = Date.now();
-      const playerName = `Player${timestamp}`;
+      const shortId = String(timestamp).slice(-6);
+      const playerName = `Player${shortId}`;
       
       return {
         customer_name: playerName,
