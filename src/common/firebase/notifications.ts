@@ -161,7 +161,6 @@ const sendPushNotification = async (
       // 🚀 HIGH PRIORITY FLAGS
       priority: 10,                 
       android_visibility: 1,        
-      android_accent_color: "FFD700",
       android_channel_id: ANDROID_CHANNEL_ID,
       
       // ✅ CUSTOM SOUND: Uses provided sound or the default notification sound
