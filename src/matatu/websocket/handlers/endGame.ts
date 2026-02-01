@@ -17,8 +17,6 @@ import { WebSocket } from 'ws';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
 
-// ❌ REMOVED GLOBAL IMPORTS: User, Tournament
-
 const GAME_TYPES = {
   NORMAL: 'NORMAL',
   TOURNAMENT: 'TOURNAMENT',
@@ -421,6 +419,9 @@ const calculatePlayerRewards = (
       }
     } else {
       balanceChange = -(amount + charge);
+
+      // ✅ FIX: Allow points even if disconnected (as requested)
+      // Removed the `if (isTimeout)` check that zeroed out points.
       if (freeGame) {
         pointsChange = 3; 
       } else {
@@ -447,8 +448,13 @@ export const endGame = async ({
   additionalData = {},
   models, 
 }: EndGameProps): Promise<void> => {
+  console.log(`[EndGame Debug] Triggered for Game: ${gameId}. Reason: ${reason}`);
+
   const gameState = gameStates.get(gameId);
-  if (!gameState) return;
+  if (!gameState) {
+    console.error(`[EndGame Debug] ❌ Game state missing for ${gameId}`);
+    return;
+  }
 
   // ✅ RESOLVE DB MODELS
   let db = models || additionalData.models;
@@ -494,8 +500,14 @@ export const endGame = async ({
   broadcastOnlineUsers();
 
   const { gameType, stake } = gameState;
+
+  // Debugging Stake info
+  console.log(`[EndGame Debug] GameType: ${gameType}, Stake Amount: ${stake?.amount}, Charge: ${stake?.charge}`);
+
   const isNoShow = reason === 'OPPONENT_NO_SHOW' || reason === 'PLAYER_NO_SHOW';
-  const isTimeout = reason === 'TIMEOUT';
+  // ✅ FIX: Include OPPONENT_DISCONNECTED as a Timeout-like event 
+  // This ensures Tournament disconnects are treated as forfeits/timeouts (Winner advances)
+  const isTimeout = reason === 'TIMEOUT' || reason === 'OPPONENT_DISCONNECTED';
 
   // ✅ Pass models to handleNearbyPlayers
   handleNearbyPlayers(winner, null, db);
@@ -563,6 +575,8 @@ export const endGame = async ({
     await winnerUser.save();
 
     if (loserUser) {
+      console.log(`[EndGame Debug] Processing Loser: ${loserUser._id}`);
+      
       const loserRewards = calculatePlayerRewards(
         loserUser,
         false,
@@ -573,6 +587,10 @@ export const endGame = async ({
         isNoShow,
         isTimeout,
       );
+
+      console.log(`[EndGame Debug] Loser Rewards Calculated:`, loserRewards);
+      console.log(`[EndGame Debug] Loser Balance BEFORE: ${loserUser.balance}`);
+
       loserUser.balance += loserRewards.balanceChange;
       loserUser.points += loserRewards.pointsChange;
       loserUser.gamesPlayed += loserRewards.gamesPlayedInc;
@@ -581,19 +599,28 @@ export const endGame = async ({
           (loserUser.gamesWon / loserUser.gamesPlayed) * 100,
         );
 
+      console.log(`[EndGame Debug] Loser Balance AFTER (in memory): ${loserUser.balance}`);
+
       // ✅ FIX: Don't validate balance for tournament games at all
       // Players in tournaments have already paid the full amount upfront
       if (!isNoShow && gameType !== GAME_TYPES.TOURNAMENT) {
-        await validateNewStake({
-          balance: loserUser.balance,
-          gameStake: stake.amount,
-          userStake: loser?.stake.amount,
-          userId: loser._id, 
-        });
+        try {
+            await validateNewStake({
+              balance: loserUser.balance,
+              gameStake: stake.amount,
+              userStake: loser?.stake.amount,
+              userId: loser._id, 
+            });
+        } catch (error) {
+            console.error(`[EndGame Debug] ⚠️ validateNewStake failed, but continuing to save user. Error:`, error);
+        }
       }
 
       loserUser.lastPlayed = new Date();
       await loserUser.save();
+      console.log(`[EndGame Debug] ✅ Loser saved to DB successfully.`);
+    } else if (loser?._id) {
+        console.error(`[EndGame Debug] ❌ Loser User object not found in DB for ID: ${loser._id}`);
     }
 
     const shouldContinueTournament =
