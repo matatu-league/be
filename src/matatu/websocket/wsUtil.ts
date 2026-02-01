@@ -159,31 +159,13 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
   if (gameId) {
     const gameState = gameStates.get(gameId);
     if (gameState) {
-      // ✅ NEW: Find the other player
-      const otherPlayerId = Object.keys(gameState.players).find(
-        (id) => id !== _id
-      );
-
-      if (otherPlayerId && gameState.status === 'PLAYING') {
-
-        const disconnectedPlayer = gameState.players[_id];
-        
-        await endGame({
-          gameId,
-          winner: otherPlayerId,  // The player who stayed connected wins
-          loser: { 
-            _id: _id,
-            stake: disconnectedPlayer.stake 
-          },
-          reason: 'OPPONENT_DISCONNECTED',
-          models: ws.db
-        });
-        
-        clients.delete(_id);
-        playerGameMap.delete(_id);
-        return; // Exit early - don't start timeout
+      // Update status FIRST so startTimeout and broadcast see the correct state
+      if (gameState.players[_id]) {
+        gameState.players[_id].status = 'DISCONNECTED';
+        gameState.players[_id].disconnectedAt = Date.now();
       }
 
+      // Start the grace period timeout
       startTimeout(gameId, ws.db);
       
       broadcastToGame({
@@ -194,10 +176,6 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
           gracePeriod: Date.now() + PLAY_TIMEOUT_DURATION,
         },
       });
-      if (gameState.players[_id]) {
-        gameState.players[_id].status = 'DISCONNECTED';
-        gameState.players[_id].disconectedAt = Date.now();
-      }
     } else {
       playerGameMap.delete(_id);
     }
@@ -269,22 +247,46 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
       return;
     if (latestGameState.status === 'GAME_OVER') return;
 
-    const opponentId = Object.keys(latestGameState.players).find(
-      (id) => id !== latestGameState.currentTurn,
+    const players = latestGameState.players;
+    const playerIds = Object.keys(players);
+
+    // ✅ FIX: Determine winner based on connection status FIRST.
+    // If a player is DISCONNECTED at timeout, they lose regardless of whose turn it was.
+    const disconnectedPlayerId = playerIds.find(
+      (pid) => players[pid].status === 'DISCONNECTED'
     );
 
-    if (!opponentId) return;
+    let winnerId: string;
+    let loserId: string;
+    let reason: string;
 
-    const player = latestGameState.players[latestGameState.currentTurn];
-    const _id = String(player._id);
-    const stake = player.stake;
-    const isAI = player.isAI;
+    if (disconnectedPlayerId) {
+      // CASE 1: Opponent Disconnected -> They lose
+      loserId = disconnectedPlayerId;
+      winnerId = playerIds.find((pid) => pid !== loserId)!;
+      reason = 'OPPONENT_DISCONNECTED';
+    } else {
+      // CASE 2: Both connected -> Current turn player timed out -> They lose
+      loserId = latestGameState.currentTurn;
+      winnerId = playerIds.find((pid) => pid !== loserId)!;
+      reason = 'TIMEOUT';
+    }
+
+    // Safety check
+    if (!winnerId || !loserId) {
+      console.error(`❌ Could not determine winner/loser for game ${gameId}`);
+      return;
+    }
+
+    const loserPlayer = players[loserId];
+    const stake = loserPlayer.stake;
+    const isAI = loserPlayer.isAI;
 
     // ✅ Use resolved DB for notifications and updates
     if (db) {
-        const { User, GameSession } = db;
+        const { User } = db;
         // Pass User model to notification service
-        sendGameLostTimeoutNotification({ _id, isAI }, stake, User);
+        sendGameLostTimeoutNotification({ _id: loserId, isAI }, stake, User);
     } else {
         console.error("⚠️ No DB context found in startTimeout - skipping DB-dependent tasks");
     }
@@ -292,9 +294,9 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
     // Pass db models to endGame
     endGame({
       gameId,
-      winner: opponentId,
-      loser: { stake, _id },
-      reason: 'TIMEOUT',
+      winner: winnerId,
+      loser: { stake, _id: loserId },
+      reason: reason,
       models: db // Inject models
     });
 
@@ -307,7 +309,6 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
 
   gameState.waitTimeout = waitTimeout;
   gameStates.set(gameId, gameState);
-  
 };
 
 export const hasActiveTimeouts = (gameId: string): boolean => {
