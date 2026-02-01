@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import Tournament from '@common/models/Tournament.js';
+import Tournament from '@common/models/Tournament';
 
 const ALGO = 'aes-256-cbc';
 const SECRET = Buffer.from(

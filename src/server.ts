@@ -23,8 +23,9 @@ import '@common/models/Prize';
 import '@common/models/Tournament';
 import '@common/models/AccountCounter';
 import '@common/models/VersionHistory';
-import '@common/models/Transaction'; // ✅ Added Transaction Import
+import '@common/models/Transaction';
 import '@common/models/Otp';
+import '@common/models/Theme';
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -42,6 +43,7 @@ import { ensurePublicTournament, ensureTrialBattle } from '@common/controllers/u
 import { startHeartbeatCleanup } from '@matatu/websocket/heartbeatCleanup'; 
 import { populateGameStatesFromDB, cleanupOldGames } from '@common/models/GameSession';
 import { GameSessionSchema } from '@common/models/GameSession'; 
+import { startDailyBonusScheduler } from '@matatu/utils/dailyBonusCron';
 
 handleUncaughtException();
 dotenv.config();
@@ -60,9 +62,10 @@ const registerModels = (conn) => {
   const TournamentSchema = mongoose.model('Tournament').schema;
   const AccountCounterSchema = mongoose.model('AccountCounter').schema;
   const AppVersionSchema = mongoose.model('AppVersion').schema; 
-  const TransactionSchema = mongoose.model('Transaction').schema; // ✅ Get Schema
+  const TransactionSchema = mongoose.model('Transaction').schema; 
   const OtpSchema = mongoose.model('Otp').schema; 
-  
+  const ThemeSchema = mongoose.model('Theme').schema; 
+
   return {
     User: conn.model('User', UserSchema),
     Prize: conn.model('Prize', PrizeSchema),
@@ -70,8 +73,9 @@ const registerModels = (conn) => {
     AccountCounter: conn.model('AccountCounter', AccountCounterSchema),
     GameSession: conn.model('GameSession', GameSessionSchema),
     AppVersion: conn.model('AppVersion', AppVersionSchema), 
-    Transaction: conn.model('Transaction', TransactionSchema), // ✅ Register Model on Connection
+    Transaction: conn.model('Transaction', TransactionSchema), 
     Otp: conn.model('Otp', OtpSchema),
+    Theme: conn.model('Theme', ThemeSchema),
   };
 };
 
@@ -102,7 +106,7 @@ app.use(cors({
     else callback(new Error('Not allowed by CORS'));
   },
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-device-id', 'x-fcm-token', 'x-country'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-device-id'],
 }));
 
 app.use(express.json());
@@ -164,23 +168,38 @@ Promise.all([
     const matatuPrizeCount = await matatuModels.Prize.countDocuments();
     if (matatuPrizeCount === 0) await matatuModels.Prize.create({});
     
-    // ✅ PASS MATATU SPECIFIC FUNCTIONS
-    await createAIUsers(matatuModels.User, matatuModels.Prize, registerMatatu, broadcastMatatu);
+    // ✅ FIXED: Passed matatuModels.Tournament as 3rd Argument
+    await createAIUsers(
+      matatuModels.User, 
+      matatuModels.Prize, 
+      matatuModels.Tournament, 
+      registerMatatu, 
+      broadcastMatatu
+    );
+
     await ensurePublicTournament(matatuModels.Tournament); 
+    // You can remove ensureTrialBattle from here since createAIUsers now handles it internally for AI,
+    // but if you keep it for regular users, that's fine.
     await ensureTrialBattle(matatuModels.Tournament);
     
     const matatuCounter = await matatuModels.AccountCounter.findOne();
     if (!matatuCounter) await matatuModels.AccountCounter.create({ lastAccountId: 2000 });
 
     await cleanupOldGames(matatuModels.GameSession);
-    // await populateGameStatesFromDB(matatuModels.GameSession);
 
     // --- Whot Init ---
     const whotPrizeCount = await whotModels.Prize.countDocuments();
     if (whotPrizeCount === 0) await whotModels.Prize.create({});
     
-    // ✅ PASS WHOT SPECIFIC FUNCTIONS
-    await createAIUsers(whotModels.User, whotModels.Prize, registerWhot, broadcastWhot);
+    // ✅ FIXED: Passed whotModels.Tournament as 3rd Argument
+    await createAIUsers(
+      whotModels.User, 
+      whotModels.Prize, 
+      whotModels.Tournament, 
+      registerWhot, 
+      broadcastWhot
+    );
+
     await ensurePublicTournament(whotModels.Tournament);
     await ensureTrialBattle(whotModels.Tournament);
 
@@ -192,6 +211,11 @@ Promise.all([
     // Heartbeat
     startHeartbeatCleanup(matatuModels.GameSession);
 
+    // ⏰ 🎁 START DAILY BONUS SCHEDULERS
+    console.log('🚀 Initializing Daily Bonus Schedulers...');
+    startDailyBonusScheduler(matatuModels.User);
+    startDailyBonusScheduler(whotModels.User);
+
     const PORT = process.env.PORT || 3000;
     server.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
@@ -201,7 +225,7 @@ Promise.all([
   }
 }).catch(err => console.error('❌ DB Connection Error:', err));
 
-cron.schedule('59 23 * * 0', async () => {
+cron.schedule('59 23 * * 6', async () => {
     try {
         await resetWeeklyRankings(matatuModels);
     } catch (e) { console.error("Cron Error", e); }

@@ -295,7 +295,6 @@ export interface WsMoveDataProps {
 export interface IdentifyData extends PlayerData {
   gameStates: GameStatesMap;
   gameId?: string;
-  country?: string;
 }
 
 export interface HandleIdentifyProps {

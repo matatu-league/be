@@ -8,43 +8,47 @@ interface GameModels {
   User: Model<any>;
   Tournament: Model<any>;
   Prize: Model<any>;
+  Theme: Model<any>;
   AppVersion?: Model<any>;
 }
 
 // -----------------------------------------------------------
 // 💾 IN-MEMORY CACHE
 // -----------------------------------------------------------
-// Cache static data (Prizes, App Version, Public Tournament ID) to reduce DB load
-// TTL: 60 seconds
 let globalCache = {
   prizes: null,
   appVersion: null,
   publicTournamentId: null,
+  themes: null,
   lastUpdated: 0,
 };
 
 const CACHE_TTL = 60 * 1000; // 1 minute
 
-async function getCachedGlobalData(Tournament: Model<any>, Prize: Model<any>, AppVersion?: Model<any>) {
+async function getCachedGlobalData(
+  Tournament: Model<any>,
+  Prize: Model<any>,
+  Theme: Model<any>,
+  AppVersion?: Model<any>
+) {
   const now = Date.now();
   
-  // If cache is fresh, return it
   if (globalCache.lastUpdated && (now - globalCache.lastUpdated < CACHE_TTL)) {
     return globalCache;
   }
 
-  // Otherwise, fetch in parallel
-  const [prizes, version, publicTourn] = await Promise.all([
+  const [prizes, version, publicTourn, themes] = await Promise.all([
     Prize.find({}).lean(),
     AppVersion ? AppVersion.findOne({ isActive: true }).sort({ createdAt: -1 }).lean() : null,
-    Tournament.findOne({ type: 'public', status: 'active' }).select('_id').lean()
+    Tournament.findOne({ type: 'public', status: 'active' }).select('_id').lean(),
+    Theme.find({}).lean()
   ]);
 
-  // Update cache
   globalCache = {
     prizes,
     appVersion: version,
     publicTournamentId: publicTourn,
+    themes,
     lastUpdated: now,
   };
 
@@ -52,32 +56,128 @@ async function getCachedGlobalData(Tournament: Model<any>, Prize: Model<any>, Ap
 }
 
 // -----------------------------------------------------------
+// 📅 DAILY BONUS HELPER: CHECK ELIGIBILITY (READ-ONLY)
+// -----------------------------------------------------------
+const checkDailyBonusAvailability = (user: any, dailyLoginRewards: any[]) => {
+  if (!dailyLoginRewards || dailyLoginRewards.length === 0) return null;
+
+  const nairobiZone = 'Africa/Nairobi';
+  const now = DateTime.now().setZone(nairobiZone);
+  
+  // Get last claimed date in Nairobi time, or default to epoch if never claimed
+  const lastClaimed = user.dailyLoginBonus?.lastClaimedAt 
+    ? DateTime.fromJSDate(new Date(user.dailyLoginBonus.lastClaimedAt)).setZone(nairobiZone)
+    : DateTime.fromMillis(0).setZone(nairobiZone);
+
+  const todayStart = now.startOf('day');
+  const lastClaimedStart = lastClaimed.startOf('day');
+
+  // Calculate difference in days
+  const diffDays = todayStart.diff(lastClaimedStart, 'days').days;
+
+  // 1. If diff is 0, already claimed today
+  if (diffDays === 0) {
+    const currentStreak = user.dailyLoginBonus?.streak || 1;
+    return { 
+      available: false, 
+      message: 'Already claimed today',
+      day: currentStreak,
+      nextDay: currentStreak < dailyLoginRewards.length ? currentStreak + 1 : 1
+    };
+  }
+
+  // 2. Determine POTENTIAL streak (for display)
+  let potentialStreak = user.dailyLoginBonus?.streak || 0;
+  let isReset = false;
+  
+  if (diffDays === 1) {
+    // Consecutive day: Increment
+    potentialStreak += 1;
+  } else {
+    // Missed a day (diff > 1) or First time: Reset to Day 1
+    potentialStreak = 1;
+    isReset = true;
+  }
+
+  // Cycle logic (1-7 then reset)
+  const cycleLength = dailyLoginRewards.length;
+  if (potentialStreak > cycleLength) {
+    potentialStreak = 1;
+    isReset = true; // Technically a cycle reset
+  }
+
+  const rewardConfig = dailyLoginRewards.find(r => r.day === potentialStreak);
+
+  if (!rewardConfig) {
+    return { available: false, error: 'Config missing' };
+  }
+
+  // Return info so logic knows what to claim
+  return {
+    available: true,
+    day: potentialStreak,
+    isReset,
+    reward: {
+      coins: rewardConfig.coins,
+      points: rewardConfig.points
+    },
+    nextDay: potentialStreak < cycleLength ? potentialStreak + 1 : 1
+  };
+};
+
+// -----------------------------------------------------------
+// 💰 DAILY BONUS ACTION: CLAIM (WRITE)
+// -----------------------------------------------------------
+// Call this function from your API Route if manual claim is needed
+export const claimDailyBonus = async (userId: string, User: Model<any>, Prize: Model<any>) => {
+  const user = await User.findById(userId);
+  if (!user) throw new Error('User not found');
+
+  const prizes = await Prize.find({}).lean();
+  const dailyLoginRewards = prizes?.[0]?.dailyLoginRewards || [];
+
+  // Check eligibility again
+  const status = checkDailyBonusAvailability(user, dailyLoginRewards);
+
+  if (!status || !status.available) {
+    throw new Error(status?.message || 'Bonus not available');
+  }
+
+  const updateOps: any = {
+    $set: {
+      'dailyLoginBonus.streak': status.day,
+      'dailyLoginBonus.lastClaimedAt': new Date(), // Now UTC
+    },
+    $inc: {}
+  };
+
+  if (status.reward.coins > 0) updateOps.$inc.balance = status.reward.coins;
+  if (status.reward.points > 0) updateOps.$inc.points = status.reward.points;
+
+  const updatedUser = await User.findByIdAndUpdate(userId, updateOps, { new: true });
+
+  return {
+    success: true,
+    day: status.day,
+    reward: status.reward,
+    newBalance: updatedUser.balance,
+    newPoints: updatedUser.points
+  };
+};
+
+// -----------------------------------------------------------
 // 🏆 ENSURE PUBLIC TOURNAMENT EXISTS
 // -----------------------------------------------------------
 export const ensurePublicTournament = async (Tournament: Model<any>) => {
-  // Try to use cached version first
   if (globalCache.publicTournamentId) return globalCache.publicTournamentId;
-
   try {
-    let publicTournament = await Tournament.findOne({
-      type: 'public',
-      status: 'active',
-    });
-
+    let publicTournament = await Tournament.findOne({ type: 'public', status: 'active' });
     if (!publicTournament) {
       publicTournament = await Tournament.create({
-        name: 'Public Tournament',
-        type: 'public',
-        status: 'active',
-        levels: 10,
-        grandPrize: 0,
-        matchFormat: 'best-of-3',
-        stake: 0,
-        levelNames: [],
+        name: 'Public Tournament', type: 'public', status: 'active',
+        levels: 10, grandPrize: 0, matchFormat: 'best-of-3', stake: 0, levelNames: [],
       });
     }
-
-    // Update cache
     globalCache.publicTournamentId = publicTournament;
     return publicTournament;
   } catch (error) {
@@ -96,37 +196,28 @@ export const ensureUserTournamentProgress = async (
 ) => {
   try {
     const publicTournament = await ensurePublicTournament(Tournament);
-    if (!publicTournament)
-      throw new Error('Failed to ensure public tournament exists');
+    if (!publicTournament) throw new Error('Failed to ensure public tournament exists');
 
-    // Fetch user with populated tournament data
     let user = await User.findById(userId)
-      .populate(
-        'tournamentProgress.tournamentId',
-        'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode',
-      )
+      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode')
       .lean();
 
     if (!user) throw new Error('User not found');
-
     if (!user.tournamentProgress) user.tournamentProgress = [];
 
     const publicTournIdStr = publicTournament._id.toString();
-    
-    // Check if valid progress exists without iterating repeatedly
     let hasPublicTournament = false;
     const validProgress = [];
     let needsCleanup = false;
 
     for (const progress of user.tournamentProgress) {
-      // Ensure tournamentId is a populated object, not just an ID string
       if (progress.tournamentId && typeof progress.tournamentId === 'object' && '_id' in progress.tournamentId) {
         validProgress.push(progress);
         if (progress.tournamentId._id.toString() === publicTournIdStr) {
           hasPublicTournament = true;
         }
       } else {
-        needsCleanup = true; // Found an invalid ID or null
+        needsCleanup = true;
       }
     }
 
@@ -148,28 +239,16 @@ export const ensureUserTournamentProgress = async (
         status: 'active',
         lastUpdated: new Date(),
       };
-
-      if (updateOps.$set) {
-        updateOps.$set.tournamentProgress.push(newProgress);
-      } else {
-        updateOps.$push = { tournamentProgress: newProgress };
-      }
+      if (updateOps.$set) updateOps.$set.tournamentProgress.push(newProgress);
+      else updateOps.$push = { tournamentProgress: newProgress };
     }
 
     if (needsUpdate) {
-      // ADDED .lean() HERE: Important to keep return type consistent (POJO)
-      const updatedUser = await User.findByIdAndUpdate(userId, updateOps, {
-        new: true,
-      })
-      .populate(
-        'tournamentProgress.tournamentId',
-        'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode',
-      )
-      .lean();
-
+      const updatedUser = await User.findByIdAndUpdate(userId, updateOps, { new: true })
+        .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode')
+        .lean();
       return updatedUser;
     }
-
     return user;
   } catch (error) {
     console.error('❌ Error ensuring user tournament progress:', error);
@@ -183,13 +262,10 @@ export const ensureUserTournamentProgress = async (
 export const getUserTournaments = (user: any) => {
   try {
     if (!user?.tournamentProgress?.length) return [];
-
     return user.tournamentProgress
       .filter((progress: any) => progress.tournamentId && typeof progress.tournamentId === 'object')
       .map((progress: any) => {
         const currentLevelData = progress.levels?.find((l: any) => l.level === progress.currentLevel);
-        const currentScores = currentLevelData?.scores || {};
-
         return {
           _id: progress.tournamentId._id,
           name: progress.tournamentId.name,
@@ -203,7 +279,7 @@ export const getUserTournaments = (user: any) => {
           invitationCode: progress.tournamentId.invitationCode,
           userProgress: {
             currentLevel: progress.currentLevel,
-            currentScores: currentScores,
+            currentScores: currentLevelData?.scores || {},
             levels: progress.levels,
             opponentsPlayed: progress.opponentsPlayed,
             status: progress.status,
@@ -218,228 +294,185 @@ export const getUserTournaments = (user: any) => {
 };
 
 // -----------------------------------------------------------
-// 🎮 MAIN HANDLER: NEARBY PLAYERS (OPTIMIZED)
+// 🎮 MAIN HANDLER: NEARBY PLAYERS (OPTIMIZED + AUTO CLAIM)
 // -----------------------------------------------------------
 export const handleNearbyPlayers = async (
   identifier: string,
-  country: string | null = null,
   deviceId: string | null = null,
-  fcmToken: string | null = null,
   models: GameModels 
 ) => {
-  const { User, Tournament, Prize, AppVersion } = models;
+  const { User, Tournament, Prize, AppVersion, Theme } = models;
 
   try {
     const roundPoints = (p: number) => (p % 1 < 0.5 ? Math.floor(p) : Math.floor(p) + 1);
 
-    // 1. Identify User & Normalize Phone Number
+    // 1. Identify User
     let userId = identifier;
     let searchIdentifier = identifier;
 
     if (typeof searchIdentifier === 'string') {
-      if (searchIdentifier.startsWith('+256')) {
-        searchIdentifier = '0' + searchIdentifier.slice(4);
-      } else if (searchIdentifier.startsWith('256')) {
-        searchIdentifier = '0' + searchIdentifier.slice(3);
-      }
+      if (searchIdentifier.startsWith('+256')) searchIdentifier = '0' + searchIdentifier.slice(4);
+      else if (searchIdentifier.startsWith('256')) searchIdentifier = '0' + searchIdentifier.slice(3);
     }
-
     const isPhoneNumber = (str: string) => /^0\d{9}$/.test(str);
-
     if (isPhoneNumber(searchIdentifier)) {
       const u = await User.findOne({ phoneNumber: searchIdentifier }).select('_id').lean();
       if (!u) throw new Error('User not found');
       userId = u._id.toString();
     }
 
-    // 2. Fire-and-forget device update (Don't await)
+    // 2. Fire-and-forget device update
     const deviceUpdate: any = {};
     if (deviceId) deviceUpdate.deviceId = deviceId;
-    if (fcmToken) {
-      deviceUpdate.fcmToken = fcmToken;
-      deviceUpdate.fcmTokenUpdatedAt = new Date();
-    }
+
     if (Object.keys(deviceUpdate).length > 0) {
       User.updateOne({ _id: userId }, { $set: deviceUpdate }).exec().catch(() => {});
     }
 
-    // 3. Load User Data (Critical Path)
-    // -------------------------------------------------------
-    // 🔥 UPDATED: Use the helper to get user AND ensure tournament linkage
-    // This populates 'tournamentProgress.tournamentId' which is needed for getUserTournaments
-    // -------------------------------------------------------
+    // 3. Load User (Critical Path)
+    // Note: We are getting a Mongoose object here but treated as POJO due to .lean() in ensureUserTournamentProgress if it returns updated user.
+    // However ensureUserTournamentProgress returns different types based on logic.
+    // Let's assume userWithTournament is a plain object or a document we can modify.
     let userWithTournament = await ensureUserTournamentProgress(userId, User, Tournament);
-    
     if (!userWithTournament) throw new Error('User not found');
 
-    // 3.1 🔍 VALIDATE USER NAME
+    // 3.1 Validate Name
     if (!userWithTournament.names && userWithTournament.phoneNumber) {
       try {
         let msisdn = userWithTournament.phoneNumber;
-        if (msisdn.startsWith('0')) {
-          msisdn = '+256' + msisdn.slice(1);
-        } else if (msisdn.startsWith('256')) {
-          msisdn = '+' + msisdn;
-        }
-
-        console.log('🔍 Validating name for MSISDN:=====', msisdn);
-        
-        
+        if (msisdn.startsWith('0')) msisdn = '+256' + msisdn.slice(1);
+        else if (msisdn.startsWith('256')) msisdn = '+' + msisdn;
         const validationRes = await validatePhone(msisdn);
-        
         if (validationRes.success && validationRes.customer_name) {
-          await User.updateOne(
-            { _id: userId }, 
-            { $set: { names: validationRes.customer_name } }
-          );
+          await User.updateOne({ _id: userId }, { $set: { names: validationRes.customer_name } });
           userWithTournament.names = validationRes.customer_name;
         }
-      } catch (valErr) {
-        console.error('⚠️ Name validation skipped:', valErr);
-      }
+      } catch (valErr) { console.error('⚠️ Name validation skipped:', valErr); }
     }
 
-    // 4. GENERATE TOURNAMENT LIST
-    // -------------------------------------------------------
-    // 🔥 UPDATED: Generate the list using the populated user object
-    // -------------------------------------------------------
+    // 4. Global Data
+    const globalData = await getCachedGlobalData(Tournament, Prize, Theme, AppVersion);
+    const { prizes: allPrizes, appVersion: latestAppVersion, themes: allThemes } = globalData;
+    const dailyLoginRewards = allPrizes?.[0]?.dailyLoginRewards || [];
+
+    // -----------------------------------------------------------
+    // 🎁 AUTO-CLAIM DAILY BONUS
+    // -----------------------------------------------------------
+    // Check eligibility
+    const bonusStatus = checkDailyBonusAvailability(userWithTournament, dailyLoginRewards);
+    let dailyBonusResponse = null;
+
+    if (bonusStatus && bonusStatus.available) {
+      // ✅ CLAIM IT NOW
+      const updateOps: any = {
+        $set: {
+          'dailyLoginBonus.streak': bonusStatus.day,
+          'dailyLoginBonus.lastClaimedAt': new Date(),
+        },
+        $inc: {}
+      };
+
+      if (bonusStatus.reward.coins > 0) updateOps.$inc.balance = bonusStatus.reward.coins;
+      if (bonusStatus.reward.points > 0) updateOps.$inc.points = bonusStatus.reward.points;
+
+      // Persist to DB
+      await User.updateOne({ _id: userId }, updateOps);
+
+      // Update Local Object (so UI shows updated balance immediately)
+      if (bonusStatus.reward.coins > 0) {
+        userWithTournament.balance = (userWithTournament.balance || 0) + bonusStatus.reward.coins;
+      }
+      if (bonusStatus.reward.points > 0) {
+        userWithTournament.points = (userWithTournament.points || 0) + bonusStatus.reward.points;
+      }
+
+      dailyBonusResponse = {
+        available: false, // It's no longer available because we just claimed it
+        claimedNow: true, // Flag for UI to show "You collected X"
+        day: bonusStatus.day,
+        reward: bonusStatus.reward,
+        nextDay: bonusStatus.nextDay,
+        message: "Daily bonus auto-claimed!"
+      };
+    } else {
+      // Not available (already claimed or config error)
+      dailyBonusResponse = {
+        available: false,
+        claimedNow: false,
+        day: bonusStatus?.day || (userWithTournament.dailyLoginBonus?.streak || 1),
+        reward: null,
+        message: bonusStatus?.message || "Already claimed"
+      };
+    }
+
+    // 5. Generate Lists
     const userTournaments = getUserTournaments(userWithTournament);
-
-
     const currentPoints = userWithTournament.points || 0;
     const currentId = userWithTournament._id;
     const currentUsername = userWithTournament.username || '';
 
-    // -----------------------------------------------------------
-    // ⚡ OPTIMIZED PARALLEL FETCHING
-    // -----------------------------------------------------------
-
-    const rankQuery = User.countDocuments({
-      $or: [
-        { points: { $gt: currentPoints } },
-        { points: currentPoints, username: { $lt: currentUsername }, _id: { $ne: currentId } },
-      ],
-    });
-
-    const aboveQuery = User.findOne({
-      $or: [
-        { points: { $gt: currentPoints } },
-        { points: currentPoints, username: { $lt: currentUsername } },
-      ],
-      _id: { $ne: currentId },
-    })
-    .sort({ points: 1, username: -1 })
-    .select('username points _id')
-    .lean();
-
-    const belowQuery = User.findOne({
-      $or: [
-        { points: { $lt: currentPoints } },
-        { points: currentPoints, username: { $gt: currentUsername } },
-      ],
-      _id: { $ne: currentId },
-    })
-    .sort({ points: -1, username: 1 })
-    .select('username points _id')
-    .lean();
-
-    const battleQuery = Tournament.findOne({ userId: currentId })
-      .sort({ createdAt: -1 })
-      .select('grandPrize stake _id matchFormat levels type')
-      .lean();
-
-    // E. Global Cache (Prizes, Version)
-    const allPrizes = await Prize.find({}).lean(); 
-    const latestAppVersion = await AppVersion.findOne().sort({ createdAt: -1 }).lean();
-
-    // 🔥 EXECUTE ALL IN PARALLEL
-    const [
-      myRankCount,
-      playerAbove,
-      playerBelow,
-      myBattleDoc
-    ] = await Promise.all([
-      rankQuery,
-      aboveQuery,
-      belowQuery,
-      battleQuery
+    // 6. Optimized Parallel Fetching
+    const [myRankCount, playerAbove, playerBelow, myBattleDoc] = await Promise.all([
+      User.countDocuments({
+        $or: [
+          { points: { $gt: currentPoints } },
+          { points: currentPoints, username: { $lt: currentUsername }, _id: { $ne: currentId } },
+        ],
+      }),
+      User.findOne({
+        $or: [
+          { points: { $gt: currentPoints } },
+          { points: currentPoints, username: { $lt: currentUsername } },
+        ],
+        _id: { $ne: currentId },
+      }).sort({ points: 1, username: -1 }).select('username points _id').lean(),
+      User.findOne({
+        $or: [
+          { points: { $lt: currentPoints } },
+          { points: currentPoints, username: { $gt: currentUsername } },
+        ],
+        _id: { $ne: currentId },
+      }).sort({ points: -1, username: 1 }).select('username points _id').lean(),
+      Tournament.findOne({ userId: currentId }).sort({ createdAt: -1 }).select('grandPrize stake _id matchFormat levels type').lean(),
     ]);
 
-    // -----------------------------------------------------------
-    // 🧮 CALCULATE RANKS
-    // -----------------------------------------------------------
+    // 7. Themes
+    const userOwnedIds = userWithTournament.ownedThemeIds || ['default'];
+    const userActiveId = userWithTournament.activeThemeId || 'default';
+    const formattedThemes = (allThemes || []).map((t: any) => ({
+      id: t.id,
+      name: t.name,
+      price: t.price,
+      purchased: userOwnedIds.includes(t.id),
+      active: userActiveId === t.id
+    }));
+
+    // 8. Ranks
     const myPosition = myRankCount + 1;
-    const aboveRank = playerAbove ? myPosition - 1 : null;
-    const belowRank = playerBelow ? myPosition + 1 : null;
-
     const nearby = [];
+    if (playerAbove) nearby.push({ userId: playerAbove._id, username: playerAbove.username, points: roundPoints(playerAbove.points), position: playerAbove ? myPosition - 1 : null, active: false });
+    nearby.push({ userId: userWithTournament._id, username: userWithTournament.username, points: roundPoints(currentPoints), position: myPosition, active: true });
+    if (playerBelow) nearby.push({ userId: playerBelow._id, username: playerBelow.username, points: roundPoints(playerBelow.points), position: playerBelow ? myPosition + 1 : null, active: false });
 
-    if (playerAbove) {
-      nearby.push({
-        userId: playerAbove._id,
-        username: playerAbove.username,
-        points: roundPoints(playerAbove.points),
-        position: aboveRank,
-        active: false,
-      });
-    }
-
-    nearby.push({
-      userId: userWithTournament._id,
-      username: userWithTournament.username,
-      points: roundPoints(currentPoints),
-      position: myPosition,
-      active: true,
-    });
-
-    if (playerBelow) {
-      nearby.push({
-        userId: playerBelow._id,
-        username: playerBelow.username,
-        points: roundPoints(playerBelow.points),
-        position: belowRank,
-        active: false,
-      });
-    }
-
-    // Process My Battle
+    // 9. Battle
     let myBattle = null;
     if (myBattleDoc) {
       myBattle = myBattleDoc;
-      const progress = userWithTournament.tournamentProgress?.find(
-        (tp: any) => tp.tournamentId && tp.tournamentId._id.toString() === myBattle._id.toString(),
-      );
-
+      const progress = userWithTournament.tournamentProgress?.find((tp: any) => tp.tournamentId && tp.tournamentId._id.toString() === myBattle._id.toString());
       if (progress) {
-        myBattle.userProgress = {
-          currentLevel: progress.currentLevel,
-          status: progress.status,
-          lastUpdated: progress.lastUpdated,
-        };
+        myBattle.userProgress = { currentLevel: progress.currentLevel, status: progress.status, lastUpdated: progress.lastUpdated };
       }
     }
 
     User.updateOne({ _id: userId }, { $set: { rank: nearby, position: myPosition } }).exec().catch(() => {});
 
-    // -----------------------------------------------------------
-    // 💰 PAYMENTS & BONUS
-    // -----------------------------------------------------------
+    // 10. Payments
     const payments = [];
     payments.push({ type: 'BUY', min: 500 });
-
-    const gamesPlayed = userWithTournament.gamesPlayed || 0;
-    const winRate = userWithTournament.winRate || 0;
-    const isBlocked = userWithTournament.isBlocked || false;
-    const isRestrictedNumber = userWithTournament.phoneNumber === '0712345678';
-    const hasPlayedEnough = gamesPlayed >= 5;
-    const hasRealisticWinRate = winRate <= 85;
-
-    const canWithdraw = !isBlocked && !isRestrictedNumber && hasPlayedEnough && hasRealisticWinRate;
-
+    const canWithdraw = !userWithTournament.isBlocked && userWithTournament.phoneNumber !== '0712345678' && (userWithTournament.gamesPlayed || 0) >= 5 && (userWithTournament.winRate || 0) <= 85;
     if (canWithdraw) {
       payments.push({
-        type: 'SELL',
-        min: 3000,
+        type: 'SELL', min: 3000,
         charges: [
           { min: 3000, max: 5000, fee: 500 },
           { min: 5001, max: 25000, fee: 800 },
@@ -452,9 +485,7 @@ export const handleNearbyPlayers = async (
     const nairobiZone = 'Africa/Nairobi';
     const now = DateTime.now().setZone(nairobiZone);
     let nextBonusDate = now.set({ weekday: 7, hour: 23, minute: 59, second: 0, millisecond: 0 });
-    if (nextBonusDate < now) {
-      nextBonusDate = nextBonusDate.plus({ weeks: 1 });
-    }
+    if (nextBonusDate < now) nextBonusDate = nextBonusDate.plus({ weeks: 1 });
 
     return {
       _id: userWithTournament._id,
@@ -468,15 +499,15 @@ export const handleNearbyPlayers = async (
       rank: nearby,
       position: myPosition,
       deviceId: userWithTournament.deviceId,
-      fcmToken: userWithTournament.fcmToken,
       appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
-      tournaments: userTournaments, // ✅ RETURNED CORRECTLY HERE
+      tournaments: userTournaments,
       myBattle: myBattle || null,
       payments,
       prizes: allPrizes,
-      country: userWithTournament.country || '',
-      themes: userWithTournament.themes || [],
+      themes: formattedThemes,
       nextBonusIn: nextBonusDate.toMillis(),
+      // ✅ REAL AUTO-CLAIM DATA
+      dailyLoginBonus: dailyBonusResponse
     };
   } catch (err) {
     console.error('❌ handleNearbyPlayers error:', err);

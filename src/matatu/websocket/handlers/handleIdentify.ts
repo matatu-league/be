@@ -102,18 +102,16 @@ export const handleIdentify = async ({
     });
     return;
   }
-  
-  const { User, Tournament, Prize, AppVersion } = ws.db;
+
+  const { User, Tournament, Prize, AppVersion, Theme } = ws.db;
 
   try {
     // 1. Fetch User Data First (Required for all paths)
     // ✅ Pass the extracted models to handleNearbyPlayers
     const user = await handleNearbyPlayers(
-      _id, 
-      data.country, 
-      null, // deviceId (not passed in identify data usually)
-      null, // fcmToken
-      { User, Tournament, Prize, AppVersion } // 5th Arg: Injected Models
+      _id,
+      null,
+      { User, Tournament, Prize, AppVersion, Theme } 
     );
 
     if (!user) {
@@ -261,7 +259,7 @@ export const handleIdentify = async ({
       ws._id = _id;
 
       // ✅ Re-fetch user data with models to include in response
-      const userData = await handleNearbyPlayers(_id, data.country, null, null, { User, Tournament, Prize, AppVersion });
+      const userData = await handleNearbyPlayers(_id, null, { User, Tournament, Prize, AppVersion, Theme });
 
       const responseData = {
         user: userData,

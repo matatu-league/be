@@ -18,19 +18,26 @@ import { clients } from './state';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { handleDisconnect } from './wsUtil';
 
-// Define ExtendedWebSocket here to ensure the new property is available
+// Define ExtendedWebSocket
 export interface ExtendedWebSocket extends WebSocket {
   isAlive?: boolean;
   pongTimeout?: NodeJS.Timeout; 
   _id?: string; 
   lastPingTime?: number; 
   isIdentified?: boolean; 
-  db?: any; // ✅ Added db property to interface
-  upgradeReq?: IncomingMessage; // Common property in ws lib
-  req?: IncomingMessage; // Alternative property name
+  db?: any;
+  upgradeReq?: IncomingMessage; 
+  req?: IncomingMessage; 
 }
 
-// ... (Utility functions kept as is) ...
+// --- UTILS ---
+
+const isValidDeviceId = (id: string | undefined | null): boolean => {
+  if (!id) return false;
+  const s = id.toString().trim().toLowerCase();
+  return s !== 'undefined' && s !== 'null' && !s.includes('dummy') && s.length > 5;
+};
+
 const clearPongTimeout = (ws: ExtendedWebSocket) => {
   try {
     if (ws.pongTimeout) {
@@ -50,19 +57,13 @@ const markConnectionAlive = (ws: ExtendedWebSocket) => {
   }
 };
 
-const sendErrorResponse = (
-  ws: ExtendedWebSocket,
-  message: string,
-  receivedType?: string,
-) => {
+const sendErrorResponse = (ws: ExtendedWebSocket, message: string, receivedType?: string) => {
   try {
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
+      ws.send(JSON.stringify({
           type: WebSocketMessageType.ERROR,
           data: { message, ...(receivedType && { receivedType }) },
-        }),
-      );
+      }));
     }
   } catch (error) {
     console.warn('Error sending error response:', error);
@@ -83,145 +84,80 @@ const handleEmojiMessage = (data: any) => {
   try {
     const client = clients.get(data.to!);
     if (client?.ws.readyState === WebSocket.OPEN) {
-      client.ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.EMOJI_MESSAGE,
-          data,
-        }),
-      );
+      client.ws.send(JSON.stringify({ type: WebSocketMessageType.EMOJI_MESSAGE, data }));
     }
   } catch (error) {
     console.warn('Error handling emoji message:', error);
   }
 };
 
-// Message handler registry
-type MessageHandler = (props: {
-  ws: ExtendedWebSocket;
-  data: any;
-}) => Promise<void> | void;
+// --- MESSAGE HANDLERS ---
+
+type MessageHandler = (props: { ws: ExtendedWebSocket; data: any }) => Promise<void> | void;
 
 const messageHandlers: Record<string, MessageHandler> = {
   [WebSocketMessageType.IDENTIFY]: async ({ ws, data }) => {
     try {
-      // ⚡️ REVISION: Check if already identified via connection params
-      if (ws.isIdentified) {
-        // We no longer update country or do anything else if already identified
-        return;
-      }
+      if (ws.isIdentified) return;
 
       const { User } = ws.db;
 
-      // ⚡️ REVISION: Find user by deviceId if _id is missing
       if (!data._id && data.deviceId && User) {
         try {
-          const user = await User.findOne({ deviceId: data.deviceId });
-          if (user) {
-            data._id = user._id.toString();
-          }
+          const user = await User.findOne({ deviceId: data.deviceId }).select('_id');
+          if (user) data._id = user._id.toString();
         } catch (dbError) {
           console.error('Error finding user by deviceId during IDENTIFY:', dbError);
         }
       }
 
       await handleIdentify({ ws, data });
-
-      // Mark as identified so subsequent requests don't trigger it again
       ws.isIdentified = true;
     } catch (error) {
       console.warn('Error in IDENTIFY handler:', error);
-      // If identification failed, allow them to try again (reset flag)
       ws.isIdentified = false;
       sendErrorResponse(ws, 'Failed to identify user');
     }
   },
-
   [WebSocketMessageType.ONLINE_USERS]: async ({ ws }) => {
-    try {
-      // ⚡️ REVISION: Just force a broadcast if they ask for it manually
-      broadcastOnlineUsers();
-    } catch (error) {
-      console.warn('Error in ONLINE_USERS handler:', error);
-    }
+    try { broadcastOnlineUsers(); } catch (error) { console.warn('Error in ONLINE_USERS handler:', error); }
   },
-
   [WebSocketMessageType.UPDATE_STAKE]: async ({ ws, data }) => {
-    try {
-      await handleUpdateStake({ ws, data });
-    } catch (e) {
-      sendErrorResponse(ws, 'Failed to update stake');
-    }
+    console.log('====== UPDATE_STAKE  ======');
+    
+    try { await handleUpdateStake({ ws, data }); } catch (e) { sendErrorResponse(ws, 'Failed to update stake'); }
   },
   [WebSocketMessageType.TOURNAMENT_GAME_REQUEST]: async ({ ws, data }) => {
-    try {
-      await handleTournamentRequest({ ws, data });
-    } catch (e) {
-      sendErrorResponse(ws, 'Failed to process tournament request');
-    }
+    try { await handleTournamentRequest({ ws, data }); } catch (e) { sendErrorResponse(ws, 'Failed to process tournament request'); }
   },
   [WebSocketMessageType.START]: async ({ ws, data }) => {
-    try {
-      await handleGameStart({ ws, data });
-    } catch (e) {
-      sendErrorResponse(ws, 'Failed to start game');
-    }
+    try { await handleGameStart({ ws, data }); } catch (e) { sendErrorResponse(ws, 'Failed to start game'); }
   },
   [WebSocketMessageType.MOVE]: async ({ ws, data }) => {
-    try {
-      await handleMove({ ws, data });
-    } catch (e) {
-      sendErrorResponse(ws, 'Failed to process move');
-    }
+    try { await handleMove({ ws, data }); } catch (e) { sendErrorResponse(ws, 'Failed to process move'); }
   },
   [WebSocketMessageType.PLAYER_READY]: async ({ ws, data }) => {
-    try {
-      await handlePlayerReady({ ws, data });
-    } catch (e) {
-      sendErrorResponse(ws, 'Failed to mark player ready');
-    }
+    try { await handlePlayerReady({ ws, data }); } catch (e) { sendErrorResponse(ws, 'Failed to mark player ready'); }
   },
   [WebSocketMessageType.GAME_REQUEST_ACCEPTED]: async ({ ws, data }) => {
-    try {
-      await handleGameRequestAccepted({ ws, data });
-    } catch (e) {
-      sendErrorResponse(ws, 'Failed to accept game request');
-    }
+    try { await handleGameRequestAccepted({ ws, data }); } catch (e) { sendErrorResponse(ws, 'Failed to accept game request'); }
   },
   [WebSocketMessageType.GAME_REQUEST_DECLINED]: async ({ ws, data }) => {
-    try {
-      await handleGameRequestDeclined({ ws, data });
-    } catch (e) {
-      sendErrorResponse(ws, 'Failed to decline game request');
-    }
+    try { await handleGameRequestDeclined({ ws, data }); } catch (e) { sendErrorResponse(ws, 'Failed to decline game request'); }
   },
-  [WebSocketMessageType.EMOJI_MESSAGE]: ({ data }) => {
-    handleEmojiMessage(data);
-  },
+  [WebSocketMessageType.EMOJI_MESSAGE]: ({ data }) => { handleEmojiMessage(data); },
   [WebSocketMessageType.PONG]: ({ ws }) => {
     markConnectionAlive(ws);
     if (ws._id) handlePongResponse(ws._id);
   },
   [WebSocketMessageType.GAME_REQUEST]: async ({ ws, data }) => {
-    console.log('=====', data);
-    
     try {
-      if (data.tournamentId) {
-        await handleTournamentRequest({ ws, data });
-        return;
-      }
-      if (data.opponent.isAI) {
-        await handleAIGameRequest({ ws, data });
-        return;
-      }
+      if (data.tournamentId) { await handleTournamentRequest({ ws, data }); return; }
+      if (data.opponent.isAI) { await handleAIGameRequest({ ws, data }); return; }
       await handleGameRequest({ ws, data });
-    } catch (error) {
-      sendErrorResponse(ws, 'Failed to process game request');
-    }
+    } catch (error) { sendErrorResponse(ws, 'Failed to process game request'); }
   },
-  HEARTBEAT: ({ ws }) => {
-    markConnectionAlive(ws);
-    sendHeartbeatAck(ws);
-  },
+  HEARTBEAT: ({ ws }) => { markConnectionAlive(ws); sendHeartbeatAck(ws); },
 };
 
 const processMessage = async (ws: ExtendedWebSocket, payload: any) => {
@@ -232,9 +168,7 @@ const processMessage = async (ws: ExtendedWebSocket, payload: any) => {
     if (handler) {
       await handler({ ws, data });
     } else {
-      console.warn(
-        `⚠️ Unknown message type: ${type} from user ${ws._id || 'unknown'}`,
-      );
+      console.warn(`⚠️ Unknown message type: ${type} from user ${ws._id || 'unknown'}`);
       sendErrorResponse(ws, 'Unknown message type', type);
     }
   } catch (error) {
@@ -245,13 +179,9 @@ const processMessage = async (ws: ExtendedWebSocket, payload: any) => {
 
 const handleMessageError = (ws: ExtendedWebSocket, error: unknown) => {
   try {
-    console.warn(
-      `❌ Error handling message from user ${ws._id || 'unknown'}:`,
-      error,
-    );
+    console.warn(`❌ Error handling message from user ${ws._id || 'unknown'}:`, error);
     if (ws.readyState === WebSocket.OPEN) {
-      const message =
-        error instanceof Error ? error.message : 'An unknown error occurred.';
+      const message = error instanceof Error ? error.message : 'An unknown error occurred.';
       sendErrorResponse(ws, message);
     }
   } catch (err) {
@@ -259,56 +189,18 @@ const handleMessageError = (ws: ExtendedWebSocket, error: unknown) => {
   }
 };
 
-// ⚡️ REVISION: Accepted req as second argument here
+// ----------------------------------------------------------------------
+// 🚀 MAIN CONNECTION HANDLER
+// ----------------------------------------------------------------------
 export const handleMatatuWS = async (ws: ExtendedWebSocket, req?: IncomingMessage) => {
   try {
     ws.isAlive = true;
 
-    // ⚡️ REVISION: Use the req passed from the server
-    if (req) {
-      try {
-        const urlString = req.url || '';
-        // Use a dummy base for relative URLs passed in req.url
-        const url = new URL(urlString, 'ws://base');
-        let _id = url.searchParams.get('_id');
-        const deviceId = url.searchParams.get('deviceId');
-
-        // Look up user by deviceId if _id is missing
-        if (!_id && deviceId && ws.db) {
-           const { User } = ws.db;
-           const user = await User.findOne({ deviceId });
-           if (user) {
-             _id = user._id.toString();
-             console.log(`🔍 Found user ${_id} by deviceId ${deviceId} on connection`);
-           }
-        }
-
-        if (_id) {
-          // Identify user immediately
-          await handleIdentify({ 
-            ws, 
-            data: { 
-              _id, 
-              deviceId: deviceId || '',
-              country: 'UG' // Default
-            } 
-          });
-          // Mark as identified so we don't process a subsequent IDENTIFY message repeatedly
-          ws.isIdentified = true;
-          ws._id = _id;
-        }
-      } catch (paramError) {
-        console.error('Error handling connection params:', paramError);
-      }
-    }
-
+    // 1. SETUP LISTENERS IMMEDIATELY (So socket stays open & interactive)
     ws.on('error', (error) => {
-      console.warn(
-        `❌ WebSocket error for user ${ws._id || 'unknown'}:`,
-        error,
-      );
+      console.warn(`❌ WebSocket error for user ${ws._id || 'unknown'}:`, error);
       clearPongTimeout(ws);
-      handleDisconnect(ws); // Ensure we clean up on error
+      handleDisconnect(ws);
     });
 
     ws.on('close', () => {
@@ -323,6 +215,97 @@ export const handleMatatuWS = async (ws: ExtendedWebSocket, req?: IncomingMessag
         handleMessageError(ws, error);
       }
     });
+
+    // 2. ATTEMPT AUTO-IDENTIFICATION
+    if (req) {
+      try {
+        const urlString = req.url || '';
+        const url = new URL(urlString, 'ws://base');
+        
+        let _id = url.searchParams.get('_id');
+        const deviceId = url.searchParams.get('deviceId');
+        const appVersion = url.searchParams.get('v');
+        const country = url.searchParams.get('country') || 'UG';
+
+        const { User } = ws.db;
+
+        // A. LOOKUP BY DEVICE ID IF NEEDED
+        if (!_id) {
+          if (deviceId) {
+            const user = await User.findOne({ deviceId: deviceId }).select('_id').lean();
+            if (user) {
+              _id = user._id.toString();
+              console.log(`[WS] 🔍 Auto-Resolved User ${_id} from DeviceID ${deviceId}`);
+            } else {
+              // ⛔️ AUTH FAILED: Device not found
+              console.log(`[WS] ⚠️ DeviceID ${deviceId} not registered. Sending AUTH_REQUIRED.`);
+              ws.send(JSON.stringify({ 
+                type: 'AUTH_REQUIRED', 
+                data: { message: "Device not registered", code: "DEVICE_NOT_FOUND" } 
+              }));
+              return; // Exit identification flow, but socket stays OPEN
+            }
+          } else {
+            // ⛔️ AUTH FAILED: No credentials
+            console.log(`[WS] ⚠️ No credentials provided. Sending AUTH_REQUIRED.`);
+            ws.send(JSON.stringify({ 
+                type: 'AUTH_REQUIRED', 
+                data: { message: "Authentication required", code: "NO_CREDENTIALS" } 
+            }));
+            return;
+          }
+        }
+
+        // B. VALIDATE & UPDATE DEVICE BINDING
+        if (_id && deviceId) {
+          // Fetch full user to check current device binding
+          const user = await User.findById(_id);
+          
+          if (user) {
+            const storedDevice = user.deviceId;
+            const incomingValid = isValidDeviceId(deviceId);
+            const storedValid = isValidDeviceId(storedDevice);
+
+            // If user has a dummy/invalid ID stored, fix it with the incoming valid one
+            if (storedDevice !== deviceId) {
+              if (incomingValid && !storedValid) {
+                console.log(`[WS] 🛠 Fixing invalid device ID for user ${_id}. New: ${deviceId}`);
+                user.deviceId = deviceId;
+                await user.save();
+              } else if (incomingValid && storedValid) {
+                console.log(`[WS] 📱 Device Switch Detected for user ${_id}. Updating binding.`);
+                user.deviceId = deviceId;
+                await user.save();
+              }
+            }
+          }
+        }
+
+        // C. PERFORM IDENTIFICATION
+        if (_id) {
+          console.log(`[WS] 🚀 Auto-Identifying User: ${_id}`);
+          
+          await handleIdentify({ 
+            ws, 
+            data: { 
+              _id, 
+              deviceId: deviceId || '',
+              appVersion: appVersion || '',
+              country: country
+            } 
+          });
+
+          ws.isIdentified = true;
+          ws._id = _id;
+        }
+
+      } catch (paramError) {
+        console.error('[WS] Error handling connection params:', paramError);
+        // Even on error, we send a message, not close.
+        ws.send(JSON.stringify({ type: 'ERROR', data: { message: "Internal Handshake Error" } }));
+      }
+    }
+
   } catch (error) {
     console.warn('Error in handleWebSocketConnection:', error);
   }

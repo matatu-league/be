@@ -41,7 +41,12 @@ const getOrCreateLevelData = (
   const opponentIdStr = String(opponent._id);
 
   if (!levelData) {
-    const stageName = getStageNameForLevel(level, tournament.levels);
+    // ✅ Fix: Robust check for tournament levels (Array vs Number)
+    const totalLevels = Array.isArray(tournament.levels) 
+      ? tournament.levels.length 
+      : (tournament.levels || 1);
+      
+    const stageName = getStageNameForLevel(level, totalLevels);
     const scoresObject = {};
     scoresObject[currentPlayerIdStr] = 0;
     scoresObject[opponentIdStr] = 0;
@@ -65,12 +70,23 @@ const getOrCreateLevelData = (
       tournamentProgress.opponentsPlayed.push(opponent._id);
     }
   } else {
-    // Sanitize scores object
+    // Sanitize scores object (Handle Mongoose Map conversion)
     if (!levelData.scores || typeof levelData.scores !== 'object') {
       levelData.scores = {};
-    } else if (levelData.scores instanceof Map) {
+    } else if (levelData.scores instanceof Map || (levelData.scores as any).get) {
+      // ✅ Fix: Explicitly handle Mongoose Map to Object conversion
       const plainScores = {};
-      levelData.scores.forEach((value, key) => (plainScores[key] = value));
+      if (levelData.scores instanceof Map) {
+         levelData.scores.forEach((value, key) => (plainScores[key] = value));
+      } else {
+         // Fallback if it behaves like a Map but isn't instance of global Map
+         try {
+           plainScores[currentPlayerIdStr] = levelData.scores.get(currentPlayerIdStr) || 0;
+           plainScores[opponentIdStr] = levelData.scores.get(opponentIdStr) || 0;
+         } catch (e) {
+           console.warn('Failed to convert scores Map', e);
+         }
+      }
       levelData.scores = plainScores;
     }
 
@@ -102,6 +118,7 @@ export const updateTournamentProgress = async (
   winnerUser,
   loserUser,
   tournament,
+  models?, 
 ) => {
   // Convert IDs to strings explicitly for reliable usage
   const winnerIdStr = String(winnerUser._id);
@@ -132,6 +149,7 @@ export const updateTournamentProgress = async (
   const loserLevelData = getOrCreateLevelData(loserTournamentProgress, loserTournamentProgress.currentLevel, winnerUser, tournament, loserUser._id);
 
   // Increment scores using string keys
+  // Note: getOrCreateLevelData ensures .scores is a plain object now
   winnerLevelData.scores[winnerIdStr] = Number(winnerLevelData.scores[winnerIdStr]) + 1;
   loserLevelData.scores[winnerIdStr] = Number(loserLevelData.scores[winnerIdStr]) + 1; // Update winner's score in loser's data
 
@@ -160,7 +178,10 @@ export const updateTournamentProgress = async (
     winnerLevelData.status = 'completed';
     loserLevelData.status = 'completed';
 
-    const totalLevels = tournament.levels || 1; 
+    // ✅ Fix: Handle both Array of Levels or Number of Levels
+    const totalLevels = Array.isArray(tournament.levels) 
+      ? tournament.levels.length 
+      : (tournament.levels || 1);
 
     if (winnerWonMatch) {
       if (winnerTournamentProgress.currentLevel >= totalLevels) {
@@ -175,6 +196,7 @@ export const updateTournamentProgress = async (
       // Loser reset logic
       loserTournamentProgress.currentLevel = 1;
       loserTournamentProgress.levels = [];
+      loserTournamentProgress.opponentsPlayed = []; // ✅ Added: Clear opponents played for loser
       loserResetToLevel = 1;
     } else if (loserWonMatch) {
         if (loserTournamentProgress.currentLevel >= totalLevels) {
@@ -230,6 +252,7 @@ export const handleTournamentContinuation = async (
   loserUser,
   tournamentData,
   gameType,
+  db?, // optional db param if needed in future
 ) => {
   const requestId = generateId();
   const expiryTimeout = setTimeout(() => {
@@ -311,6 +334,8 @@ export const handleTournamentContinuation = async (
         ws: winnerClient.ws,
         data: { requestId: requestId },
       });
+    } else {
+        console.warn(`⚠️ Winner ${winnerIdStr} not connected for continuation. Request ${requestId} pending.`);
     }
 
     // Simulate acceptance from Loser
@@ -323,6 +348,8 @@ export const handleTournamentContinuation = async (
         ws: loserClient.ws,
         data: { requestId: requestId },
       });
+    } else {
+        console.warn(`⚠️ Loser ${loserIdStr} not connected for continuation. Request ${requestId} pending.`);
     }
   }
 };

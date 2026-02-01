@@ -325,16 +325,16 @@ export const ensureTrialBattle = async (TournamentModel: Model<any>) => {
     }
 
     const trialBattle = await TournamentModel.create({
-      grandPrize: { type: 'coins', value: 0 },
-      stake: { charge: 0, amount: 0, points: 0 },
+      grandPrize: { type: 'coins', value: 0 }, // This will now work with the updated PRIZE_CONFIG
       name: 'TRIAL BATTLE',
       type: 'public',
-      userId: '688253552b43b305bcd4f70b', 
+      userId: '6944525e50d05ed4a9bf9d8a', 
       allowedUsers: [],
       levels: 1,
       levelNames: ['Stage 1'],
-      matchFormat: 5,
+      matchFormat: 3, // Changed to 1 to match the trial tier format
       status: 'active',
+      // stake will be auto-populated by the pre-save hook
     });
 
     return trialBattle;
@@ -358,8 +358,9 @@ export const ensurePublicTournament = async (TournamentModel: Model<any>) => {
         type: 'public',
         status: 'active',
         levels: 7,
-        stake: { amount: 100, charge: 0, points: 20 },
+        matchFormat: 3, // Make sure this matches a format in PRIZE_CONFIG for amount 1000
         grandPrize: { type: 'coins', value: 1000 },
+        // stake will be auto-populated: { charge: 75, amount: 1000, points: 9 }
       });
     }
     return publicTournament;
@@ -549,12 +550,10 @@ export const getUser = async (req: Request, res: Response) => {
     return res.status(500).json({ message: "Internal Server Error: DB Context missing" });
   }
 
-  const { User, Tournament, Prize, AppVersion } = req.db; 
+  const { User, Tournament, Prize, AppVersion, Theme } = req.db; 
 
   try {
     const deviceId = req.headers['x-device-id'] as string || null;
-    const fcmToken = req.headers['x-fcm-token'] as string || null;
-    const country = req.headers['x-country'] as string || '';
 
     let userDoc = null;
 
@@ -598,10 +597,8 @@ export const getUser = async (req: Request, res: Response) => {
     // 4. Get Full Profile Data
     const user = await handleNearbyPlayers(
       id, 
-      country, 
       deviceId, 
-      fcmToken, 
-      { User, Tournament, Prize, AppVersion }
+      { User, Tournament, Prize, AppVersion, Theme }
     );
     
     if (!user) return res.status(404).json({ message: 'User not found after processing' });

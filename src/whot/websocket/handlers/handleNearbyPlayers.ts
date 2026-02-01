@@ -216,12 +216,10 @@ export const getUserTournaments = (user: any) => {
 // -----------------------------------------------------------
 export const handleNearbyPlayers = async (
   identifier: string,
-  country: string | null = null,
   deviceId: string | null = null,
-  fcmToken: string | null = null,
   models: GameModels 
 ) => {
-  const { User, Tournament, Prize, AppVersion } = models;
+  const { User, Tournament, Prize, AppVersion, Theme } = models;
 
   try {
     const roundPoints = (p: number) => (p % 1 < 0.5 ? Math.floor(p) : Math.floor(p) + 1);
@@ -249,10 +247,10 @@ export const handleNearbyPlayers = async (
     // 2. Fire-and-forget device update (Don't await)
     const deviceUpdate: any = {};
     if (deviceId) deviceUpdate.deviceId = deviceId;
-    if (fcmToken) {
-      deviceUpdate.fcmToken = fcmToken;
-      deviceUpdate.fcmTokenUpdatedAt = new Date();
-    }
+
+    console.log('========');
+    console.log('Device Update:',  deviceId, deviceUpdate);
+
     if (Object.keys(deviceUpdate).length > 0) {
       User.updateOne({ _id: userId }, { $set: deviceUpdate }).exec().catch(() => {});
     }
@@ -310,7 +308,7 @@ export const handleNearbyPlayers = async (
       .lean();
 
     // E. Global Cache (Prizes, Version)
-    const cachePromise = getCachedGlobalData(Tournament, Prize, AppVersion);
+    const cachePromise = getCachedGlobalData(Tournament, Prize, AppVersion, Theme);
 
     // 🔥 EXECUTE ALL IN PARALLEL
     const [
@@ -441,13 +439,11 @@ export const handleNearbyPlayers = async (
       rank: nearby,
       position: myPosition,
       deviceId: userWithTournament.deviceId,
-      fcmToken: userWithTournament.fcmToken,
       appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
       tournaments,
       myBattle: myBattle || null,
       payments,
       prizes: allPrizes,
-      country: userWithTournament.country || '',
       themes: userWithTournament.themes || [],
       nextBonusIn: nextBonusDate.toMillis(),
     };

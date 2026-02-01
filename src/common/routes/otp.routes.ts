@@ -58,9 +58,7 @@ const checkAndClaimBonus = async (user) => {
 // Updated: Accepts UserModel
 const ensureUserExists = async (
   normalizedPhone,
-  country,
   deviceId,
-  fcmToken,
   UserModel: Model<any>,
 ) => {
   let user = await UserModel.findOne({ phoneNumber: normalizedPhone });
@@ -107,9 +105,7 @@ const ensureUserExists = async (
       names: realName, 
       phoneNumber: normalizedPhone,
       balance: 500,
-      country: country,
       deviceId: deviceId || '',
-      fcmToken: fcmToken || '',
       isAI: false,
       gamesPlayed: 0,
       gamesWon: 0,
@@ -124,14 +120,6 @@ const ensureUserExists = async (
       user.deviceId = deviceId;
       updated = true;
     }
-    if (country && user.country !== country) {
-      user.country = country;
-      updated = true;
-    }
-    if (fcmToken && user.fcmToken !== fcmToken) {
-      user.fcmToken = fcmToken;
-      updated = true;
-    }
     if (updated) await user.save();
   }
 
@@ -139,13 +127,11 @@ const ensureUserExists = async (
 };
 
 // Updated: Accepts models object
-const getUserData = async (user, country, deviceId, fcmToken, models) => {
+const getUserData = async (user, deviceId, models) => {
   try {
     const userData = await handleNearbyPlayers(
       user._id.toString(),
-      country || '',
       deviceId || null,
-      fcmToken || null,
       models,
     );
     return userData || user;
@@ -161,10 +147,10 @@ router.post('/send', async (req, res) => {
     return res
       .status(500)
       .json({ success: false, message: 'DB Context Missing' });
-  const { User, Otp, Tournament, Prize, AppVersion } = req.db;
+  const { User, Otp, Tournament, Prize, AppVersion, Theme } = req.db;
 
   try {
-    const { phoneNumber, deviceId, country, fcmToken } = req.body;
+    const { phoneNumber, deviceId  } = req.body;
 
     if (!phoneNumber) {
       return res
@@ -192,10 +178,8 @@ router.post('/send', async (req, res) => {
       ) {
         const boundUserData = await getUserData(
           existingDeviceUser,
-          country,
           deviceId,
-          fcmToken,
-          { User, Tournament, Prize, AppVersion },
+          { User, Tournament, Prize, AppVersion, Theme },
         );
 
         return res.status(200).json({
@@ -221,14 +205,12 @@ router.post('/send', async (req, res) => {
       try {
         const user = await ensureUserExists(
           normalizedPhone,
-          country,
           deviceId,
-          fcmToken,
           User,
         );
 
         const bonusResult = await checkAndClaimBonus(user);
-        const userData = await getUserData(user, country, deviceId, fcmToken, {
+        const userData = await getUserData(user, deviceId, {
           User,
           Tournament,
           Prize,
@@ -323,9 +305,7 @@ router.post('/send', async (req, res) => {
         // 1. Create or Get User (bypassing OTP)
         const user = await ensureUserExists(
           normalizedPhone,
-          country,
           deviceId,
-          fcmToken,
           User,
         );
 
@@ -333,7 +313,7 @@ router.post('/send', async (req, res) => {
         const bonusResult = await checkAndClaimBonus(user);
 
         // 3. Prepare User Data
-        const userData = await getUserData(user, country, deviceId, fcmToken, {
+        const userData = await getUserData(user, deviceId,  {
           User,
           Tournament,
           Prize,
@@ -377,7 +357,7 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
   const { User, Otp, Tournament, Prize, AppVersion } = req.db;
 
   try {
-    const { phoneNumber, code, country, deviceId, fcmToken } = req.body;
+    const { phoneNumber, code,  deviceId } = req.body;
 
     if (!phoneNumber || !code) {
       return res.status(400).json({
@@ -419,15 +399,13 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
     try {
       const user = await ensureUserExists(
         normalizedPhone,
-        country,
         deviceId,
-        fcmToken,
         User,
       );
 
       const bonusResult = await checkAndClaimBonus(user);
 
-      const userData = await getUserData(user, country, deviceId, fcmToken, {
+      const userData = await getUserData(user, deviceId, {
         User,
         Tournament,
         Prize,

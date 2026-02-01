@@ -11,11 +11,9 @@ import {
   updateTournamentProgress,
   handleTournamentContinuation,
 } from './tournaments/updateTournamentProgress';
-// import { handleNearbyPlayers } from './handlers/handleNearbyPlayers';
 import { clearAllTimeoutsForGame, validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 import { WebSocket } from 'ws';
-// import { deleteGameSession } from '@common/models/GameSession';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import { handleNearbyPlayers } from './handleNearbyPlayers';
 
@@ -116,10 +114,6 @@ enum TournamentPhase {
   TIMEOUT = 'TIMEOUT',
 }
 
-const getRequiredWins = (matchFormat: number): number => {
-  return Math.floor(matchFormat / 2) + 1;
-};
-
 const isZeroStake = (amount: number): boolean => amount === 0;
 const isFreeGame = (amount: number): boolean => amount === SPECIAL_GAME_AMOUNT;
 
@@ -149,76 +143,55 @@ const clearTournamentProgressInPlace = (user: any, tournamentId: string) => {
   }
 };
 
-const determineTournamentPhase = (
-  isTournamentGame: boolean,
-  isTimeout: boolean,
-  tournamentResult: any,
-  newWinnerScore: number,
-  requiredWins: number,
-): TournamentPhase | null => {
-  if (!isTournamentGame) return null;
-  if (isTimeout) return TournamentPhase.TIMEOUT;
-
-  if (tournamentResult.tournamentCompleted)
-    return TournamentPhase.TOURNAMENT_COMPLETE;
-
-  if (newWinnerScore >= requiredWins) return TournamentPhase.LEVEL_COMPLETE;
-
-  return TournamentPhase.ROUND_COMPLETE;
-};
-
 const processTournamentProgress = async (
   gameState: any,
   winnerUser: any,
   loserUser: any,
   tournament: any,
   isTimeout: boolean,
-  models: any // ✅ Pass models
+  models: any
 ) => {
   const tournamentIdStr = String(tournament._id);
 
+  // ✅ FIX: For 1-level tournaments, timeout should award prizes to the non-timeout player
+  const totalLevels = Array.isArray(tournament.levels) 
+    ? tournament.levels.length 
+    : (tournament.levels || 1);
+
   if (isTimeout) {
-    // Fix: Use in-place modification to avoid parallel save conflicts
-    clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
-    clearTournamentProgressInPlace(loserUser, tournamentIdStr);
+    // ✅ FIX: If it's a 1-level tournament and timeout occurs, treat it as tournament complete
+    if (totalLevels === 1) {
+      // The "winner" passed in is the player who didn't timeout
+      // Award them the tournament completion
+      clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
+      clearTournamentProgressInPlace(loserUser, tournamentIdStr);
 
-    return {
-      phase: TournamentPhase.TIMEOUT,
-      tournamentCompleted: true,
-      grandPrizeAwarded: false,
-      currentScores: null,
-      currentRound: 0,
-      requiredWins: 0,
-      matchWinner: null,
-    };
-  }
+      return {
+        phase: TournamentPhase.TOURNAMENT_COMPLETE,
+        tournamentCompleted: true,
+        grandPrizeAwarded: true, // ✅ Award prize to winner
+        currentScores: null,
+        currentRound: 0,
+        matchWinner: String(winnerUser._id), // Winner gets the prize
+        requiredWins: 0,
+      };
+    } else {
+      // Multi-level tournament: timeout resets both players
+      clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
+      clearTournamentProgressInPlace(loserUser, tournamentIdStr);
 
-  const requiredWins = getRequiredWins(tournament.matchFormat);
-  const winnerTournamentProgressIndex = winnerUser.tournamentProgress.findIndex(
-    (tp: any) => String(tp.tournamentId) === tournamentIdStr,
-  );
-
-  let currentWinnerScore = 0;
-  let currentLoserScore = 0;
-
-  if (winnerTournamentProgressIndex !== -1) {
-    const winnerTournamentProgress =
-      winnerUser.tournamentProgress[winnerTournamentProgressIndex];
-    const winnerLevelData = winnerTournamentProgress.levels.find(
-      (l: any) => l.level === winnerTournamentProgress.currentLevel,
-    );
-    if (winnerLevelData?.scores) {
-      const wIdStr = String(winnerUser._id);
-      const lIdStr = String(loserUser._id);
-      currentWinnerScore = Number(winnerLevelData.scores[wIdStr]) || 0;
-      currentLoserScore = Number(winnerLevelData.scores[lIdStr]) || 0;
+      return {
+        phase: TournamentPhase.TIMEOUT,
+        tournamentCompleted: true,
+        grandPrizeAwarded: false,
+        currentScores: null,
+        currentRound: 0,
+        matchWinner: null,
+        requiredWins: 0,
+      };
     }
   }
 
-  const newWinnerScore = currentWinnerScore + 1;
-  const currentRound = currentWinnerScore + currentLoserScore + 1;
-
-  // This function modifies the user objects in memory
   // ✅ Pass models to updateTournamentProgress
   const tournamentResult = await updateTournamentProgress(
     gameState,
@@ -228,23 +201,37 @@ const processTournamentProgress = async (
     models
   );
 
-  const phase = determineTournamentPhase(
-    true,
-    false,
-    tournamentResult,
-    newWinnerScore,
-    requiredWins,
-  );
+  // ✅ DOUBLE CHECK: Enforce Single Level Tournament Completion
+  // If it's a 1-level tournament and a match was won, it MUST be complete.
+  if (totalLevels === 1 && tournamentResult.matchWinner && !tournamentResult.tournamentCompleted) {
+    tournamentResult.tournamentCompleted = true;
+  }
 
-  const currentScores = {
-    [String(winnerUser._id)]: newWinnerScore,
-    [String(loserUser._id)]: currentLoserScore,
-  };
+  // ✅ FIX: Determine phase strictly from updateTournamentProgress results
+  let phase = TournamentPhase.ROUND_COMPLETE;
 
+  if (tournamentResult.tournamentCompleted) {
+    phase = TournamentPhase.TOURNAMENT_COMPLETE;
+  } else if (tournamentResult.matchWinner) {
+    phase = TournamentPhase.LEVEL_COMPLETE;
+  }
+
+  // Handle progress cleanup if tournament is done
   if (phase === TournamentPhase.TOURNAMENT_COMPLETE) {
     clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
     clearTournamentProgressInPlace(loserUser, tournamentIdStr);
   }
+
+  // ✅ Safe Score Access for Payload Display
+  const currentScores = tournamentResult.currentScore || {};
+  
+  // Calculate current round for display (total games played in this match)
+  const wId = String(winnerUser._id);
+  const lId = String(loserUser._id);
+  const winnerScore = Number(currentScores[wId]) || 0;
+  const loserScore = Number(currentScores[lId]) || 0;
+  
+  const currentRound = winnerScore + loserScore; 
 
   return {
     phase,
@@ -255,7 +242,7 @@ const processTournamentProgress = async (
     matchWinner: tournamentResult.matchWinner,
     currentScores,
     currentRound,
-    requiredWins,
+    requiredWins: tournamentResult.requiredWins,
   };
 };
 
@@ -319,7 +306,6 @@ const calculatePlayerRewards = (
       pointsChange = 6; 
       gamesPlayedInc = 1;
       gamesWonInc = 1;
-      // Modified: Deduct amount + charge even for winner in freestake (50)
       balanceChange = -(amount + charge);
       return {
         balanceChange,
@@ -333,21 +319,20 @@ const calculatePlayerRewards = (
     if (gameType === GAME_TYPES.TOURNAMENT && tournamentPhase) {
       switch (tournamentPhase) {
         case TournamentPhase.TIMEOUT:
+          // ✅ FIX: Winner in timeout should still get rewards if tournament completes
+          // This is handled by TOURNAMENT_COMPLETE case now
           break;
         case TournamentPhase.ROUND_COMPLETE:
         case TournamentPhase.LEVEL_COMPLETE:
-          pointsChange = 0; // No points for intermediate games or levels
+          pointsChange = 0;
           gamesPlayedInc = 1;
           gamesWonInc = 1;
           break;
         case TournamentPhase.TOURNAMENT_COMPLETE:
-          // Determine points based on PRIZE_CONFIG
           const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
           const matchFormat = Number(tournamentData?.matchFormat || 1);
           
           const configPoints = getTournamentPoints(prizeAmount, matchFormat);
-          
-          // Use config points if available, otherwise fallback to per-game stake points
           pointsChange = configPoints > 0 ? configPoints : points;
           
           gamesPlayedInc = 1;
@@ -399,21 +384,28 @@ const calculatePlayerRewards = (
           tournamentPhase === TournamentPhase.LEVEL_COMPLETE ||
           tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE
         ) {
-          // User is eliminated. They get the standard points from the stake (Consolation/Participation)
-          // or 0 depending on strict interpretation. defaulting to stake points as 'consolation'.
           pointsChange = points;
         } else {
-          // Intermediate game loss
           pointsChange = 0;
         }
         gamesPlayedInc = 1;
+      } else {
+        // ✅ FIX: Loser in timeout for 1-level tournament should still get points
+        // Check if it was a 1-level tournament that completed via timeout
+        const totalLevels = Array.isArray(tournamentData?.levels) 
+          ? tournamentData.levels.length 
+          : (tournamentData?.levels || 1);
+        
+        if (totalLevels === 1) {
+          // Award participation points to the loser
+          pointsChange = points;
+          gamesPlayedInc = 1;
+        }
       }
     } else {
       balanceChange = -(amount + charge);
       if (freeGame) {
         pointsChange = 3; 
-        // Modified: removed balanceChange = 0. Loser pays in freestake (50) too.
-        // balanceChange remains -(amount + charge)
       } else {
         pointsChange = points;
       }
@@ -436,15 +428,12 @@ export const endGame = async ({
   loser,
   reason,
   additionalData = {},
-  models, // Accept models if passed directly
+  models, 
 }: EndGameProps): Promise<void> => {
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
 
   // ✅ RESOLVE DB MODELS
-  // 1. Try passed models
-  // 2. Try additionalData (backwards compat)
-  // 3. Try fetching from active client (winner or loser)
   let db = models || additionalData.models;
   
   if (!db) {
@@ -461,14 +450,13 @@ export const endGame = async ({
 
   if (!db) {
     console.error(`❌ Critical: DB Models not found for endGame (Game: ${gameId}). Cannot save results.`);
-    // Cleanup memory state at least
     gameStates.delete(gameId);
     playerGameMap.delete(winner);
     if (loser?._id) playerGameMap.delete(loser._id);
     return;
   }
 
-  const { User, Tournament, GameSession, Prize, AppVersion } = db;
+  const { User, Tournament } = db;
 
   const pendingRequestId = gameState.pendingRequestId;
   gameState.actions = [];
@@ -493,8 +481,8 @@ export const endGame = async ({
   const isTimeout = reason === 'TIMEOUT';
 
   // ✅ Pass models to handleNearbyPlayers
-  handleNearbyPlayers(winner, null, null, null, db);
-  if (loser?._id) handleNearbyPlayers(loser._id, null, null, null, db);
+  handleNearbyPlayers(winner, null, db);
+  if (loser?._id) handleNearbyPlayers(loser._id, null, db);
 
   let tournamentData = null;
   let tournamentPhase: TournamentPhase | null = null;
@@ -520,7 +508,7 @@ export const endGame = async ({
           loserUser,
           tournament,
           isTimeout,
-          db // ✅ Pass models
+          db
         );
         tournamentPhase = progressResult.phase;
         tournamentInfo = {
@@ -576,6 +564,8 @@ export const endGame = async ({
           (loserUser.gamesWon / loserUser.gamesPlayed) * 100,
         );
 
+      // ✅ FIX: Don't validate balance for tournament games at all
+      // Players in tournaments have already paid the full amount upfront
       if (!isNoShow && gameType !== GAME_TYPES.TOURNAMENT) {
         await validateNewStake({
           balance: loserUser.balance,
@@ -600,14 +590,12 @@ export const endGame = async ({
     if (shouldContinueTournament) {
       if (pendingRequestId) pendingRequests.delete(pendingRequestId);
       setTimeout(async () => {
-        // ✅ Pass models to handleTournamentContinuation
         await handleTournamentContinuation(
           gameState,
           winnerUser,
           loserUser,
           tournamentData,
           gameType,
-          db
         );
       }, 1000);
     } else {
@@ -654,9 +642,6 @@ export const endGame = async ({
         gameState: { ...safeGameState, status: 'GAME_OVER', gameOverState },
       },
     };
-    
-    // ✅ Use injected GameSession model
-    // deleteGameSession(gameId, GameSession);
     
     if (client?.ws?.readyState === WebSocket.OPEN) {
       client.ws.send(JSON.stringify(payload));

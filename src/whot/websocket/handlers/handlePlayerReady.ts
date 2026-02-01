@@ -204,7 +204,6 @@ export const handlePlayerReady = async ({
                 username: client.username,
                 avatar: client.avatar,
                 balance: client.balance,
-                country: client.country,
                 stake: client.stake,
                 isAI: client.isAI,
               },

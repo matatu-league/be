@@ -23,15 +23,11 @@ const ANDROID_CHANNEL_ID = "7360b7b0-2622-4ddd-9279-95c5a321c673";
 
 /**
  * 🎨 ICON & SOUND CONFIGURATION
- * smallIcon: monochromatic resource in Android res/drawable
- * largeIcon: full-color resource in Android res/drawable
- * customSound: filename in Android res/raw (without extension)
  */
 const DEFAULT_SMALL_ICON = "ic_stat_onesignal_default";
 const DEFAULT_LARGE_ICON = "app_logo"; 
 const DEFAULT_NOTIFICATION_SOUND = "notification_sound"; 
-const GAME_REQUEST_SOUND = "game_invite_sound"; // Different sound for invites
-// ═══════════════════════════════════════════════════════════
+const GAME_REQUEST_SOUND = "game_invite_sound"; 
 
 // ═══════════════════════════════════════════════════════════
 // INTERFACES
@@ -85,13 +81,13 @@ interface SendCongratulatoryResult {
 }
 
 interface GameRequestParams {
-  _id: string;           // Recipient ID
+  _id: string;
   requestId: string;
   stake: any;
   gameType?: string;
   tournamentId?: string;
-  senderUsername?: string;  // ✅ ADD THIS
-  senderId?: string;        // ✅ ADD THIS (optional, for future use)
+  senderUsername?: string;
+  senderId?: string;
 }
 
 interface BalanceUpdateParams {
@@ -109,13 +105,6 @@ interface TransactionPayload {
   title?: string;
   message?: string;
   [key: string]: any;
-}
-
-interface UserDocument {
-  _id: string;
-  username: string;
-  avatar?: string;
-  isAI?: boolean; 
 }
 
 interface AppUpdateParams {
@@ -139,10 +128,6 @@ interface BulkNotificationResult {
 // CORE SENDER
 // ═══════════════════════════════════════════════════════════
 
-/**
- * CORE: Send push notification using OneSignal REST API
- * Targets users via 'include_external_user_ids' (Matches MongoDB _id)
- */
 const sendPushNotification = async (
   { userIds, type, title, body, data = {}, buttons, image, sound }: PushNotificationParams
 ): Promise<NotificationResult> => {
@@ -157,28 +142,17 @@ const sendPushNotification = async (
       headings: { en: title || 'Notification' },
       contents: { en: body || '' },
       data: { ...data, type },
-      
-      // 🚀 HIGH PRIORITY FLAGS
       priority: 10,                 
       android_visibility: 1,        
       android_channel_id: ANDROID_CHANNEL_ID,
-      
-      // ✅ CUSTOM SOUND: Uses provided sound or the default notification sound
       android_sound: sound || DEFAULT_NOTIFICATION_SOUND,     
       ttl: 3600,
-      
-      // 🎨 ICON CONFIGURATION
       small_icon: DEFAULT_SMALL_ICON,
       large_icon: DEFAULT_LARGE_ICON,
     };
 
-    if (buttons && buttons.length > 0) {
-      payload.buttons = buttons;
-    }
-
-    if (image) {
-      payload.big_picture = image;
-    }
+    if (buttons && buttons.length > 0) payload.buttons = buttons;
+    if (image) payload.big_picture = image;
 
     const response = await axios.post(
       ONE_SIGNAL_API_URL,
@@ -206,31 +180,22 @@ const sendPushNotification = async (
 // HELPERS
 // ═══════════════════════════════════════════════════════════
 
-/**
- * Generate congratulatory or motivational message
- */
 const generateCongratsMessage = (player: Player): CongratsMessage | null => {
   const { position, prize, username } = player;
   const name = username || 'Champion';
 
-  if (
-    !prize ||
-    (prize.coins === 0 && prize.points === 0) ||
-    (!prize.coins && !prize.points)
-  ) {
+  if (!prize || (prize.coins === 0 && prize.points === 0) || (!prize.coins && !prize.points)) {
     return {
       title: '💪 Keep Pushing!',
       body: `${name}, you finished #${position}. Keep practicing!`,
     };
   }
-
   if (position === 1) {
     return {
       title: '🏆 CHAMPION! 🏆',
       body: `Congratulations ${name}! You won ${prize?.coins?.toLocaleString() || 0} coins!`,
     };
   }
-
   return {
     title: '🎊 Congratulations! 🎊',
     body: `Well played ${name}! You finished #${position}.`,
@@ -241,39 +206,21 @@ const generateCongratsMessage = (player: Player): CongratsMessage | null => {
 // EXPORTED SERVICES
 // ═══════════════════════════════════════════════════════════
 
-/**
- * 1. Send game request notification
- * Uses GAME_REQUEST_SOUND for a distinct alert
- */
 const sendGameRequestNotification = async (
-  { 
-    _id,              // Recipient ID
-    requestId, 
-    stake, 
-    gameType, 
-    tournamentId, 
-    bestOf,
-    senderUsername,   // ✅ NEW: Sender's username
-    senderId          // ✅ NEW: Sender's ID (optional)
-  }: GameRequestParams & { bestOf?: number },
+  { _id, requestId, stake, gameType, tournamentId, bestOf, senderUsername }: GameRequestParams & { bestOf?: number },
   UserModel: Model<any>
 ): Promise<NotificationResult | undefined> => {
   try {
-    // 🛡️ CHECK: Is the recipient active in the foreground?
     const client = clients.get(_id);
-    if (client && client.isForeground === true) {
-      return;
-    }
+    if (client && client.isForeground === true) return;
 
-    const user = (await UserModel.findById(_id)) as UserDocument | null;
+    const user = await UserModel.findById(_id);
     if (user?.isAI || !user) return;
 
     const isBattle = Boolean(tournamentId);
     let title: string;
     let body: string;
-
-    // ✅ Use the SENDER's username, not the recipient's
-    const displayName = senderUsername || 'Someone'; // Fallback if missing
+    const displayName = senderUsername || 'Someone';
 
     if (isBattle) {
       title = `⚔️ ${stake?.amount}/- Battle Invite`;
@@ -298,7 +245,7 @@ const sendGameRequestNotification = async (
         type: 'GAME_REQUEST',
         requestId,
         stake: stake?.amount?.toString() || '0',
-        hostName: displayName,  // ✅ Use sender's name here too
+        hostName: displayName,
         isBattle: isBattle.toString()
       },
     });
@@ -308,16 +255,9 @@ const sendGameRequestNotification = async (
   }
 };
 
-/**
- * 2. Send account balance update notification
- */
-const sendBalanceUpdateNotification = async (
-  { userId, newBalance }: BalanceUpdateParams,
-  UserModel?: Model<any>
-): Promise<NotificationResult> => {
+const sendBalanceUpdateNotification = async ({ userId, newBalance }: BalanceUpdateParams): Promise<NotificationResult> => {
   const client = clients.get(userId);
   if (client && client.isForeground === true) return;
-
   return await sendPushNotification({
     userIds: [userId],
     type: 'BALANCE_UPDATE',
@@ -327,28 +267,17 @@ const sendBalanceUpdateNotification = async (
   });
 };
 
-/**
- * 3. Send congratulatory notifications
- */
-const sendCongratulatoryNotifications = async (
-  players: Player[],
-  UserModel: Model<any> 
-): Promise<SendCongratulatoryResult> => {
+const sendCongratulatoryNotifications = async (players: Player[]): Promise<SendCongratulatoryResult> => {
   if (!players.length) return { sent: 0, failed: 0, results: [] };
-
   const results: any[] = [];
   let sentCount = 0;
   
   for (const player of players) {
     if (player.isAI) continue;
-    
-    // Skip if active
     const client = clients.get(player._id.toString());
     if (client && client.isForeground === true) continue;
-
     const message = generateCongratsMessage(player);
     if (!message) continue;
-
     const result = await sendPushNotification({
       userIds: [player._id.toString()],
       type: 'PRIZE_CONGRATULATIONS',
@@ -356,27 +285,16 @@ const sendCongratulatoryNotifications = async (
       body: message.body,
       data: { position: player.position.toString(), coins: player.prize?.coins?.toString() || '0' },
     });
-
     if (result.success) sentCount++;
   }
-
   return { sent: sentCount, results };
 };
 
-/**
- * 4. Send game lost timeout notification
- */
-const sendGameLostTimeoutNotification = async (
-  user: GameLostTimeoutParams,
-  stake: GameStake,
-  UserModel: Model<any>
-): Promise<NotificationResult> => {
+const sendGameLostTimeoutNotification = async (user: GameLostTimeoutParams, stake: GameStake): Promise<NotificationResult> => {
   if (user.isAI) return { success: false, error: 'Bot user' };
-
   const targetId = user._id.toString();
   const client = clients.get(targetId);
   if (client && client.isForeground === true) return;
-
   return await sendPushNotification({
     userIds: [targetId],
     type: 'GAME_LOST_TIMEOUT',
@@ -386,21 +304,13 @@ const sendGameLostTimeoutNotification = async (
   });
 };
 
-/**
- * 5. Send transaction notification
- */
-const sendTransactionNotification = async (
-  userId: string,
-  payload: TransactionPayload,
-  UserModel: Model<any>
-): Promise<void> => {
+const sendTransactionNotification = async (userId: string, payload: TransactionPayload): Promise<void> => {
   try {
     const client = clients.get(userId);
     if (client?.ws) {
       client.ws.send(JSON.stringify({ type: 'TRANSACTION_COMPLETED', ...payload }));
       if (client.isForeground === true) return;
     }
-
     await sendPushNotification({
       userIds: [userId],
       type: payload.type,
@@ -413,20 +323,12 @@ const sendTransactionNotification = async (
   }
 };
 
-/**
- * 6. Send app update notification
- */
-const sendAppUpdateNotification = async (
-  { version, releaseNotes = 'Bug fixes.', isForced = false }: AppUpdateParams,
-  UserModel: Model<any>
-): Promise<BulkNotificationResult> => {
+const sendAppUpdateNotification = async ({ version, releaseNotes = 'Bug fixes.', isForced = false }: AppUpdateParams, UserModel: Model<any>): Promise<BulkNotificationResult> => {
   const users = await UserModel.find({ isAI: { $ne: true } }).select('_id');
   const userIds = users.map((u: any) => u._id.toString());
   if (userIds.length === 0) return { totalUsers: 0, sent: 0 };
-
   const BATCH_SIZE = 2000;
   let sentCount = 0;
-
   for (let i = 0; i < userIds.length; i += BATCH_SIZE) {
     const result = await sendPushNotification({
       userIds: userIds.slice(i, i + BATCH_SIZE),
@@ -437,8 +339,48 @@ const sendAppUpdateNotification = async (
     });
     if (result.success) sentCount += BATCH_SIZE;
   }
-
   return { totalUsers: userIds.length, sent: sentCount };
+};
+
+/**
+ * 🎁 7. SEND DAILY BONUS REMINDER (SCHEDULED)
+ */
+const sendDailyBonusReminder = async (userIds: string[], messageType: 'morning' | 'afternoon' | 'evening'): Promise<NotificationResult> => {
+  if (!userIds || userIds.length === 0) return { success: false, error: 'No users' };
+
+  let title = '🌞 Daily Bonus';
+  let body = 'Your daily reward is waiting!';
+
+  if (messageType === 'morning') {
+    title = '🌞 Good Morning!';
+    body = 'Start your day with a win! Claim your daily bonus now.';
+  } else if (messageType === 'afternoon') {
+    title = '🕑 Don\'t Forget!';
+    body = 'Your daily reward is still waiting. Don\'t lose your streak!';
+  } else if (messageType === 'evening') {
+    title = '⏳ Last Chance!';
+    body = 'Your daily bonus expires at midnight. Claim it before it\'s gone!';
+  }
+
+  // Send in batches of 2000 (OneSignal Limit)
+  const BATCH_SIZE = 2000;
+  
+  try {
+    for (let i = 0; i < userIds.length; i += BATCH_SIZE) {
+      await sendPushNotification({
+        userIds: userIds.slice(i, i + BATCH_SIZE),
+        type: 'DAILY_BONUS_REMINDER',
+        title,
+        body,
+        data: { type: 'DAILY_BONUS' },
+        sound: DEFAULT_NOTIFICATION_SOUND,
+      });
+    }
+    return { success: true };
+  } catch (e: any) {
+    console.error('Error sending daily bonus reminders', e);
+    return { success: false, error: e.message };
+  }
 };
 
 export {
@@ -449,4 +391,5 @@ export {
   sendTransactionNotification,
   sendCongratulatoryNotifications,
   sendAppUpdateNotification,
+  sendDailyBonusReminder // ✅ EXPORTED
 };

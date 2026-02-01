@@ -129,16 +129,6 @@ exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
           )}\nDate: ${DateTime.now().toFormat('MMM d, yyyy HH:mm')}`;
         }
 
-        // Send Push Notification (Replaces SMS)
-        if (user.fcmtoken) {
-          sendPushNotification(user.fcmtoken, {
-            notification: {
-              title: 'SUCCESS',
-              body: message,
-            },
-            data: { status: 'COMPLETE', subtitle: 'Deposit', transactionId },
-          });
-        }
       } else {
         // Handle unallocated payments
         const transaction = await getTransactionsByPhoneNumber(transactionId);
@@ -215,8 +205,7 @@ exports.depositApi = async ({
       }
 
       // Send Push Notification
-      if (user.fcmtoken) {
-        sendPushNotification(user.fcmtoken, {
+        sendPushNotification({
           notification: {
             title: 'SUCCESS',
             body: message,
@@ -228,7 +217,6 @@ exports.depositApi = async ({
             transactionId,
           },
         });
-      }
 
       // SMS sending removed
     } else {
@@ -258,8 +246,8 @@ exports.depositFailed = async ({ internal_reference, message, provider }) => {
         message,
       });
 
-      if (user && user.fcmtoken) {
-        sendPushNotification(user.fcmtoken, {
+      if (user) {
+        sendPushNotification({
           notification: {
             title: 'Payment Failed!',
             body: 'We are unable to process your payment at this time. Please try again.',

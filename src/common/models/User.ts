@@ -1,14 +1,4 @@
-// File: src/common/models/User.ts
-
 import mongoose, { InferSchemaType } from 'mongoose';
-
-const ThemeSchema = new mongoose.Schema({
-  id: { type: String, required: true },
-  name: { type: String, required: true },
-  purchased: { type: Boolean, default: false },
-  active: { type: Boolean, default: false },
-  price: { type: Number, default: 0 },
-});
 
 // Active Bonus Schema
 const ActiveBonusSchema = new mongoose.Schema({
@@ -23,54 +13,15 @@ const ActiveBonusSchema = new mongoose.Schema({
   sentAt: { type: Date, default: Date.now },
 });
 
-// Default themes configuration
-const DEFAULT_THEMES = [
-  { id: 'default', name: 'Default', price: 0, purchased: true, active: true },
-  {
-    id: 'blue_basic',
-    name: 'Blue Basic',
-    price: 500,
-    purchased: true,
-    active: false,
-  },
-  {
-    id: 'black_basic',
-    name: 'Black Basic',
-    price: 1000,
-    purchased: false,
-    active: false,
-  },
-  {
-    id: 'red_drago',
-    name: 'Red Drago',
-    price: 6000,
-    purchased: false,
-    active: false,
-  },
-  {
-    id: 'blue_drago',
-    name: 'Blue Drago',
-    price: 5000,
-    purchased: false,
-    active: false,
-  },
-  {
-    id: 'batman',
-    name: 'Batman',
-    price: 10000,
-    purchased: false,
-    active: false,
-  },
-];
-
 const userSchema = new mongoose.Schema(
   {
     accountId: { type: Number, required: true, unique: true },
     username: { type: String, required: true, unique: true },
     names: { type: String, required: false, unique: true },
     email: { type: String, default: '' },
-    country: { type: String, default: '' },
     photoURL: { type: String, default: null },
+    
+    // Game Stats
     balance: { type: Number, default: 0 },
     position: { type: Number, default: 0 },
     points: { type: Number, default: 0 },
@@ -78,25 +29,47 @@ const userSchema = new mongoose.Schema(
     gamesWon: { type: Number, default: 0 },
     winRate: { type: Number, default: 0 },
     lastPlayed: { type: Date, default: null },
+    
+    // Device & Auth
     avatar: { type: Number },
     phoneNumber: { type: String },
-    fcmToken: { type: String, default: '' },
     deviceId: { type: String, default: '' },
-    lastBonusTime: { type: Date, default: Date.now },
+    
+    // Meta
+    lastBonusTime: { type: Date, default: Date.now }, // Hourly/Periodic bonus
+    
+    // --- DAILY LOGIN BONUS ---
+    dailyLoginBonus: {
+      streak: { type: Number, default: 0 }, // Current consecutive days (e.g. 1, 2, 3...)
+      lastClaimedAt: { type: Date, default: null }, // Used to check if streak should break or increment
+    },
+    // -------------------------
+
     rank: { type: Object },
     isAI: { type: Boolean, default: false },
     nextBonusIn: { type: Number, default: null },
     lastStartedGame: { type: Number, default: null },
     isBlocked: { type: Boolean, default: false },
     blockReason: { type: String, default: '' },
+    
     activeBonus: { 
       type: ActiveBonusSchema, 
       default: null 
     },
-    themes: {
-      type: [ThemeSchema],
-      default: DEFAULT_THEMES,
+
+    // --- NEW THEME STRUCTURE ---
+    // Instead of embedding the full object, we reference IDs
+    activeThemeId: { 
+      type: String, 
+      default: 'default',
+      ref: 'Theme' // Logical reference
     },
+    ownedThemeIds: {
+      type: [String],
+      default: ['default'], // Users always own default
+    },
+    // ---------------------------
+
     tournamentProgress: [
       {
         tournamentId: {
@@ -157,8 +130,6 @@ export function determineStartingPlayer(
     
   return startingPlayer.toString();
 }
-
-export { DEFAULT_THEMES };
 
 // This registers the model 'User' with Mongoose automatically
 export default mongoose.model('User', userSchema);

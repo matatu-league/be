@@ -98,13 +98,13 @@ export const sendMessage = async (sms: { to: string | string[], message: string 
           parsedData = response.data;
         }
 
-        // Check if parsed data indicates an error code >= 400
-        if (parsedData && parsedData.code && parsedData.code >= 400) {
+        // Check if parsed data indicates an error code >= 400 OR code 6 (timeout)
+        if (parsedData && parsedData.code && (parsedData.code >= 400 || parsedData.code === 6)) {
           errors.push({
             port,
             recipients,
             code: parsedData.code,
-            reason: parsedData.reason || 'Unknown error',
+            reason: parsedData.reason || (parsedData.code === 6 ? 'timeout' : 'Unknown error'),
             httpStatus: response.status,
             rawResponse: response.data,
           });

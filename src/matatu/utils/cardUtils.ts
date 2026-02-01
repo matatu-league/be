@@ -14,6 +14,7 @@ import { ObjectId } from 'mongodb';
 interface GameModels {
   User: Model<any>;
   Tournament: Model<any>;
+  Theme: Model<any>; // ✅ Added Theme Model
 }
 
 export interface GameInitializationResult {
@@ -33,7 +34,7 @@ export interface InitializeDeckParams {
   gameType: string | 'NORMAL' | 'TOURNAMENT';
   tournamentId?: string;
   stake: GameStake;
-  models: GameModels; // ✅ Added models to params
+  models: GameModels;
 }
 
 export interface TournamentMatchResult {
@@ -54,7 +55,7 @@ const JOKERS: CardType[] = [
 const safeId = (id: any): string => (id ? id.toString() : '');
 
 // ------------------------------------------------------------------
-// HELPERS (Now accepting User Model)
+// HELPERS
 // ------------------------------------------------------------------
 
 async function cleanupInvalidTournamentProgress(user: any): Promise<any> {
@@ -68,7 +69,6 @@ async function cleanupInvalidTournamentProgress(user: any): Promise<any> {
 
   if (validProgress.length !== user.tournamentProgress.length) {
     user.tournamentProgress = validProgress;
-    // .save() works on the document instance, no model needed here if user is already a doc
     if (typeof user.save === 'function') {
         await user.save();
     }
@@ -81,7 +81,6 @@ async function getUserTournaments(user: any, UserModel: Model<any>): Promise<any
   try {
     const cleanedUser = await cleanupInvalidTournamentProgress(user);
 
-    // ✅ Use injected UserModel
     const userWithTournaments = await UserModel.findById(cleanedUser._id).populate(
       'tournamentProgress.tournamentId',
       'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
@@ -156,7 +155,7 @@ async function processPlayerTournamentStake(
     playerDoc.balance -= totalDeduction;
     await playerDoc.save();
   } else {
-    const levelsCount = tournamentProgress?.levels?.length || 0;
+    // console.log(`ℹ️ ${role} ${playerId}: Already has levels - No deduction`);
   }
 }
 
@@ -201,8 +200,7 @@ function findBestTournamentMatch(
     (a: any, b: any) => (b.stake?.amount || 0) - (a.stake?.amount || 0),
   );
 
-  const bestMatch = eligibleTournaments[0];
-  return bestMatch;
+  return eligibleTournaments[0];
 }
 
 export function matchTournamentStakes(
@@ -247,6 +245,7 @@ export function matchTournamentStakes(
       result = { requestingPlayer: userIdStr, targetPlayer: opponentIdStr, matchedTournament: userBestMatch };
     }
   } else {
+    // Human vs Human Logic
     if (uStake > 0 && oStake > 0) {
       if (uAffordsSelf && oAffordsSelf) {
         if (uStake >= oStake) {
@@ -297,12 +296,11 @@ export function matchTournamentStakes(
   };
 }
 
-function getActiveTheme(userDoc: any): any {
-  const activeTheme = userDoc.themes?.find((theme: any) => theme.active === true);
-  return activeTheme ? { id: activeTheme.id, price: activeTheme.price || 0, name: activeTheme.name } : { id: 'default', price: 0, name: 'Default' };
-}
+// ------------------------------------------------------------------
+// 🎨 THEME HELPERS
+// ------------------------------------------------------------------
 
-function selectActiveTheme(userTheme: any, opponentTheme: any): any {
+function selectWinningTheme(userTheme: any, opponentTheme: any): any {
   const uPrice = userTheme?.price || 0;
   const oPrice = opponentTheme?.price || 0;
   return uPrice >= oPrice ? userTheme : opponentTheme;
@@ -318,12 +316,13 @@ export async function initializeDeck({
   isBattle = false,
   tournamentId,
   gameType = 'NORMAL',
-  models // ✅ Models passed in
+  models
 }: InitializeDeckParams) {
   
-  const { User, Tournament } = models;
+  // ✅ 1. Destructure Theme model
+  const { User, Tournament, Theme } = models;
 
-  // ✅ Use injected User model
+  // ✅ 2. Fetch Users
   const [userDoc, opponentDoc] = await Promise.all([
     User.findById(user._id),
     User.findById(opponent._id),
@@ -333,18 +332,42 @@ export async function initializeDeck({
     throw new Error('User or opponent not found');
   }
 
-  // Manually attach determineStartingPlayer logic if models are stripped
-  // or define it locally in this file if User model methods aren't available
+  // ✅ 3. Theme Resolution
+  const userThemeId = userDoc.activeThemeId || 'default';
+  const opponentThemeId = opponentDoc.activeThemeId || 'default';
+
+  // Fetch relevant theme docs from DB
+  const relevantThemes = await Theme.find({ 
+    id: { $in: [userThemeId, opponentThemeId] } 
+  }).lean();
+
+  const getThemeData = (id: string) => {
+    const found = relevantThemes.find((t: any) => t.id === id);
+    if (found) {
+      return { 
+        id: found.id, 
+        price: found.price || 0, 
+        name: found.name 
+      };
+    }
+    return { id: 'default', price: 0, name: 'Default' };
+  };
+
+  const userActiveTheme = getThemeData(userThemeId);
+  const opponentActiveTheme = getThemeData(opponentThemeId);
+  
+  // 🔥 Winner takes the board visual
+  const gameActiveTheme = selectWinningTheme(userActiveTheme, opponentActiveTheme);
+
+  // ----------------------------------------------------------
+
   const determineStarter = (u: any, o: any) => {
       const uStart = u.lastStartedGame || 0;
       const oStart = o.lastStartedGame || 0;
       return uStart <= oStart ? safeId(u._id) : safeId(o._id);
   };
 
-  const userActiveTheme = getActiveTheme(userDoc);
-  const opponentActiveTheme = getActiveTheme(opponentDoc);
-  const gameActiveTheme = selectActiveTheme(userActiveTheme, opponentActiveTheme);
-
+  // Generate Matatu Deck
   let deck: CardType[] = SUITS.flatMap((s) => VALUES.map((v) => ({ v, s })));
   deck.push(...JOKERS);
   deck = shuffleArray([...deck]);
@@ -358,6 +381,7 @@ export async function initializeDeck({
   }
 
   let cuttingCard = deck.pop()!;
+  // Ensure cutting card isn't 7 (Game rule)
   if (cuttingCard.v === 7 && deck.length > 0) {
     const swapIndex = deck.findIndex((c) => c.v !== 7);
     if (swapIndex !== -1) {
@@ -381,12 +405,10 @@ export async function initializeDeck({
   let isTournamentContinuation = false;
 
   if (tournamentId) {
-    // ✅ Use injected Tournament model
     tournament = await Tournament.findById(tournamentId);
   }
 
   if (gameType === 'TOURNAMENT' && tournamentId) {
-    // ✅ Pass UserModel to helper
     const [userTournaments, opponentTournaments] = await Promise.all([
       getUserTournaments(userDoc, User),
       getUserTournaments(opponentDoc, User),
@@ -404,7 +426,6 @@ export async function initializeDeck({
 
   let tournamentMatchResult: TournamentMatchResult | null = null;
   if (gameType !== 'TOURNAMENT') {
-    // ✅ Pass UserModel to helper
     const [userTournaments, opponentTournaments] = await Promise.all([
       getUserTournaments(userDoc, User),
       getUserTournaments(opponentDoc, User),
@@ -431,7 +452,7 @@ export async function initializeDeck({
         isAI: userDoc.isAI,
         stake: stake,
         status: 'WAITING',
-        activeTheme: userActiveTheme,
+        activeTheme: userActiveTheme, // ✅ Set Personal Theme
       },
       [safeId(opponent._id)]: {
         id: safeId(opponent._id),
@@ -444,7 +465,7 @@ export async function initializeDeck({
         isAI: opponentDoc.isAI,
         stake: stake,
         status: 'WAITING',
-        activeTheme: opponentActiveTheme,
+        activeTheme: opponentActiveTheme, // ✅ Set Personal Theme
       },
     },
     status: 'ACTIVE',
@@ -465,7 +486,7 @@ export async function initializeDeck({
     activePenaltyCount: 0,
     isBattle,
     actions: [],
-    activeTheme: gameActiveTheme,
+    activeTheme: gameActiveTheme, // ✅ Set Board Theme (Winner of bid)
     tournamentMatch: tournamentMatchResult,
   };
 

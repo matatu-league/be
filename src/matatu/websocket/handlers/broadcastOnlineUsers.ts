@@ -119,12 +119,14 @@ const performBroadcast = () => {
 
   // Iterate over all connected clients and send the list
   for (const client of clients.values()) {
+    console.log(`➡️ Sending ONLINE_USERS to ${client._id}`,message.data);
     // Skip AI bots as they don't have websockets
     if (client.isAI) continue;
 
     // Only send to OPEN sockets
     if (client.ws?.readyState === WebSocket.OPEN) {
       try {
+        
         sendToClient({
           ws: client.ws,
           message: message,

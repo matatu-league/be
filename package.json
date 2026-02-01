@@ -32,6 +32,9 @@
   "scripts": {
     "start": "node dist/server.js",
     "dev": "ts-node-dev --env-file=.env -r tsconfig-paths/register --respawn --transpile-only src/server.ts",
+    "migrate:themes": "ts-node src/scripts/migrate-themes.ts",
+    "migrate:prizes": "ts-node src/scripts/migrate-prizes.ts",
+    "migrate:all": "npm run migrate:themes && npm run migrate:prizes",
     "build": "tsc || true && tsc-alias && copyfiles -u 1 src/public/** dist/public",
     "build:watch": "tsc -w",
     "lint:ts": "tsc --noEmit",

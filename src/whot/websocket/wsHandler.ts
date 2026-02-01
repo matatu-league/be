@@ -108,24 +108,6 @@ const messageHandlers: Record<string, MessageHandler> = {
       if (ws.isIdentified) {
         // Update only the country in database for already identified user
         const userId = ws._id || data._id;
-        if (userId && data.country) {
-          try {
-            // Update user's country in database using injected Model
-            await User.findByIdAndUpdate(
-              userId,
-              { country: data.country },
-              { new: true },
-            );
-
-            // Also update in-memory client data
-            const client = clients.get(String(userId));
-            if (client) {
-              client.country = data.country;
-            }
-          } catch (dbError) {
-            console.error('Failed to update country in database:', dbError);
-          }
-        }
         return;
       }
 

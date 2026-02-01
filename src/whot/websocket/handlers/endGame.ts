@@ -11,7 +11,6 @@ import {
   updateTournamentProgress,
   handleTournamentContinuation,
 } from './tournaments/updateTournamentProgress';
-// import { handleNearbyPlayers } from './handlers/handleNearbyPlayers';
 import { clearAllTimeoutsForGame, validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 import { WebSocket } from 'ws';
@@ -422,8 +421,8 @@ export const endGame = async ({
   const isTimeout = reason === 'TIMEOUT';
 
   // ✅ Pass models to handleNearbyPlayers
-  handleNearbyPlayers(winner, null, null, null, db);
-  if (loser?._id) handleNearbyPlayers(loser._id, null, null, null, db);
+  handleNearbyPlayers(winner,  null, db);
+  if (loser?._id) handleNearbyPlayers(loser._id, null, db);
 
   let tournamentData = null;
   let tournamentPhase: TournamentPhase | null = null;
