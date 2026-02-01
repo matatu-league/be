@@ -35,6 +35,7 @@ export interface InitializeDeckParams {
   tournamentId?: string;
   stake: GameStake;
   models: GameModels;
+  skipWalletCharge?: boolean; // ✅ NEW FLAG
 }
 
 export interface TournamentMatchResult {
@@ -147,15 +148,23 @@ async function processPlayerTournamentStake(
   stakeAmount: number,
   charge: number,
   role: 'User' | 'Opponent',
+  skipWalletCharge: boolean = false, // ✅ NEW PARAMETER
 ) {
   const playerId = safeId(playerDoc._id);
+
+  // ✅ SKIP DEDUCTION IF FLAG IS SET
+  if (skipWalletCharge) {
+    console.log(`💰 ${role} ${playerId}: Skipping wallet charge (Tournament Continuation)`);
+    return;
+  }
 
   if (shouldDeductTournamentStake(tournamentProgress)) {
     const totalDeduction = stakeAmount + charge;
     playerDoc.balance -= totalDeduction;
     await playerDoc.save();
+    console.log(`💰 ${role} ${playerId}: Deducted ${totalDeduction} (First game of level)`);
   } else {
-    // console.log(`ℹ️ ${role} ${playerId}: Already has levels - No deduction`);
+    console.log(`ℹ️ ${role} ${playerId}: Already has levels - No deduction`);
   }
 }
 
@@ -316,7 +325,8 @@ export async function initializeDeck({
   isBattle = false,
   tournamentId,
   gameType = 'NORMAL',
-  models
+  models,
+  skipWalletCharge = false, // ✅ NEW PARAMETER WITH DEFAULT
 }: InitializeDeckParams) {
   
   // ✅ 1. Destructure Theme model
@@ -408,6 +418,7 @@ export async function initializeDeck({
     tournament = await Tournament.findById(tournamentId);
   }
 
+  // ✅ TOURNAMENT WALLET DEDUCTION LOGIC
   if (gameType === 'TOURNAMENT' && tournamentId) {
     const [userTournaments, opponentTournaments] = await Promise.all([
       getUserTournaments(userDoc, User),
@@ -417,11 +428,29 @@ export async function initializeDeck({
     userCurrentTournamentProgress = userTournaments.find((t: any) => t.tournamentId === tournamentId);
     const opponentTournamentProgress = opponentTournaments.find((t: any) => t.tournamentId === tournamentId);
 
+    // ✅ Set continuation flag based on whether player has existing levels
     if (userCurrentTournamentProgress) {
       isTournamentContinuation = !shouldDeductTournamentStake(userCurrentTournamentProgress);
     }
-    await processPlayerTournamentStake(userDoc, userCurrentTournamentProgress, stake.amount, stake.charge || 0, 'User');
-    await processPlayerTournamentStake(opponentDoc, opponentTournamentProgress, stake.amount, stake.charge || 0, 'Opponent');
+
+    // ✅ Process stakes with the skipWalletCharge flag
+    await processPlayerTournamentStake(
+      userDoc, 
+      userCurrentTournamentProgress, 
+      stake.amount, 
+      stake.charge || 0, 
+      'User',
+      skipWalletCharge // ✅ PASS THE FLAG
+    );
+    
+    await processPlayerTournamentStake(
+      opponentDoc, 
+      opponentTournamentProgress, 
+      stake.amount, 
+      stake.charge || 0, 
+      'Opponent',
+      skipWalletCharge // ✅ PASS THE FLAG
+    );
   }
 
   let tournamentMatchResult: TournamentMatchResult | null = null;
@@ -473,7 +502,7 @@ export async function initializeDeck({
     currentTurn: startingPlayer,
     gameType,
     tournamentId,
-    isTournamentContinuation,
+    isTournamentContinuation, // ✅ This flag is for display/tracking purposes
     matchFormat: tournament?.matchFormat,
     cuttingCard,
     deck,

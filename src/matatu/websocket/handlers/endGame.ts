@@ -89,10 +89,13 @@ export interface GameRequest {
   user: PlayerInfo;
   opponent: PlayerInfo;
   stake: GameStake;
-  timestamp: number;
   tournamentId?: string;
   gameType: 'NORMAL' | 'TOURNAMENT';
-  timeout?: NodeJS.Timeout | null;
+  timestamp: number;
+  timeout: NodeJS.Timeout;
+  broadcastId?: string;
+  isContinuation?: boolean;
+  skipBalanceCheck?: boolean;
 }
 
 interface EndGameProps {
@@ -104,7 +107,7 @@ interface EndGameProps {
   };
   reason: string;
   additionalData?: Record<string, any>;
-  models?: any; // ✅ Added optional models prop for direct injection
+  models?: any;
 }
 
 enum TournamentPhase {
@@ -153,43 +156,24 @@ const processTournamentProgress = async (
 ) => {
   const tournamentIdStr = String(tournament._id);
 
-  // ✅ FIX: For 1-level tournaments, timeout should award prizes to the non-timeout player
   const totalLevels = Array.isArray(tournament.levels) 
     ? tournament.levels.length 
     : (tournament.levels || 1);
 
   if (isTimeout) {
-    // ✅ FIX: If it's a 1-level tournament and timeout occurs, treat it as tournament complete
-    if (totalLevels === 1) {
-      // The "winner" passed in is the player who didn't timeout
-      // Award them the tournament completion
-      clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
-      clearTournamentProgressInPlace(loserUser, tournamentIdStr);
+    // ✅ Tournament timeout - award grand prize to the winner (non-timeout player)
+    clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
+    clearTournamentProgressInPlace(loserUser, tournamentIdStr);
 
-      return {
-        phase: TournamentPhase.TOURNAMENT_COMPLETE,
-        tournamentCompleted: true,
-        grandPrizeAwarded: true, // ✅ Award prize to winner
-        currentScores: null,
-        currentRound: 0,
-        matchWinner: String(winnerUser._id), // Winner gets the prize
-        requiredWins: 0,
-      };
-    } else {
-      // Multi-level tournament: timeout resets both players
-      clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
-      clearTournamentProgressInPlace(loserUser, tournamentIdStr);
-
-      return {
-        phase: TournamentPhase.TIMEOUT,
-        tournamentCompleted: true,
-        grandPrizeAwarded: false,
-        currentScores: null,
-        currentRound: 0,
-        matchWinner: null,
-        requiredWins: 0,
-      };
-    }
+    return {
+      phase: TournamentPhase.TIMEOUT,
+      tournamentCompleted: true,
+      grandPrizeAwarded: true, // ✅ Winner gets prize money
+      currentScores: null,
+      currentRound: 0,
+      matchWinner: String(winnerUser._id),
+      requiredWins: 0,
+    };
   }
 
   // ✅ Pass models to updateTournamentProgress
@@ -202,12 +186,11 @@ const processTournamentProgress = async (
   );
 
   // ✅ DOUBLE CHECK: Enforce Single Level Tournament Completion
-  // If it's a 1-level tournament and a match was won, it MUST be complete.
   if (totalLevels === 1 && tournamentResult.matchWinner && !tournamentResult.tournamentCompleted) {
     tournamentResult.tournamentCompleted = true;
   }
 
-  // ✅ FIX: Determine phase strictly from updateTournamentProgress results
+  // ✅ Determine phase strictly from updateTournamentProgress results
   let phase = TournamentPhase.ROUND_COMPLETE;
 
   if (tournamentResult.tournamentCompleted) {
@@ -319,28 +302,49 @@ const calculatePlayerRewards = (
     if (gameType === GAME_TYPES.TOURNAMENT && tournamentPhase) {
       switch (tournamentPhase) {
         case TournamentPhase.TIMEOUT:
-          // ✅ FIX: Winner in timeout should still get rewards if tournament completes
-          // This is handled by TOURNAMENT_COMPLETE case now
-          break;
-        case TournamentPhase.ROUND_COMPLETE:
-        case TournamentPhase.LEVEL_COMPLETE:
-          pointsChange = 0;
-          gamesPlayedInc = 1;
-          gamesWonInc = 1;
-          break;
-        case TournamentPhase.TOURNAMENT_COMPLETE:
-          const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
-          const matchFormat = Number(tournamentData?.matchFormat || 1);
+          // ✅ Winner in timeout gets BOTH grand prize money AND grand prize points
+          const timeoutPrizeAmount = Number(tournamentData?.grandPrize?.value || 0);
+          const timeoutMatchFormat = Number(tournamentData?.matchFormat || 1);
           
-          const configPoints = getTournamentPoints(prizeAmount, matchFormat);
-          pointsChange = configPoints > 0 ? configPoints : points;
+          // Use DB points if available, else calc
+          const timeoutDbPoints = Number(tournamentData?.grandPrize?.points || 0);
+          const timeoutConfigPoints = getTournamentPoints(timeoutPrizeAmount, timeoutMatchFormat);
+          
+          pointsChange = timeoutDbPoints > 0 ? timeoutDbPoints : (timeoutConfigPoints > 0 ? timeoutConfigPoints : points);
           
           gamesPlayedInc = 1;
           gamesWonInc = 1;
 
           if (tournamentData?.grandPrize?.value) {
             const prizeValue = Number(tournamentData.grandPrize.value);
-            balanceChange = prizeValue - charge;
+            balanceChange = prizeValue - charge; // ✅ Winner gets prize money
+            grandPrizeAwarded = true;
+          }
+          break;
+
+        case TournamentPhase.ROUND_COMPLETE:
+        case TournamentPhase.LEVEL_COMPLETE:
+          pointsChange = 0;
+          gamesPlayedInc = 1;
+          gamesWonInc = 1;
+          break;
+
+        case TournamentPhase.TOURNAMENT_COMPLETE:
+          const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
+          const matchFormat = Number(tournamentData?.matchFormat || 1);
+          
+          // Use DB points if available, else calc
+          const dbPoints = Number(tournamentData?.grandPrize?.points || 0);
+          const configPoints = getTournamentPoints(prizeAmount, matchFormat);
+          
+          pointsChange = dbPoints > 0 ? dbPoints : (configPoints > 0 ? configPoints : points);
+          
+          gamesPlayedInc = 1;
+          gamesWonInc = 1;
+
+          if (tournamentData?.grandPrize?.value) {
+            const prizeValue = Number(tournamentData.grandPrize.value);
+            balanceChange = prizeValue - charge; // ✅ Winner gets prize money
             grandPrizeAwarded = true;
           }
           break;
@@ -352,7 +356,7 @@ const calculatePlayerRewards = (
       gamesWonInc = 1;
     }
   } else {
-    // Loser
+    // ✅ LOSER LOGIC
     if (zeroStake) {
       if (gameType !== GAME_TYPES.TOURNAMENT) {
         pointsChange = points;
@@ -379,28 +383,41 @@ const calculatePlayerRewards = (
     }
 
     if (gameType === GAME_TYPES.TOURNAMENT) {
-      if (tournamentPhase !== TournamentPhase.TIMEOUT) {
-        if (
-          tournamentPhase === TournamentPhase.LEVEL_COMPLETE ||
-          tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE
-        ) {
-          pointsChange = points;
-        } else {
-          pointsChange = 0;
-        }
-        gamesPlayedInc = 1;
-      } else {
-        // ✅ FIX: Loser in timeout for 1-level tournament should still get points
-        // Check if it was a 1-level tournament that completed via timeout
-        const totalLevels = Array.isArray(tournamentData?.levels) 
-          ? tournamentData.levels.length 
-          : (tournamentData?.levels || 1);
+      if (tournamentPhase === TournamentPhase.TIMEOUT) {
+        // ✅ Loser in timeout gets GRAND PRIZE POINTS (same as winner) but NO money
+        const timeoutPrizeAmount = Number(tournamentData?.grandPrize?.value || 0);
+        const timeoutMatchFormat = Number(tournamentData?.matchFormat || 1);
         
-        if (totalLevels === 1) {
-          // Award participation points to the loser
-          pointsChange = points;
-          gamesPlayedInc = 1;
-        }
+        // Use DB points if available, else calc
+        const timeoutDbPoints = Number(tournamentData?.grandPrize?.points || 0);
+        const timeoutConfigPoints = getTournamentPoints(timeoutPrizeAmount, timeoutMatchFormat);
+        
+        pointsChange = timeoutDbPoints > 0 ? timeoutDbPoints : (timeoutConfigPoints > 0 ? timeoutConfigPoints : points);
+        
+        gamesPlayedInc = 1;
+        // ✅ NO balanceChange - loser doesn't get money
+        // ✅ NO gamesWonInc - loser didn't win
+      } else if (
+        tournamentPhase === TournamentPhase.LEVEL_COMPLETE ||
+        tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE
+      ) {
+        // ✅ Loser gets GRAND PRIZE POINTS when tournament/level completes
+        const completePrizeAmount = Number(tournamentData?.grandPrize?.value || 0);
+        const completeMatchFormat = Number(tournamentData?.matchFormat || 1);
+        
+        // Use DB points if available, else calc
+        const completeDbPoints = Number(tournamentData?.grandPrize?.points || 0);
+        const completeConfigPoints = getTournamentPoints(completePrizeAmount, completeMatchFormat);
+        
+        pointsChange = completeDbPoints > 0 ? completeDbPoints : (completeConfigPoints > 0 ? completeConfigPoints : points);
+        
+        gamesPlayedInc = 1;
+        // ✅ NO balanceChange - loser doesn't get money
+        // ✅ NO gamesWonInc - loser didn't win
+      } else if (tournamentPhase === TournamentPhase.ROUND_COMPLETE) {
+        // Loser in ongoing match gets no points yet
+        pointsChange = 0;
+        gamesPlayedInc = 1;
       }
     } else {
       balanceChange = -(amount + charge);
@@ -633,6 +650,9 @@ export const endGame = async ({
   const allPlayers = Object.keys(gameState.players);
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;
   gameStates.delete(gameId);
+
+  console.log('=========', gameOverState);
+  
 
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);

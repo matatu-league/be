@@ -252,7 +252,7 @@ export const handleTournamentContinuation = async (
   loserUser,
   tournamentData,
   gameType,
-  db?, // optional db param if needed in future
+  db?, 
 ) => {
   const requestId = generateId();
   const expiryTimeout = setTimeout(() => {
@@ -276,6 +276,8 @@ export const handleTournamentContinuation = async (
     gameType: gameType as 'NORMAL' | 'TOURNAMENT',
     timestamp: Date.now(),
     timeout: expiryTimeout,
+    isContinuation: true, // ✅ ADD THIS FLAG
+    skipBalanceCheck: true, // ✅ ADD THIS FLAG - more explicit
   };
 
   pendingRequests.set(requestId, gameRequest);
@@ -285,7 +287,6 @@ export const handleTournamentContinuation = async (
 
   console.log(`🔄 Auto-initializing next round for ${winnerIdStr} vs ${loserIdStr}. Request ID: ${requestId}`);
 
-  // Updated: Check boolean flag
   const isLoserAI = loserUser.isAI;
   const isWinnerAI = winnerUser.isAI;
 
@@ -294,7 +295,6 @@ export const handleTournamentContinuation = async (
     let humanPlayerInfo: PlayerInfo;
     let aiPlayerInfo: PlayerInfo;
 
-    // Use string IDs for client lookup
     if (isWinnerAI && !isLoserAI) {
       humanPlayerClient = clients.get(loserIdStr);
       humanPlayerInfo = loserPlayerInfo;
@@ -316,6 +316,7 @@ export const handleTournamentContinuation = async (
           stake: gameState.stake,
           tournamentId: String(tournamentData._id),
           gameType: gameType as 'NORMAL' | 'TOURNAMENT',
+          skipBalanceCheck: true, // ✅ PASS FLAG TO AI HANDLER TOO
         },
       });
     }
@@ -324,7 +325,6 @@ export const handleTournamentContinuation = async (
     const winnerClient = clients.get(winnerIdStr);
     const loserClient = clients.get(loserIdStr);
 
-    // Simulate acceptance from Winner
     if (
       winnerClient &&
       winnerClient.ws &&
@@ -338,7 +338,6 @@ export const handleTournamentContinuation = async (
         console.warn(`⚠️ Winner ${winnerIdStr} not connected for continuation. Request ${requestId} pending.`);
     }
 
-    // Simulate acceptance from Loser
     if (
       loserClient &&
       loserClient.ws &&

@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { 
   findStakeConfig, 
-  findPrizeTier, // Import this to access the multiplier
+  findPrizeTier, 
   AVAILABLE_PRIZE_AMOUNTS 
 } from '../constants/prizeConfig';
 
@@ -14,6 +14,9 @@ const levelNameOptions = [
   'Semi Finals',
   'Finals',
 ];
+
+// ⚡️ Fixed Multiplier
+const TOURNAMENT_PRIZE_MULTIPLIER = 2;
 
 const tournamentSchema = new mongoose.Schema(
   {
@@ -50,19 +53,16 @@ const tournamentSchema = new mongoose.Schema(
       default: 3,
       required: true,
     },
-    // Stores the "Tier Amount" (e.g., 2000) to maintain valid relation to config
+    // Stores the "Total Prize Amount"
     grandPrize: {
       type: { type: String, enum: ['coins', 'points', 'item'], required: true },
       value: { 
         type: Number, 
-        required: true,
-        validate: {
-          validator: function(v: number) {
-            return AVAILABLE_PRIZE_AMOUNTS.includes(v);
-          },
-          message: (props: any) => `${props.value} is not a valid prize tier. Available: ${AVAILABLE_PRIZE_AMOUNTS.join(', ')}`
-        }
+        required: true
+        // Removed inline validation here to handle "smart correction" in pre-validate hook
+        // This prevents the schema from rejecting '1000' before we can fix it to '2000'
       },
+      points: { type: Number, default: 0 } 
     },
     stake: {
       charge: { type: Number, min: 0 },
@@ -98,48 +98,64 @@ const tournamentSchema = new mongoose.Schema(
 );
 
 // --- 1. INPUT HANDLER (Virtual Setter) ---
-// Takes { "amount": 2000 } and sets it as the Base Tier
+// Takes Base Amount (e.g. 1000) -> Sets Grand Prize to Multiplied Amount (2000)
 tournamentSchema.virtual('amount')
   .set(function(value: number) {
     this.grandPrize = {
       type: 'coins', 
-      value: value // Stores 2000
+      value: value * TOURNAMENT_PRIZE_MULTIPLIER, 
+      points: 0 
     };
   });
 
 // --- 2. TOTAL PRIZE OUTPUT (Virtual Getter) ---
-// Calculates 2000 * 2 = 4000 dynamically based on Config
 tournamentSchema.virtual('totalPrize').get(function() {
-  if (!this.grandPrize?.value) return 0;
+  if (!this.grandPrize?.value) return { amount: 0, points: 0 };
   
-  const tier = findPrizeTier(this.grandPrize.value);
-  const multiplier = tier?.multiplier || 1;
-  
-  return this.grandPrize.value * multiplier;
+  return {
+    amount: this.grandPrize.value,
+    points: this.grandPrize.points || 0
+  };
 });
 
-// --- 3. STAKE CONFIGURATION ---
+// --- 3. STAKE & PRIZE CONFIGURATION ---
 tournamentSchema.pre('validate', function (next) {
-  // Logic: Use the Base Value (2000) to find the correct Config
-  if (this.grandPrize?.value && (!this.stake || !this.stake.charge)) {
-    const prizeValue = this.grandPrize.value;
+  if (this.grandPrize?.value) {
+    let totalPrizeValue = this.grandPrize.value;
+    let baseValue = totalPrizeValue / TOURNAMENT_PRIZE_MULTIPLIER;
     const format = this.matchFormat;
 
-    const stakeConfig = findStakeConfig(prizeValue, format);
+    // --- SMART CORRECTION START ---
+    // If the calculated base (e.g. 500) is invalid, BUT the raw value (e.g. 1000) IS valid...
+    // It implies the caller passed the Base Amount directly into the value field without multiplying.
+    if (!findPrizeTier(baseValue) && findPrizeTier(totalPrizeValue)) {
+      // Auto-correct: Apply the multiplier now
+      totalPrizeValue = totalPrizeValue * TOURNAMENT_PRIZE_MULTIPLIER;
+      this.grandPrize.value = totalPrizeValue;
+      // Recalculate base
+      baseValue = totalPrizeValue / TOURNAMENT_PRIZE_MULTIPLIER;
+    }
+    // --- SMART CORRECTION END ---
+
+    const stakeConfig = findStakeConfig(baseValue, format);
     
     if (!stakeConfig) {
       return next(
         new Error(
-          `No stake configuration found for prize tier ${prizeValue} and ${format} games format`
+          `No stake configuration found for prize tier ${baseValue} (Total: ${totalPrizeValue}) and ${format} games format. Available Tiers: ${AVAILABLE_PRIZE_AMOUNTS.join(', ')}`
         )
       );
     }
 
-    this.stake = {
-      charge: stakeConfig.charge,
-      amount: prizeValue, // Entry fee usually matches the Tier Base
-      points: stakeConfig.points,
-    };
+    if (!this.stake || !this.stake.charge) {
+      this.stake = {
+        charge: stakeConfig.charge,
+        amount: baseValue, 
+        points: stakeConfig.points,
+      };
+    }
+
+    this.grandPrize.points = stakeConfig.points;
   }
   next();
 });

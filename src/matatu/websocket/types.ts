@@ -123,13 +123,14 @@ export interface PlayerInfo {
 export interface GameRequest {
   user: PlayerInfo;
   opponent: PlayerInfo;
-  stake?: GameStake;
-  timestamp: number;
+  stake: GameStake;
   tournamentId?: string;
+  gameType: 'NORMAL' | 'TOURNAMENT';
+  timestamp: number;
+  timeout: NodeJS.Timeout;
   broadcastId?: string;
-  accept?: boolean;
-  gameType: 'NORMAL' | 'TOURNAMENT' | string;
-  timeout?: NodeJS.Timeout | null;
+  isContinuation?: boolean; // ✅ ADD THIS
+  skipBalanceCheck?: boolean; // ✅ ADD THIS - more explicit
 }
 
 // export enum Suit {
@@ -275,6 +276,7 @@ export interface RequestData {
   tournamentId?: string;
   accepted?: boolean;
   level?: number;
+  skipBalanceCheck: boolean;
   gameType: 'NORMAL' | 'TOURNAMENT' | string;
 }
 

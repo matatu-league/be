@@ -41,7 +41,7 @@ export const handleGameRequestAccepted = async ({
     return;
   }
 
-  // Cleanup timeout immediately
+  // ✅ DON'T DELETE REQUEST YET - Clear timeout only
   if (request.timeout) {
     clearTimeout(request.timeout);
   }
@@ -51,16 +51,13 @@ export const handleGameRequestAccepted = async ({
     cancelBroadcast(request.broadcastId, requestId);
   }
 
-  // Now safe to remove from pending map
-  pendingRequests.delete(requestId);
-
   try {
     const user = request.user || request.requester;
     const opponent = request.opponent;
     const { gameType } = request;
 
-    // ✅ CHECK FOR CONTINUATION FLAG
-    const isContinuation = request.isContinuation === true;
+    // ✅ CHECK FOR SKIP BALANCE FLAG
+    const skipBalanceCheck = request.skipBalanceCheck === true || request.isContinuation === true;
 
     // ✅ FIX: "stake" validation
     let stake = request.stake;
@@ -101,8 +98,8 @@ export const handleGameRequestAccepted = async ({
     const dbUserId = String(dbUser._id);
     const dbOpponentId = String(dbOpponent._id);
 
-    // ✅ SKIP BALANCE CHECK IF TOURNAMENT CONTINUATION
-    if (!isContinuation) {
+    // ✅ SKIP BALANCE CHECK IF FLAG IS SET (Tournament Continuation)
+    if (!skipBalanceCheck) {
         const totalRequired = (stake.amount || 0) + (stake.charge || 0);
 
         // Validate user balance
@@ -110,9 +107,17 @@ export const handleGameRequestAccepted = async ({
         if (userBalance < totalRequired) {
           const fromPlayer = clients.get(userId);
           const toPlayer = clients.get(opponentId);
-          if (fromPlayer) fromPlayer.ws.send(JSON.stringify({ type: 'ERRO', message: `Insufficient balance.`, code: 'INSUFFICIENT_BALANCE_USER' }));
-          if (toPlayer) toPlayer.ws.send(JSON.stringify({ type: 'ERRO', message: 'Opponent has insufficient balance', code: 'OPPONENT_INSUFFICIENT_BALANCE' }));
-          return;
+          if (fromPlayer) fromPlayer.ws.send(JSON.stringify({ 
+            type: 'ERRO', 
+            message: `Insufficient balance.`, 
+            code: 'INSUFFICIENT_BALANCE_USER' 
+          }));
+          if (toPlayer) toPlayer.ws.send(JSON.stringify({ 
+            type: 'ERRO', 
+            message: 'Opponent has insufficient balance', 
+            code: 'OPPONENT_INSUFFICIENT_BALANCE' 
+          }));
+          return; // ⚠️ Request still in pendingRequests - other player might fail too
         }
 
         // Validate opponent balance
@@ -120,13 +125,26 @@ export const handleGameRequestAccepted = async ({
         if (opponentBalance < totalRequired) {
           const fromPlayer = clients.get(userId);
           const toPlayer = clients.get(opponentId);
-          if (toPlayer) toPlayer.ws.send(JSON.stringify({ type: 'ERRO', message: `Insufficient balance.`, code: 'INSUFFICIENT_BALANCE_OPPONENT' }));
-          if (fromPlayer) fromPlayer.ws.send(JSON.stringify({ type: 'ERRO', message: 'Opponent has insufficient balance', code: 'OPPONENT_INSUFFICIENT_BALANCE' }));
-          return;
+          if (toPlayer) toPlayer.ws.send(JSON.stringify({ 
+            type: 'ERRO', 
+            message: `Insufficient balance.`, 
+            code: 'INSUFFICIENT_BALANCE_OPPONENT' 
+          }));
+          if (fromPlayer) fromPlayer.ws.send(JSON.stringify({ 
+            type: 'ERRO', 
+            message: 'Opponent has insufficient balance', 
+            code: 'OPPONENT_INSUFFICIENT_BALANCE' 
+          }));
+          return; // ⚠️ Request still in pendingRequests
         }
     } else {
-        console.log(`[GAME_ACCEPT] 🔄 Tournament Continuation detected. Bypassing balance check for ${userId} vs ${opponentId}`);
+        console.log(`[GAME_ACCEPT] ✅ Skipping balance check (Tournament Continuation) for ${userId} vs ${opponentId}`);
     }
+
+    // ==========================================
+    // ✅ ALL VALIDATION PASSED - DELETE REQUEST NOW
+    // ==========================================
+    pendingRequests.delete(requestId);
 
     // ==========================================
     // CHECK EXISTING GAMES
@@ -135,12 +153,14 @@ export const handleGameRequestAccepted = async ({
     const opponentCurrentGameId = playerGameMap.get(opponentId);
 
     if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
-      // Logic to queue request if players are busy (omitted for brevity, assume handled or just force start)
       // For continuation, we usually force start as the previous game just ended.
     } else {
       if (userCurrentGameId || opponentCurrentGameId) {
         console.error(`[GAME_ACCEPT] ❌ Normal Game blocked: One player already busy.`);
-        ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Player busy' }));
+        ws.send(JSON.stringify({ 
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
+          message: 'Player busy' 
+        }));
         return;
       }
     }
@@ -151,8 +171,6 @@ export const handleGameRequestAccepted = async ({
     const fromPlayer = clients.get(userId);
     const toPlayer = clients.get(opponentId);
 
-    // Proceed if at least one socket is connected or it's an AI game
-    
     const { gameState } = await initializeDeck({
       user: { ...dbUser, _id: dbUserId }, 
       opponent: { ...dbOpponent, _id: dbOpponentId },
@@ -160,7 +178,7 @@ export const handleGameRequestAccepted = async ({
       gameType,
       tournamentId: request.tournamentId,
       models: ws.db,
-      isContinuation: isContinuation // Pass this down to prevent charging wallet
+      skipWalletCharge: skipBalanceCheck // ✅ Pass flag to prevent charging wallet
     });
 
     playerGameMap.set(dbUserId, gameState.gameId);
@@ -203,10 +221,13 @@ export const handleGameRequestAccepted = async ({
         ),
       ]);
 
-      console.log(`[GAME_ACCEPT] Tournament ${request.tournamentId} - Next Round Started`);
+      console.log(`[GAME_ACCEPT] ✅ Tournament ${request.tournamentId} - Next Round Started`);
     }
   } catch (error) {
     console.error(`[GAME_ACCEPT] 💥 CRITICAL ERROR:`, error);
-    ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Server error processing acceptance' }));
+    ws.send(JSON.stringify({ 
+      type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
+      message: 'Server error processing acceptance' 
+    }));
   }
 };
