@@ -544,7 +544,7 @@ export const createUser = async (req, res) => {
 export const getUser = async (req: Request, res: Response) => {
   // Allow 'device_login' as a placeholder to skip ID check and go straight to deviceId logic
   let id = req.params.id || req.user?._id;
-  
+   
   if (!req.db) {
     console.error("❌ Critical: req.db is undefined in getUser.");
     return res.status(500).json({ message: "Internal Server Error: DB Context missing" });
@@ -685,6 +685,54 @@ export const updateUser = async (req, res) => {
   try {
     const deviceId = req.headers['x-device-id'] || updateData.deviceId || null;
 
+    // --- NEW VALIDATION START: Check if user exists first ---
+    const currentUser = await User.findById(id);
+    if (!currentUser) return res.status(404).json({ message: 'User not found' });
+
+    // --- SECURITY: PREVENT SENSITIVE FIELD UPDATES ---
+    // Users cannot update their own points, balance, or position/rank
+    delete updateData.points;
+    delete updateData.balance;
+    delete updateData.position;
+    // ------------------------------------------------
+
+    // --- VALIDATION: Username Restrictions ---
+    if (updateData.username && updateData.username !== currentUser.username) {
+        
+        // 1. Time Restriction (24 Hours)
+        const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+        const timeDiff = new Date() - new Date(currentUser.createdAt);
+        
+        if (timeDiff > ONE_DAY_MS) {
+            return res.status(403).json({ 
+                success: false, 
+                message: 'Username can only be changed within 24 hours of account creation.' 
+            });
+        }
+
+        // 2. Blacklist / Sanitization
+        const lowerUsername = updateData.username.toLowerCase();
+        
+        // Comprehensive list of English and Luganda abusive words
+        const blacklistedWords = [
+            // English Common
+            'fuck', 'shit', 'bitch', 'ass', 'dick', 'pussy', 'whore', 'cunt', 'nigger', 'bastard', 'sex', 'faggot',
+            // Luganda Common & Abusive
+            'mbolo', 'kuma', 'matako', 'nyoko', 'malaya', 'musilu', 'mbwa', 'kasiru', 'fala', 'zonto', 
+            'kibya', 'nguru', 'maana', 'jangu', 'senge', 'kiface', 'kike', 'musono', 'mizi'
+        ];
+
+        const containsAbusiveWord = blacklistedWords.some(word => lowerUsername.includes(word));
+        
+        if (containsAbusiveWord) {
+            return res.status(400).json({ 
+                success: false, 
+                message: 'Username contains restricted or inappropriate language.' 
+            });
+        }
+    }
+    // --- NEW VALIDATION END ---
+
     if (updateData.phoneNumber) {
       const existingUserWithPhone = await User.findOne({
         phoneNumber: updateData.phoneNumber,
@@ -713,6 +761,10 @@ export const updateUser = async (req, res) => {
       }
     }
 
+    // Ensure we don't accidentally update createdAt
+    delete updateData.createdAt;
+
+    // Use findByIdAndUpdate now that validation is passed
     let user = await User.findByIdAndUpdate(id, updateData, { new: true });
 
     if (!user) return res.status(404).json({ message: 'User not found' });
