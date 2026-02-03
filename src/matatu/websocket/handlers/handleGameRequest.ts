@@ -323,6 +323,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
 
   // 5. Mutual Request Check (Auto-Accept)
+  // This must run BEFORE the pending check to allow matching logic to work
   let existingRequest = null;
 
   const currentTournamentId =
@@ -369,10 +370,61 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  // 6. Create New Request
+  // 6. Check for Pending Requests (Blocking)
+  // If we haven't found a mutual match, we strictly check if either player is already busy with another request.
+  
+  // First, clean up any expired ones so we don't block valid requests due to stale data
   cleanupStaleRequests(userId);
   cleanupStaleRequests(opponentId);
 
+  let userHasPending = false;
+  let opponentHasPending = false;
+
+  for (const [reqId, request] of pendingRequests.entries()) {
+    const rUserId = String(request.user._id);
+    const rOpponentId = String(request.opponent._id);
+
+    // Check if I am involved in another request (as Sender or Receiver)
+    if (rUserId === userId || rOpponentId === userId) {
+      userHasPending = true;
+    }
+    // Check if Opponent is involved in another request (as Sender or Receiver)
+    if (rUserId === opponentId || rOpponentId === opponentId) {
+      opponentHasPending = true;
+    }
+  }
+
+  if (userHasPending) {
+    ws.send(
+      JSON.stringify({
+        type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+        message: 'You already have a pending game request. Please wait or cancel it.',
+        reason: 'USER_HAS_PENDING_REQUEST',
+        to: opponentId,
+        from: userId,
+        gameType,
+        tournamentId,
+      }),
+    );
+    return;
+  }
+
+  if (opponentHasPending) {
+    ws.send(
+      JSON.stringify({
+        type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+        message: 'Your opponent has a pending game request.',
+        reason: 'OPPONENT_HAS_PENDING_REQUEST',
+        to: opponentId,
+        from: userId,
+        gameType,
+        tournamentId,
+      }),
+    );
+    return;
+  }
+
+  // 7. Create New Request
   const toPlayer = clients.get(opponentId);
   const requestId = generateId();
 

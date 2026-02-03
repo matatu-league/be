@@ -325,14 +325,14 @@ export const ensureTrialBattle = async (TournamentModel: Model<any>) => {
     }
 
     const trialBattle = await TournamentModel.create({
-      grandPrize: { type: 'coins', value: 0 }, // This will now work with the updated PRIZE_CONFIG
+      grandPrize: { type: 'coins', value: 0 }, 
       name: 'TRIAL BATTLE',
       type: 'public',
       userId: '6944525e50d05ed4a9bf9d8a', 
       allowedUsers: [],
-      levels: 1,
-      levelNames: ['Stage 1'],
-      matchFormat: 3, // Changed to 1 to match the trial tier format
+      // UPDATED: Use list of objects for levels instead of number + levelNames
+      levels: [{ name: 'Stage 1', coins: 0, points: 0 }],
+      matchFormat: 3, 
       status: 'active',
       // stake will be auto-populated by the pre-save hook
     });
@@ -357,10 +357,10 @@ export const ensurePublicTournament = async (TournamentModel: Model<any>) => {
         name: 'Global Championship',
         type: 'public',
         status: 'active',
-        levels: 7,
-        matchFormat: 3, // Make sure this matches a format in PRIZE_CONFIG for amount 1000
-        grandPrize: { type: 'coins', value: 1000 },
-        // stake will be auto-populated: { charge: 75, amount: 1000, points: 9 }
+        // UPDATED: Removed 'levels: 7' to let the Schema default (7 levels) kick in. 
+        // Providing 7 as a number would fail validation against the array type.
+        matchFormat: 3,
+        amount: 5000, // Use virtual setter - this sets grandPrize.value to 2000 automatically
       });
     }
     return publicTournament;
@@ -440,9 +440,10 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
   try {
     const cleanedUser = await cleanupInvalidTournamentProgress(user, UserModel, TournamentModel);
 
+    // UPDATED: levelNames field is gone from schema, removed from selection
     const userWithTournaments = await UserModel.findById(cleanedUser._id).populate(
       'tournamentProgress.tournamentId',
-      'name type levels grandPrize status allowedUsers matchFormat stake levelNames',
+      'name type levels grandPrize status allowedUsers matchFormat stake',
     );
 
     if (!userWithTournaments || !userWithTournaments.tournamentProgress) {
@@ -453,7 +454,10 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
       .filter((progress) => progress.tournamentId)
       .map((progress) => {
         const tournament = progress.tournamentId;
-        const levelNames = tournament.levelNames || [];
+        
+        // UPDATED: Handle new levels array structure
+        const levels = tournament.levels || [];
+        const levelNames = levels.map((l: any) => l.name);
 
         return {
           grandPrize: tournament.grandPrize,
@@ -463,7 +467,8 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
           allowedUsers: tournament.allowedUsers || [],
           levels: progress.levels || [],
           levelNames: levelNames,
-          tournamentCount: tournament.levels,
+          // UPDATED: Get length of levels array
+          tournamentCount: levels.length, 
           matchFormat: tournament.matchFormat || 3,
           stake: tournament.stake,
           status: tournament.status,

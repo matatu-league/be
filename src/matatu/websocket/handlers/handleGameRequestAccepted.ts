@@ -80,6 +80,41 @@ export const handleGameRequestAccepted = async ({
     const opponentId = String(opponent._id);
 
     // ==========================================
+    // ✅ NEW: STRICT ACTIVE GAME CHECK (BEFORE DB)
+    // ==========================================
+    const userActiveGameId = playerGameMap.get(userId);
+    const opponentActiveGameId = playerGameMap.get(opponentId);
+
+    // Helper to verify if game actually exists in state (not stale)
+    const isPlayerInActiveGame = (pid: string, gid: string | undefined) => {
+        if (!gid) return false;
+        const game = gameStates.get(gid);
+        if (!game) {
+            // Cleanup stale mapping
+            playerGameMap.delete(pid);
+            return false;
+        }
+        return true;
+    };
+
+    if (isPlayerInActiveGame(userId, userActiveGameId) || isPlayerInActiveGame(opponentId, opponentActiveGameId)) {
+        console.error(`[GAME_ACCEPT] ❌ Blocked: One player is already in an active game.`);
+        
+        // Remove this request as it cannot be fulfilled
+        pendingRequests.delete(requestId);
+
+        ws.send(JSON.stringify({ 
+            type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
+            message: 'You or your opponent are already in an active game.',
+            reason: 'PLAYER_BUSY'
+        }));
+        
+        // Notify opponent if possible? 
+        // For now, just stopping the accept flow is sufficient.
+        return;
+    }
+
+    // ==========================================
     // CRITICAL: BALANCE CHECK
     // ==========================================
     
@@ -147,25 +182,6 @@ export const handleGameRequestAccepted = async ({
     pendingRequests.delete(requestId);
 
     // ==========================================
-    // CHECK EXISTING GAMES
-    // ==========================================
-    const userCurrentGameId = playerGameMap.get(userId);
-    const opponentCurrentGameId = playerGameMap.get(opponentId);
-
-    if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
-      // For continuation, we usually force start as the previous game just ended.
-    } else {
-      if (userCurrentGameId || opponentCurrentGameId) {
-        console.error(`[GAME_ACCEPT] ❌ Normal Game blocked: One player already busy.`);
-        ws.send(JSON.stringify({ 
-          type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
-          message: 'Player busy' 
-        }));
-        return;
-      }
-    }
-
-    // ==========================================
     // INITIALIZE GAME
     // ==========================================
     const fromPlayer = clients.get(userId);
@@ -187,6 +203,29 @@ export const handleGameRequestAccepted = async ({
 
     if (fromPlayer) fromPlayer.inGame = true;
     if (toPlayer) toPlayer.inGame = true;
+
+    // ==========================================
+    // ✅ CLEANUP: DELETE ALL OTHER PENDING REQUESTS
+    // ==========================================
+    // Now that they are in a game, they cannot accept/send other requests.
+    let cleanedRequests = 0;
+    for (const [reqId, req] of pendingRequests.entries()) {
+        const rUserId = String(req.user._id);
+        const rOpponentId = String(req.opponent._id);
+
+        // Check if either player in the NEW game is involved in this pending request
+        const involvesUser = rUserId === userId || rOpponentId === userId;
+        const involvesOpponent = rUserId === opponentId || rOpponentId === opponentId;
+
+        if (involvesUser || involvesOpponent) {
+            if (req.timeout) {
+                clearTimeout(req.timeout);
+            }
+            pendingRequests.delete(reqId);
+            cleanedRequests++;
+        }
+    }
+    console.log(`[GAME_ACCEPT] 🧹 Cleaned ${cleanedRequests} other pending requests for users ${userId} and ${opponentId}`);
     
     broadcastOnlineUsers();
 

@@ -21,6 +21,7 @@ const TOURNAMENT_PRIZE_MULTIPLIER = 2;
 const tournamentSchema = new mongoose.Schema(
   {
     type: { type: String, enum: ['public', 'private'], default: 'public' },
+    name: { type: String, default: 'Battle' },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -34,18 +35,27 @@ const tournamentSchema = new mongoose.Schema(
       index: true,
       uppercase: true,
     },
+    // REFACTORED: Levels is now a list of objects
     levels: {
-      type: Number,
-      default: 7,
-      min: 1,
-      max: levelNameOptions.length,
-    },
-    levelNames: {
-      type: [String],
-      default: function () {
-        const numLevels = this.levels || 7;
-        return levelNameOptions.slice(0, numLevels);
+      type: [
+        {
+          name: { type: String, required: true },
+          coins: { type: Number, default: 0, min: 0 },
+          points: { type: Number, default: 0, min: 0 }
+        }
+      ],
+      // Default populates the standard 7 levels with 0 rewards if not provided
+      default: function() {
+        return levelNameOptions.map(name => ({
+          name,
+          coins: 0,
+          points: 0
+        }));
       },
+      validate: [
+        (val: any[]) => val.length >= 1 && val.length <= levelNameOptions.length,
+        `Levels must be between 1 and ${levelNameOptions.length}`
+      ]
     },
     matchFormat: {
       type: Number,
@@ -53,14 +63,12 @@ const tournamentSchema = new mongoose.Schema(
       default: 3,
       required: true,
     },
-    // Stores the "Total Prize Amount"
+    // Stores the "Total Prize Amount" (Grand Prize for the winner)
     grandPrize: {
       type: { type: String, enum: ['coins', 'points', 'item'], required: true },
       value: { 
         type: Number, 
         required: true
-        // Removed inline validation here to handle "smart correction" in pre-validate hook
-        // This prevents the schema from rejecting '1000' before we can fix it to '2000'
       },
       points: { type: Number, default: 0 } 
     },
@@ -98,7 +106,6 @@ const tournamentSchema = new mongoose.Schema(
 );
 
 // --- 1. INPUT HANDLER (Virtual Setter) ---
-// Takes Base Amount (e.g. 1000) -> Sets Grand Prize to Multiplied Amount (2000)
 tournamentSchema.virtual('amount')
   .set(function(value: number) {
     this.grandPrize = {
@@ -118,6 +125,11 @@ tournamentSchema.virtual('totalPrize').get(function() {
   };
 });
 
+// Helper virtual to get the numeric count of levels (for backward compatibility)
+tournamentSchema.virtual('levelCount').get(function() {
+  return this.levels ? this.levels.length : 0;
+});
+
 // --- 3. STAKE & PRIZE CONFIGURATION ---
 tournamentSchema.pre('validate', function (next) {
   if (this.grandPrize?.value) {
@@ -126,13 +138,9 @@ tournamentSchema.pre('validate', function (next) {
     const format = this.matchFormat;
 
     // --- SMART CORRECTION START ---
-    // If the calculated base (e.g. 500) is invalid, BUT the raw value (e.g. 1000) IS valid...
-    // It implies the caller passed the Base Amount directly into the value field without multiplying.
     if (!findPrizeTier(baseValue) && findPrizeTier(totalPrizeValue)) {
-      // Auto-correct: Apply the multiplier now
       totalPrizeValue = totalPrizeValue * TOURNAMENT_PRIZE_MULTIPLIER;
       this.grandPrize.value = totalPrizeValue;
-      // Recalculate base
       baseValue = totalPrizeValue / TOURNAMENT_PRIZE_MULTIPLIER;
     }
     // --- SMART CORRECTION END ---
@@ -161,8 +169,9 @@ tournamentSchema.pre('validate', function (next) {
 });
 
 // --- 4. INVITE CODES ---
-async function generateInvitationCode(levels: number, TournamentModel: mongoose.Model<any>) {
-  const prefix = levels === 1 ? 'B' : 'T'; 
+// Refactored to accept numLevels explicitly
+async function generateInvitationCode(numLevels: number, TournamentModel: mongoose.Model<any>) {
+  const prefix = numLevels === 1 ? 'B' : 'T'; 
   const friendlyCodes = [];
   for (let i = 1; i <= 9; i++) friendlyCodes.push(`${prefix}${i}00`); 
   
@@ -183,12 +192,11 @@ async function generateInvitationCode(levels: number, TournamentModel: mongoose.
 }
 
 tournamentSchema.pre('save', async function (next) {
-  if (this.isModified('levels') || this.isNew) {
-    this.levelNames = levelNameOptions.slice(0, this.levels);
-  }
+  // Logic for updating levelNames is removed as names are now embedded in the 'levels' array
 
   if (this.type === 'private' && !this.invitationCode) {
-    const code = await generateInvitationCode(this.levels, this.constructor as mongoose.Model<any>);
+    // Pass the length of the levels array
+    const code = await generateInvitationCode(this.levels.length, this.constructor as mongoose.Model<any>);
     if (!code) return next(new Error('Failed to generate unique invitation code'));
     this.invitationCode = code;
   }
