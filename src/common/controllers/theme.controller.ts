@@ -8,69 +8,64 @@ interface AuthRequest extends Request {
     _id: string;
     [key: string]: any;
   };
+  db?: {
+    User: Model<any>;
+    Theme: Model<any>;
+  };
 }
 
+/**
+ * Purchase a theme
+ * 1. Checks if theme exists in global Theme collection
+ * 2. Checks if user already owns it in user.ownedThemeIds
+ * 3. Deducts balance and adds to owned list
+ */
 export const purchaseTheme = async (req: AuthRequest, res: Response) => {
-  // ✅ FIX: Extract User model from request context
   if (!req.db) {
     return res.status(500).json({ error: 'Internal Server Error: DB Context missing' });
   }
-  const { User } = req.db;
+  const { User, Theme } = req.db;
 
   try {
     const { themeId, _id } = req.body;
 
-    if (!_id) {
-      return res.status(401).json({ error: 'Unauthorized' });
+    if (!_id) return res.status(401).json({ error: 'Unauthorized' });
+    if (!themeId) return res.status(400).json({ error: 'Theme ID is required' });
+
+    // 1. Find the theme globally to get price and status
+    const theme = await Theme.findOne({ id: themeId, isActive: true });
+    if (!theme) {
+      return res.status(404).json({ error: 'Theme not found or inactive' });
     }
 
-    if (!themeId) {
-      return res.status(400).json({ error: 'Theme name is required' });
-    }
-
-    const user = await User.findOne({ _id });
-
+    // 2. Find the user
+    const user = await User.findById(_id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Find the theme by id
-    const themeIndex = user.themes.findIndex((t) => t.id === themeId);
-
-    if (themeIndex === -1) {
-      return res.status(404).json({ error: 'Theme not found' });
-    }
-
-    // Check if already purchased
-    if (user.themes[themeIndex].purchased) {
+    // 3. Check if already owned
+    if (user.ownedThemeIds.includes(themeId)) {
       return res.status(400).json({ error: 'Theme already purchased' });
     }
 
-    // FIRST: Deactivate all themes to ensure only one is active
-    user.themes.forEach((theme) => {
-      theme.active = false;
-    });
-
-    // Purchase and activate the theme
-    user.themes[themeIndex].purchased = true;
-    user.themes[themeIndex].active = true;
-    const price = user.themes[themeIndex].price || 0;
-
-    if (price && user.balance < price) {
+    // 4. Check balance
+    if (user.balance < theme.price) {
       return res.status(400).json({ error: 'Insufficient balance' });
     }
 
-    // Deduct balance if price is provided
-    if (price) {
-      user.balance -= price;
-    }
+    // 5. Execute transaction logic
+    user.balance -= theme.price;
+    user.ownedThemeIds.push(themeId);
+    user.activeThemeId = themeId; // Automatically activate on purchase
 
     await user.save();
 
     return res.status(200).json({
       success: true,
       message: 'Theme purchased and activated successfully',
-      theme: user.themes[themeIndex],
+      activeThemeId: user.activeThemeId,
+      ownedThemeIds: user.ownedThemeIds,
       balance: user.balance,
     });
   } catch (error) {
@@ -79,8 +74,12 @@ export const purchaseTheme = async (req: AuthRequest, res: Response) => {
   }
 };
 
+/**
+ * Switch active theme
+ * 1. Verifies the user owns the theme
+ * 2. Updates user.activeThemeId
+ */
 export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
-  // ✅ FIX: Extract User model from request context
   if (!req.db) {
     return res.status(500).json({ error: 'Internal Server Error: DB Context missing' });
   }
@@ -90,59 +89,34 @@ export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
     const _id = req.params._id;
     const { themeId } = req.body;
 
-    if (!_id) {
-      return res.status(401).json({ error: 'Unauthorized' });
-    }
+    if (!_id) return res.status(401).json({ error: 'Unauthorized' });
+    if (!themeId) return res.status(400).json({ error: 'Theme ID is required' });
 
-    if (!themeId) {
-      return res.status(400).json({ error: 'Theme name is required' });
-    }
-
-    const user = await User.findOne({ _id });
-
+    const user = await User.findById(_id);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Find the theme by id
-    const themeIndex = user.themes.findIndex((t) => t.id === themeId);
-
-    if (themeIndex === -1) {
-      return res.status(404).json({ error: 'Theme not found' });
-    }
-
-    // Check if theme is purchased
-    if (!user.themes[themeIndex].purchased) {
+    // Check if theme is owned
+    if (!user.ownedThemeIds.includes(themeId)) {
       return res.status(403).json({
-        error: 'Theme not purchased. Please purchase it first.',
+        error: 'Theme not owned. Please purchase it first.',
       });
     }
 
-    // FIRST: Deactivate all themes to ensure only one is active
-    // Do this BEFORE checking if theme is already active
-    const wasActive = user.themes[themeIndex].active;
-
-    user.themes.forEach((theme) => {
-      theme.active = false;
-    });
-
-    // Check if theme was already active (after ensuring data integrity)
-    if (wasActive) {
-      // Reactivate it since we just deactivated everything
-      user.themes[themeIndex].active = true;
-      await user.save();
+    // Check if already active
+    if (user.activeThemeId === themeId) {
       return res.status(400).json({ error: 'Theme is already active' });
     }
 
-    // Activate the selected theme
-    user.themes[themeIndex].active = true;
-
+    // Update active theme
+    user.activeThemeId = themeId;
     await user.save();
 
     return res.status(200).json({
       success: true,
       message: 'Theme switched successfully',
-      theme: user.themes[themeIndex],
+      activeThemeId: user.activeThemeId,
     });
   } catch (error) {
     console.error('Error switching theme:', error);
@@ -150,99 +124,49 @@ export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
   }
 };
 
-
 /**
  * Helper function to purchase a theme programmatically
- * ✅ UPDATED: Requires UserModel injection
  */
 export const purchaseThemeHelper = async (
   _id: string,
   themeId: string,
-  price: number | undefined,
-  UserModel: Model<any>
+  UserModel: Model<any>,
+  ThemeModel: Model<any>
 ) => {
-  const user = await UserModel.findOne({ _id });
+  const [user, theme] = await Promise.all([
+    UserModel.findById(_id),
+    ThemeModel.findOne({ id: themeId, isActive: true })
+  ]);
 
-  if (!user) {
-    return;
-  }
+  if (!user) throw new Error('User not found');
+  if (!theme) throw new Error('Theme not found or inactive');
+  if (user.ownedThemeIds.includes(themeId)) throw new Error('Theme already owned');
+  if (user.balance < theme.price) throw new Error('Insufficient balance');
 
-  const themeIndex = user.themes.findIndex((t) => t.id === themeId);
-
-  if (themeIndex === -1) {
-    throw new Error('Theme not found');
-  }
-
-  if (user.themes[themeIndex].purchased) {
-    throw new Error('Theme already purchased');
-  }
-
-  if (price && user.balance < price) {
-    throw new Error('Insufficient balance');
-  }
-
-  // FIRST: Deactivate all themes to ensure only one is active
-  user.themes.forEach((theme) => {
-    theme.active = false;
-  });
-
-  // Purchase and activate
-  user.themes[themeIndex].purchased = true;
-  user.themes[themeIndex].active = true;
-
-  if (price) {
-    user.balance -= price;
-  }
+  user.balance -= theme.price;
+  user.ownedThemeIds.push(themeId);
+  user.activeThemeId = themeId;
 
   await user.save();
-
-  return user.themes[themeIndex];
+  return { activeThemeId: user.activeThemeId, balance: user.balance };
 };
 
 /**
  * Helper function to switch active theme programmatically
- * ✅ UPDATED: Requires UserModel injection
  */
 export const switchThemeHelper = async (
   _id: string,
   themeId: string,
   UserModel: Model<any>
 ) => {
-  const user = await UserModel.findOne({ _id });
+  const user = await UserModel.findById(_id);
 
-  if (!user) {
-    throw new Error('User not found');
-  }
+  if (!user) throw new Error('User not found');
+  if (!user.ownedThemeIds.includes(themeId)) throw new Error('Theme not owned');
+  if (user.activeThemeId === themeId) throw new Error('Theme is already active');
 
-  const themeIndex = user.themes.findIndex((t) => t.id === themeId);
-
-  if (themeIndex === -1) {
-    throw new Error('Theme not found');
-  }
-
-  if (!user.themes[themeIndex].purchased) {
-    throw new Error('Theme not purchased');
-  }
-
-  // FIRST: Check if already active before deactivating
-  const wasActive = user.themes[themeIndex].active;
-
-  // Deactivate all themes to ensure only one is active
-  user.themes.forEach((theme) => {
-    theme.active = false;
-  });
-
-  if (wasActive) {
-    // Reactivate it since we just deactivated everything
-    user.themes[themeIndex].active = true;
-    await user.save();
-    throw new Error('Theme is already active');
-  }
-
-  // Activate selected theme
-  user.themes[themeIndex].active = true;
-
+  user.activeThemeId = themeId;
   await user.save();
 
-  return user.themes[themeIndex];
+  return user.activeThemeId;
 };

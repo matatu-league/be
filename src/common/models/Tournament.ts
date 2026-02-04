@@ -6,8 +6,8 @@ import {
 } from '../constants/prizeConfig';
 
 const levelNameOptions = [
-  'Stage 1',
-  'Stage 2',
+  'Level 1',
+  'Level 2',
   'Round of 32',
   'Round of 16',
   'Quarter Finals',
@@ -44,13 +44,13 @@ const tournamentSchema = new mongoose.Schema(
           points: { type: Number, default: 0, min: 0 }
         }
       ],
-      // Default populates the standard 7 levels with 0 rewards if not provided
+      // ✅ UPDATED: Now defaults to exactly 1 level named "Level 1"
       default: function() {
-        return levelNameOptions.map(name => ({
-          name,
+        return [{
+          name: 'Level 1',
           coins: 0,
           points: 0
-        }));
+        }];
       },
       validate: [
         (val: any[]) => val.length >= 1 && val.length <= levelNameOptions.length,
@@ -130,6 +130,20 @@ tournamentSchema.virtual('levelCount').get(function() {
   return this.levels ? this.levels.length : 0;
 });
 
+// --- 🔧 FIX: Pre-validate hook to ensure levels always has proper defaults ---
+tournamentSchema.pre('validate', function (next) {
+  // ✅ Ensure levels exists and has proper structure BEFORE validation runs
+  if (!this.levels || this.levels.length === 0 || !this.levels[0].name) {
+    this.levels = [{
+      name: 'Level 1',
+      coins: 0,
+      points: 0
+    }];
+  }
+  
+  next();
+});
+
 // --- 3. STAKE & PRIZE CONFIGURATION ---
 tournamentSchema.pre('validate', function (next) {
   if (this.grandPrize?.value) {
@@ -169,7 +183,6 @@ tournamentSchema.pre('validate', function (next) {
 });
 
 // --- 4. INVITE CODES ---
-// Refactored to accept numLevels explicitly
 async function generateInvitationCode(numLevels: number, TournamentModel: mongoose.Model<any>) {
   const prefix = numLevels === 1 ? 'B' : 'T'; 
   const friendlyCodes = [];
@@ -192,10 +205,7 @@ async function generateInvitationCode(numLevels: number, TournamentModel: mongoo
 }
 
 tournamentSchema.pre('save', async function (next) {
-  // Logic for updating levelNames is removed as names are now embedded in the 'levels' array
-
   if (this.type === 'private' && !this.invitationCode) {
-    // Pass the length of the levels array
     const code = await generateInvitationCode(this.levels.length, this.constructor as mongoose.Model<any>);
     if (!code) return next(new Error('Failed to generate unique invitation code'));
     this.invitationCode = code;

@@ -1,8 +1,7 @@
-// Import your state and broadcast function
-// ⚠️ ADJUST THESE PATHS to match your project structure
-
+// @ts-nocheck
 import { broadcastOnlineUsers } from '@matatu/websocket/handlers/broadcastOnlineUsers';
 import { clients } from '@matatu/websocket/state';
+import { levelNameOptions } from '../models/Tournament';
 
 // --- PRIZE CONFIGURATION ---
 const PRIZE_CONFIG = {
@@ -87,7 +86,7 @@ const calculatePrizeConfig = (amount, matchFormat) => {
     },
     grandPrize: {
       type: 'coins',
-      value: amount, // Base amount (2000)
+      value: amount * tier.multiplier,
     },
   };
 };
@@ -95,15 +94,10 @@ const calculatePrizeConfig = (amount, matchFormat) => {
 // --- HELPER: UPDATE STATE & BROADCAST ---
 const updateClientBattleState = (userId, battleData) => {
   try {
-    // Ensure userId is a string for Map lookup
     const idStr = userId.toString();
     const client = clients.get(idStr);
-
     if (client) {
-      // Update the user's local state
       client.myBattle = battleData;
-      
-      // Trigger the broadcast to all connected clients
       broadcastOnlineUsers();
     }
   } catch (error) {
@@ -113,20 +107,21 @@ const updateClientBattleState = (userId, battleData) => {
 
 // --- CONTROLLER FUNCTIONS ---
 
+/**
+ * Creates a Tournament/Battle
+ * Consumes: { amount: 1000, matchFormat: 5, userId: "..." }
+ */
 export const createTournament = async (req, res) => {
   try {
     const { userId, type = 'public', amount, matchFormat, ...rest } = req.body;
     const { Tournament } = req.db;
 
-    if (!userId) return res.status(400).json({ error: 'Creator ID is required' });
+    // 1. Validations
+    if (!userId) return res.status(400).json({ error: 'Creator ID (userId) is required' });
     if (!amount) return res.status(400).json({ error: 'Amount is required' });
     if (!matchFormat) return res.status(400).json({ error: 'Match format is required' });
 
-    if (type !== 'public') {
-      return res.status(400).json({ error: 'Only public tournaments are allowed currently.' });
-    }
-
-    // Calculate Config
+    // 2. Pricing Calculation
     let prizeConfig;
     try {
       prizeConfig = calculatePrizeConfig(amount, matchFormat);
@@ -134,30 +129,63 @@ export const createTournament = async (req, res) => {
       return res.status(400).json({ error: err.message });
     }
 
-    // Check existing
+    // 3. Collision Check
     const existingTournament = await Tournament.findOne({
       userId,
       status: { $in: ['active', 'upcoming'] },
     });
-
     if (existingTournament) {
-      return res.status(400).json({
-        error: 'You already have an active tournament. Only one tournament is allowed per user.',
-      });
+      return res.status(400).json({ error: 'You already have an active tournament/battle.' });
     }
 
-    const levels = rest.levels || 1;
-    const isBattle = levels === 1;
+    // 4. ✅ IMPROVED LEVEL LOGIC: Always ensure proper level structure
+    let constructedLevels = [];
+    const rawLevels = rest.levels;
 
+    // If levels is missing, null, undefined, 0, or an empty array, default to "Level 1"
+    if (!rawLevels || rawLevels === 0 || (Array.isArray(rawLevels) && rawLevels.length === 0)) {
+      constructedLevels = [{ 
+        name: 'Level 1', 
+        coins: 0, 
+        points: 0 
+      }];
+    } 
+    // If levels is a number, create that many levels
+    else if (typeof rawLevels === 'number' && rawLevels > 0) {
+      for (let i = 0; i < rawLevels; i++) {
+        constructedLevels.push({
+          name: levelNameOptions[i] || `Level ${i + 1}`,
+          coins: 0,
+          points: 0
+        });
+      }
+    } 
+    // If levels is an array, validate and ensure each has a name
+    else if (Array.isArray(rawLevels) && rawLevels.length > 0) {
+      constructedLevels = rawLevels.map((l, idx) => ({
+        name: l?.name || levelNameOptions[idx] || `Level ${idx + 1}`,
+        coins: l?.coins || 0,
+        points: l?.points || 0
+      }));
+    }
+    // Fallback to default if something unexpected was passed
+    else {
+      constructedLevels = [{ 
+        name: 'Level 1', 
+        coins: 0, 
+        points: 0 
+      }];
+    }
+
+    // 5. Build Final Object
     const battleData = {
-      ...rest,
+      name: rest.name || 'Battle',
       userId,
-      type: 'public',
-      levels,
-      matchFormat,
+      type,
+      levels: constructedLevels,
+      matchFormat: parseInt(matchFormat),
       stake: prizeConfig.stake,
       grandPrize: prizeConfig.grandPrize,
-      levelNames: isBattle ? ['Battle'] : rest.levelNames,
       playersProgress: [
         {
           playerId: userId,
@@ -170,7 +198,7 @@ export const createTournament = async (req, res) => {
 
     const battle = await Tournament.create(battleData);
 
-    // Fetch full object
+    // 6. Aggregate for full creator details & Broadcast
     const battles = await Tournament.aggregate([
       { $match: { _id: battle._id } },
       {
@@ -187,9 +215,8 @@ export const createTournament = async (req, res) => {
           userId: {
             _id: '$user._id',
             username: '$user.username',
-            email: '$user.email',
-            balance: '$user.balance',
-            amount: '$user.amount',
+            photoURL: '$user.photoURL',
+            avatar: '$user.avatar'
           },
         },
       },
@@ -197,16 +224,11 @@ export const createTournament = async (req, res) => {
     ]);
 
     const createdBattle = battles[0];
-
-    // ✅ UPDATE STATE & BROADCAST
     updateClientBattleState(userId, createdBattle);
 
     res.status(201).json(createdBattle);
   } catch (err) {
-    if (err.code === 11000) {
-      if (err.keyPattern?.name) return res.status(400).json({ error: 'Name exists' });
-      if (err.keyPattern?.invitationCode) return res.status(400).json({ error: 'Code collision' });
-    }
+    console.error('Create Tournament Error:', err);
     res.status(400).json({ error: err.message });
   }
 };
@@ -220,62 +242,62 @@ export const updateTournament = async (req, res) => {
     const tournament = await Tournament.findById(id);
     if (!tournament) return res.status(404).json({ error: 'Tournament not found' });
 
-    // Safety Checks
-    const hasActivePlayers = tournament.playersProgress.length > 1;
-    const restrictedFields = ['levels', 'matchFormat', 'type', 'stake', 'amount'];
+    if (tournament.playersProgress.length > 1) {
+      const restricted = ['levels', 'matchFormat', 'type', 'stake', 'amount'];
+      const isRestricted = restricted.some(f => updates[f] !== undefined);
+      if (isRestricted) return res.status(400).json({ error: 'Structure locked: players have joined.' });
+    }
 
-    if (hasActivePlayers) {
-      const isRestricted = restrictedFields.some(
-        (field) => updates[field] !== undefined && 
-        JSON.stringify(updates[field]) !== JSON.stringify(tournament[field])
-      );
-      if (isRestricted) {
-        return res.status(400).json({ error: 'Cannot modify structure after players joined' });
+    // ✅ Handle levels update with proper validation
+    if (updates.levels !== undefined) {
+      if (typeof updates.levels === 'number' && updates.levels > 0) {
+        const newLevels = [];
+        for (let i = 0; i < updates.levels; i++) {
+          newLevels.push({
+            name: levelNameOptions[i] || `Level ${i + 1}`,
+            coins: 0,
+            points: 0
+          });
+        }
+        updates.levels = newLevels;
+      } else if (Array.isArray(updates.levels) && updates.levels.length > 0) {
+        // Ensure each level has a name
+        updates.levels = updates.levels.map((l, idx) => ({
+          name: l?.name || levelNameOptions[idx] || `Level ${idx + 1}`,
+          coins: l?.coins || 0,
+          points: l?.points || 0
+        }));
+      } else {
+        // Default to Level 1 if invalid
+        updates.levels = [{
+          name: 'Level 1',
+          coins: 0,
+          points: 0
+        }];
       }
     }
 
-    if (updates.type && updates.type !== tournament.type) {
-      return res.status(400).json({ error: 'Cannot change tournament type' });
-    }
-
-    const protectedFields = ['invitationCode', 'playersProgress', 'userId', 'createdAt', 'stake', 'grandPrize'];
-    protectedFields.forEach((field) => delete updates[field]);
-
-    // Recalculate config
     if (updates.amount || updates.matchFormat) {
-      const newAmount = updates.amount || tournament.stake.amount;
-      const newMatchFormat = updates.matchFormat || tournament.matchFormat;
-
-      try {
-        const prizeConfig = calculatePrizeConfig(newAmount, newMatchFormat);
-        updates.stake = prizeConfig.stake;
-        updates.grandPrize = prizeConfig.grandPrize;
-      } catch (err) {
-        return res.status(400).json({ error: err.message });
-      }
+      const amt = updates.amount || tournament.stake.amount;
+      const fmt = updates.matchFormat || tournament.matchFormat;
+      const prizeConfig = calculatePrizeConfig(amt, fmt);
+      updates.stake = prizeConfig.stake;
+      updates.grandPrize = prizeConfig.grandPrize;
     }
 
-    // Apply updates
     Object.assign(tournament, updates);
     await tournament.save();
 
-    // ✅ UPDATE STATE & BROADCAST
-    // Passing tournament.userId because updates might not include userId in body
     updateClientBattleState(tournament.userId, tournament);
-
     res.json({ message: 'Updated successfully', tournament });
   } catch (err) {
-    if (err.name === 'ValidationError') {
-      return res.status(400).json({ error: 'Validation failed', details: err.message });
-    }
     res.status(400).json({ error: err.message });
   }
 };
 
-// ... (Rest of the controller functions: getTournament, getPlayerProgress, etc. remain unchanged)
 export const getTournament = async (req, res) => {
-  const { Tournament } = req.db;
   try {
+    const { Tournament } = req.db;
     const tournament = await Tournament.findById(req.params.id);
     if (!tournament) return res.status(404).json({ error: 'Tournament not found' });
     res.json(tournament);
@@ -293,7 +315,7 @@ export const getPlayerProgress = async (req, res) => {
     const progress = tournament.playersProgress.find(
       (p) => p.playerId.toString() === req.params.playerId
     );
-    if (!progress) return res.status(404).json({ error: 'Player not in tournament' });
+    if (!progress) return res.status(404).json({ error: 'Player progress not found' });
 
     res.json(progress);
   } catch (err) {
@@ -340,7 +362,7 @@ export const recordMatchResult = async (req, res) => {
     if (!player) return res.status(404).json({ error: 'Player not in tournament' });
 
     if (result === 'win') {
-      if (player.currentLevel >= tournament.levels) {
+      if (player.currentLevel >= tournament.levels.length) {
         player.status = 'completed';
       } else {
         player.currentLevel += 1;
@@ -369,19 +391,8 @@ export const joinTournament = async (req, res) => {
 
     if (!tournament) return res.status(404).json({ error: 'Tournament not found' });
 
-    if (tournament.type === 'private') {
-      const allowed = tournament.allowedUsers.map((u) => u.toString());
-      if (!allowed.includes(playerId)) {
-        return res.status(403).json({ error: 'Not invited to this private tournament' });
-      }
-    }
-
-    const alreadyJoined = tournament.playersProgress.some(
-      (p) => p.playerId.toString() === playerId
-    );
-    if (alreadyJoined) {
-      return res.status(400).json({ error: 'Player already in tournament' });
-    }
+    const alreadyJoined = tournament.playersProgress.some(p => p.playerId.toString() === playerId);
+    if (alreadyJoined) return res.status(400).json({ error: 'Player already in tournament' });
 
     tournament.playersProgress.push({
       playerId,
