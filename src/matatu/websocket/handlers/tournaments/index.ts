@@ -87,6 +87,44 @@ export const broadcastRequests = new Map<string, BroadcastRequest>();
 
 // --- HELPERS ---
 
+/**
+ * Checks if a player is strictly in an active game.
+ * Cleans up stale playerGameMap entries if the game no longer exists in state.
+ */
+const isPlayerBusy = (userId: string): boolean => {
+  if (!userId) return false;
+  
+  const gameId = playerGameMap.get(userId);
+  if (gameId) {
+    // Verify game actually exists in memory
+    const game = gameStates.get(gameId);
+    if (game) {
+      return true; // Truly busy
+    } else {
+      // Stale mapping found - cleanup
+      console.log(`[State] Cleaning up stale game mapping for user ${userId}`);
+      playerGameMap.delete(userId);
+      return false;
+    }
+  }
+  return false;
+};
+
+/**
+ * Checks if a player is involved in any pending game requests.
+ */
+const hasPendingRequests = (userId: string): boolean => {
+    for (const request of pendingRequests.values()) {
+        const uId = request.user?._id?.toString() || request.requester?._id?.toString();
+        const oId = request.opponent?._id?.toString();
+        
+        if (uId === userId || oId === userId) {
+            return true;
+        }
+    }
+    return false;
+};
+
 export const cancelBroadcast = (broadcastId: string, acceptedRequestId: string | null) => {
   const broadcast = broadcastRequests.get(broadcastId);
   if (!broadcast) return;
@@ -196,7 +234,10 @@ function validateUserEligibility(
     return { eligible: false, reason: `Insufficient balance. Need ${required}, have ${user.balance}`, userBalance: user.balance };
   }
 
-  if (playerGameMap.has(user._id)) return { eligible: false, reason: 'Already in a game', userBalance: user.balance };
+  // ✅ Use strict busy check
+  if (isPlayerBusy(user._id)) {
+      return { eligible: false, reason: 'Already in a game', userBalance: user.balance };
+  }
 
   if (tournament.type === 'private' && tournament.allowedUsers) {
     if (!tournament.allowedUsers.includes(user._id)) {
@@ -238,9 +279,10 @@ async function findTournamentOpponents(
     const requiredCredits = (stake.amount || 0) + (stake.charge || 0);
     
     // Default search for online users
+    // ✅ Filter using strict busy check to avoid stale states
     const onlineUserIds = Array.from(clients.keys());
     const candidates = onlineUserIds.filter(
-      (_id) => !playerGameMap.has(_id) && _id !== requestingUser._id,
+      (_id) => !isPlayerBusy(_id) && _id !== requestingUser._id,
     );
 
     let queryConditions: any = { 
@@ -443,6 +485,18 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     return sendError(ws, "Invalid request parameters");
   }
 
+  // ✅ 0. FAST CHECK: BLOCK IF IN ACTIVE GAME
+  if (isPlayerBusy(userId)) {
+      console.error(`[TOURNAMENT-DEBUG] ❌ Blocked: User ${userId} is in an active game`);
+      return sendError(ws, 'You are currently in an active game.');
+  }
+
+  // ✅ 0.1 FAST CHECK: BLOCK IF PENDING REQUESTS EXIST
+  if (hasPendingRequests(userId)) {
+      console.error(`[TOURNAMENT-DEBUG] ❌ Blocked: User ${userId} has pending requests`);
+      return sendError(ws, 'You have a pending game request. Please wait or cancel it.');
+  }
+
   try {
     // 1. Validate User
     const userWithData = await getUserWithTournamentData(userId, User);
@@ -515,7 +569,8 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
             }));
         }
         
-        if (playerGameMap.has(targetOpponentId)) {
+        // ✅ Check if opponent is busy using strict check
+        if (isPlayerBusy(targetOpponentId)) {
              return ws.send(JSON.stringify({
                 type: WebSocketMessageType.GAME_REQUEST_DECLINED,
                 data: { message: 'Opponent is busy in another game.', tournamentId, currentLevel },
