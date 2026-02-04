@@ -85,6 +85,25 @@ interface TournamentData {
 // --- STATE ---
 export const broadcastRequests = new Map<string, BroadcastRequest>();
 
+/**
+ * ✅ SAFE DELETE: Safely delete a pending request and clear its timeout
+ * This should be the ONLY way to remove requests from pendingRequests
+ */
+const deletePendingRequest = (requestId: string): boolean => {
+  const request = pendingRequests.get(requestId);
+  if (!request) return false;
+  
+  // Clear timeout BEFORE deleting
+  if (request.timeout) {
+    clearTimeout(request.timeout);
+    request.timeout = null; // Prevent double-clear
+  }
+  
+  // Now safe to delete
+  pendingRequests.delete(requestId);
+  return true;
+};
+
 // --- HELPERS ---
 
 /**
@@ -137,8 +156,8 @@ export const cancelBroadcast = (broadcastId: string, acceptedRequestId: string |
 
     const otherReq = pendingRequests.get(reqId);
     if (otherReq) {
-      if (otherReq.timeout) clearTimeout(otherReq.timeout);
-      pendingRequests.delete(reqId);
+      // ✅ Use safe delete - will clear timeout automatically
+      deletePendingRequest(reqId);
       
       // ✅ Only send declined if opponent is not in a game
       if (!otherReq.opponent.isAI) {
@@ -456,7 +475,8 @@ async function sendTournamentRequestsToAll(
       timestamp: Date.now(),
       broadcastId,
       timeout: setTimeout(() => {
-        // Individual request timeout (redundant with broadcast but good for safety)
+        // ✅ Individual request timeout cleanup
+        deletePendingRequest(requestId);
       }, 30000)
     });
 
@@ -470,7 +490,7 @@ async function sendTournamentRequestsToAll(
     } else if (client && client.inGame) {
       console.log(`[Tournament] 🔇 Not sending request to ${opponent._id} - already in game`);
       // Clean up this specific request since it can't be delivered
-      pendingRequests.delete(requestId);
+      deletePendingRequest(requestId); // ✅ Use safe delete
       const index = broadcast.sentRequestIds.indexOf(requestId);
       if (index > -1) {
         broadcast.sentRequestIds.splice(index, 1);

@@ -6,6 +6,25 @@ import { clients, gameStates, pendingRequests, playerGameMap } from '../state';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import { cancelBroadcast, GAME_TYPES } from './tournaments';
 
+/**
+ * ✅ SAFE DELETE: Safely delete a pending request and clear its timeout
+ * This should be the ONLY way to remove requests from pendingRequests
+ */
+const deletePendingRequest = (requestId: string): boolean => {
+  const request = pendingRequests.get(requestId);
+  if (!request) return false;
+  
+  // Clear timeout BEFORE deleting
+  if (request.timeout) {
+    clearTimeout(request.timeout);
+    request.timeout = null; // Prevent double-clear
+  }
+  
+  // Now safe to delete
+  pendingRequests.delete(requestId);
+  return true;
+};
+
 interface HandleGameRequestAcceptedProps {
   ws: any;
   data: {
@@ -101,7 +120,7 @@ export const handleGameRequestAccepted = async ({
         console.error(`[GAME_ACCEPT] ❌ Blocked: One player is already in an active game.`);
         
         // Remove this request as it cannot be fulfilled
-        pendingRequests.delete(requestId);
+        deletePendingRequest(requestId); // ✅ Use safe delete
 
         // ✅ Only send declined message if player is NOT already in game
         const fromPlayer = clients.get(userId);
@@ -191,7 +210,7 @@ export const handleGameRequestAccepted = async ({
     // ==========================================
     // ✅ ALL VALIDATION PASSED - DELETE REQUEST NOW
     // ==========================================
-    pendingRequests.delete(requestId);
+    deletePendingRequest(requestId); // ✅ Use safe delete
 
     // ==========================================
     // INITIALIZE GAME
@@ -230,10 +249,7 @@ export const handleGameRequestAccepted = async ({
         const involvesOpponent = rUserId === opponentId || rOpponentId === opponentId;
 
         if (involvesUser || involvesOpponent) {
-            if (req.timeout) {
-                clearTimeout(req.timeout);
-            }
-            pendingRequests.delete(reqId);
+            deletePendingRequest(reqId); // ✅ Use safe delete
             cleanedRequests++;
         }
     }
