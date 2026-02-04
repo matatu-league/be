@@ -13,6 +13,8 @@ import { encryptJSON } from '../../utils';
 import { handleAIMove } from './player';
 import { handleMove } from '../handlers/moves';
 import { generateId } from '../wsUtil';
+import { broadcastOnlineUsers } from '../handlers/broadcastOnlineUsers';
+
 
 // Game type constants
 export const GAME_TYPES = {
@@ -40,10 +42,20 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
     if (playerGameMap.get(playerId) === gameId) {
       playerGameMap.delete(playerId);
     }
+    
+    // ✅ NEW: If we clean up a game, mark players as free
+    // (Though usually handleGameOver does this, this is a safety net for forced cleanup)
+    const client = clients.get(playerId);
+    if (client && !client.isAI) {
+        client.inGame = false;
+    }
   });
 
   gameStates.delete(gameId);
   console.log(`[cleanupGame] 🧹 Game ${gameId} cleaned up. Reason: ${reason}`);
+  
+  // ✅ NEW: Update list when games are force-cleaned
+  broadcastOnlineUsers(); 
 };
 
 const isGameExpired = (game: any): { expired: boolean; reason?: string } => {
@@ -266,6 +278,22 @@ export const handleAIGameRequest = async ({
     playerGameMap.set(String(dbAIUser._id), gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
     console.log(`[AI-DEBUG] 🔒 State Locked. Map set for User & AI.`);
+
+    // ==========================================
+    // ✅ NEW: UPDATE HUMAN STATUS & BROADCAST
+    // ==========================================
+    const humanClient = clients.get(String(dbUser._id));
+    if (humanClient) {
+        humanClient.inGame = true; // Mark human as busy
+        console.log(`[AI-DEBUG] 👤 Marked Human User ${dbUser._id} as inGame.`);
+    }
+
+    // NOTE: We do NOT mark the AI as inGame. 
+    // They remain "Available" (rank 2) or however logic handles them, 
+    // while the human moves to "In Game" (rank 3).
+    
+    broadcastOnlineUsers(); // Trigger list update
+    // ==========================================
 
     // 7. RESPOND TO CLIENT
     const { waitTimeout, ...cleanGameState } = gameState;

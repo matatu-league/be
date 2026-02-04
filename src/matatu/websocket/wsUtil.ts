@@ -338,6 +338,11 @@ export const validateNewStake = async ({
   gameStake,
   userId,
 }: ValidateStakeParams) => {
+  // ✅ ENFORCE STRICT MAX STAKE LIMIT OF 1000
+  if (userStake > 1000) {
+    userStake = 1000;
+  }
+
   const levels = [
     { amount: 200, charge: 25, points: 2, name: 'ALL_PAY' },
     { amount: 500, charge: 25, points: 2, name: 'ALL_PAY' },

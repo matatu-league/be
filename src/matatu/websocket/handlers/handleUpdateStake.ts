@@ -8,6 +8,12 @@ import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 export const handleUpdateStake = ({ ws, data }: HandleIdentifyProps) => {
   const { _id, stake } = data;
 
+  // ✅ 1. CAP AMOUNT AT 1000
+  let requestedAmount = stake?.amount;
+  if (typeof requestedAmount === 'number' && requestedAmount > 1000) {
+    requestedAmount = 1000;
+  }
+
   const validStakes = [
     { amount: 0, charge: 0, points: 0, name: 'LOSER_PAY' },
     { amount: 50, charge: 0, points: 3, name: 'LOSER_PAY' },
@@ -16,8 +22,8 @@ export const handleUpdateStake = ({ ws, data }: HandleIdentifyProps) => {
     { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' },
   ];
 
-  // Find the full stake object that matches the requested amount
-  const matchedStake = validStakes.find((s) => s.amount === stake?.amount);
+  // ✅ 2. Use requestedAmount (which is now capped) to find the stake
+  const matchedStake = validStakes.find((s) => s.amount === requestedAmount);
 
   const client = clients.get(_id);
 

@@ -12,8 +12,7 @@ export interface PublicPlayerData extends Omit<PlayerData, 'ws'> {
 /**
  * ⚡️ OPTIMIZATION: Single-pass List Builder
  * Builds, sanitizes, and sorts the user list in one go.
- * 
- * AI PLAYERS: Always included with stake set to 0
+ * * AI PLAYERS: Always included with stake set to 0
  * REAL PLAYERS: Only included if online (WebSocket OPEN)
  */
 const getOptimizedUserList = (): PublicPlayerData[] => {
@@ -58,28 +57,38 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
 
   const allUsers = realUsers.concat(aiUsers);
 
-  // Sorting Logic:
-  // 1. Available Users (Not Free, Not InGame) - TOP
-  // 2. InGame Users (Not Free) - MIDDLE
-  // 3. Free Users (Bottom) - AI players will always be here since stake is 0
+  // ------------------------------------------------------------------
+  // SORTING LOGIC UPDATE
+  // Priority 1: Available Real Players (Not InGame, Stake > 0)
+  // Priority 2: Available Free Players (Not InGame, Stake == 0)
+  // Priority 3: InGame Players (Bottom of the list)
+  // ------------------------------------------------------------------
   return allUsers.sort((a, b) => {
-    // Helper to determine if "Free" (Stake amount is 0)
-    const isAFree = (a.stake?.amount || 0) === 0;
-    const isBFree = (b.stake?.amount || 0) === 0;
+    // Helper to calculate Priority Score (Lower number = Higher position)
+    const getPriority = (p: PublicPlayerData) => {
+      // 3. Last: In Game Players
+      if (p.inGame) return 3;
 
-    // 1. Free users at the very bottom
-    if (isAFree && !isBFree) return 1;
-    if (!isAFree && isBFree) return -1;
+      // 2. Middle: Free/AI Players (Stake is 0)
+      if ((p.stake?.amount || 0) === 0) return 2;
 
-    // 2. InGame users below available users (within their tier)
-    if (a.inGame && !b.inGame) return 1;
-    if (!a.inGame && b.inGame) return -1;
+      // 1. Top: Available Real Money Players
+      return 1;
+    };
 
-    // 3. AI users after real users (within same tier)
+    const rankA = getPriority(a);
+    const rankB = getPriority(b);
+
+    // Primary Sort: By Rank
+    if (rankA !== rankB) {
+      return rankA - rankB;
+    }
+
+    // Secondary Sort: If ranks are equal, put Real Players above AI (Optional polish)
     if (a.isAI && !b.isAI) return 1;
     if (!a.isAI && b.isAI) return -1;
 
-    return 0; // Keep original order if status matches
+    return 0; 
   });
 };
 
@@ -119,14 +128,13 @@ const performBroadcast = () => {
 
   // Iterate over all connected clients and send the list
   for (const client of clients.values()) {
-    console.log(`➡️ Sending ONLINE_USERS to ${client._id}`,message.data);
+    console.log(`➡️ Sending ONLINE_USERS to ${client._id}`, message.data);
     // Skip AI bots as they don't have websockets
     if (client.isAI) continue;
 
     // Only send to OPEN sockets
     if (client.ws?.readyState === WebSocket.OPEN) {
       try {
-        
         sendToClient({
           ws: client.ws,
           message: message,
