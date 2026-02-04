@@ -20,25 +20,6 @@ export const GAME_TYPES = {
   BATTLE: 'BATTLE',
 };
 
-/**
- * ✅ SAFE DELETE: Safely delete a pending request and clear its timeout
- * This should be the ONLY way to remove requests from pendingRequests
- */
-const deletePendingRequest = (requestId: string): boolean => {
-  const request = pendingRequests.get(requestId);
-  if (!request) return false;
-  
-  // Clear timeout BEFORE deleting
-  if (request.timeout) {
-    clearTimeout(request.timeout);
-    request.timeout = null; // Prevent double-clear
-  }
-  
-  // Now safe to delete
-  pendingRequests.delete(requestId);
-  return true;
-};
-
 // Helper to clean up stale pending requests for a player
 const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
   const now = Date.now();
@@ -56,7 +37,10 @@ const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
       const requestAge = now - request.timestamp;
 
       if (requestAge > REQUEST_EXPIRATION_TIME || reason === 'force') {
-        deletePendingRequest(reqId); // ✅ Use safe delete
+        if (request.timeout) {
+          clearTimeout(request.timeout);
+        }
+        pendingRequests.delete(reqId);
         cleanedCount++;
       }
     }
@@ -86,7 +70,10 @@ const cleanupRequestsBetweenPlayers = (
       (requestUserId === opponentId && requestOpponentId === userId);
 
     if (isRequestBetweenPlayers) {
-      deletePendingRequest(reqId); // ✅ Use safe delete
+      if (request.timeout) {
+        clearTimeout(request.timeout);
+      }
+      pendingRequests.delete(reqId);
       cleanedCount++;
     }
   }
@@ -501,7 +488,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   if (gameType !== GAME_TYPES.BATTLE) {
     const expiryTimeout = setTimeout(() => {
-      deletePendingRequest(requestId); // ✅ Use safe delete with timeout cleanup
+      const request = pendingRequests.get(requestId);
+      if (request) {
+        pendingRequests.delete(requestId);
+      }
     }, 10000);
 
     pendingRequests.set(requestId, {
@@ -545,6 +535,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   } else if (toPlayer && toPlayer.inGame) {
     console.log(`[GAME_REQUEST] 🔇 Not sending request to opponent ${opponentId} - already in game`);
     // Clean up the request we just created since it can't be delivered
-    deletePendingRequest(requestId); // ✅ Use safe delete
+    const request = pendingRequests.get(requestId);
+    if (request && request.timeout) {
+      clearTimeout(request.timeout);
+    }
+    pendingRequests.delete(requestId);
   }
 };
