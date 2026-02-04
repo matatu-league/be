@@ -103,14 +103,26 @@ export const handleGameRequestAccepted = async ({
         // Remove this request as it cannot be fulfilled
         pendingRequests.delete(requestId);
 
-        ws.send(JSON.stringify({ 
-            type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
-            message: 'You or your opponent are already in an active game.',
-            reason: 'PLAYER_BUSY'
-        }));
+        // ✅ Only send declined message if player is NOT already in game
+        const fromPlayer = clients.get(userId);
+        const toPlayer = clients.get(opponentId);
         
-        // Notify opponent if possible? 
-        // For now, just stopping the accept flow is sufficient.
+        if (fromPlayer && !fromPlayer.inGame) {
+            fromPlayer.ws.send(JSON.stringify({ 
+                type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
+                message: 'You or your opponent are already in an active game.',
+                reason: 'PLAYER_BUSY'
+            }));
+        }
+        
+        if (toPlayer && !toPlayer.inGame) {
+            toPlayer.ws.send(JSON.stringify({ 
+                type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
+                message: 'You or your opponent are already in an active game.',
+                reason: 'PLAYER_BUSY'
+            }));
+        }
+        
         return;
     }
 
@@ -236,8 +248,14 @@ export const handleGameRequestAccepted = async ({
       },
     };
 
-    if (fromPlayer && fromPlayer.ws.readyState === 1) fromPlayer.ws.send(JSON.stringify(response));
-    if (toPlayer && toPlayer.ws.readyState === 1) toPlayer.ws.send(JSON.stringify(response));
+    // ✅ Only send GAME_REQUEST_ACCEPTED if player was not already in a game
+    // This prevents race conditions where a player accepts multiple games simultaneously
+    if (fromPlayer && fromPlayer.ws.readyState === 1 && fromPlayer.inGame) {
+      fromPlayer.ws.send(JSON.stringify(response));
+    }
+    if (toPlayer && toPlayer.ws.readyState === 1 && toPlayer.inGame) {
+      toPlayer.ws.send(JSON.stringify(response));
+    }
 
     // ==========================================
     // TOURNAMENT UPDATES

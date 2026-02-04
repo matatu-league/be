@@ -140,9 +140,10 @@ export const cancelBroadcast = (broadcastId: string, acceptedRequestId: string |
       if (otherReq.timeout) clearTimeout(otherReq.timeout);
       pendingRequests.delete(reqId);
       
+      // ✅ Only send declined if opponent is not in a game
       if (!otherReq.opponent.isAI) {
         const otherClient = clients.get(otherReq.opponent._id);
-        if (otherClient) {
+        if (otherClient && !otherClient.inGame) {
           otherClient.ws.send(JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
             data: { 
@@ -151,6 +152,8 @@ export const cancelBroadcast = (broadcastId: string, acceptedRequestId: string |
               revoked: true 
             },
           }));
+        } else if (otherClient && otherClient.inGame) {
+          console.log(`[Tournament] 🔇 Not sending cancelled message to ${otherReq.opponent._id} - already in game`);
         }
       }
     }
@@ -260,7 +263,16 @@ function getUserTournamentLevel(
 
 const sendError = (ws: any, message: string) => {
   if (ws && ws.readyState === 1) {
-    ws.send(JSON.stringify({ type: 'ERROR', message }));
+    // ✅ Check if player is in game before sending error
+    const client = Array.from(clients.values()).find(c => c.ws === ws);
+    if (client && !client.inGame) {
+      ws.send(JSON.stringify({ type: 'ERROR', message }));
+    } else if (client && client.inGame) {
+      console.log(`[Tournament] 🔇 Not sending error to player - already in game`);
+    } else {
+      // No client found, send anyway (fallback)
+      ws.send(JSON.stringify({ type: 'ERROR', message }));
+    }
   }
 };
 
@@ -448,14 +460,23 @@ async function sendTournamentRequestsToAll(
       }, 30000)
     });
 
+    // ✅ Only send request if opponent is not in a game
     const client = clients.get(opponent._id);
-    if (client && client.ws.readyState === 1) {
+    if (client && client.ws.readyState === 1 && !client.inGame) {
       client.ws.send(JSON.stringify({
         type: WebSocketMessageType.GAME_REQUEST,
         data: requestPayload
       }));
+    } else if (client && client.inGame) {
+      console.log(`[Tournament] 🔇 Not sending request to ${opponent._id} - already in game`);
+      // Clean up this specific request since it can't be delivered
+      pendingRequests.delete(requestId);
+      const index = broadcast.sentRequestIds.indexOf(requestId);
+      if (index > -1) {
+        broadcast.sentRequestIds.splice(index, 1);
+      }
     } else {
-       // Send push notification if configured
+       // Send push notification if configured and player is offline
        // sendGameRequestNotification(...)
     }
   }
@@ -483,6 +504,13 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   if (!userId || !tournamentId) {
     console.error(`[TOURNAMENT-DEBUG] ❌ Missing Params. User: ${userId}, Tourn: ${tournamentId}`);
     return sendError(ws, "Invalid request parameters");
+  }
+
+  // ✅ EARLY CHECK: Don't process if player is already in game
+  const requestingClient = clients.get(userId);
+  if (requestingClient && requestingClient.inGame) {
+    console.log(`[TOURNAMENT-DEBUG] 🔇 Silent reject: User ${userId} already in game`);
+    return; // Silent return - no message sent
   }
 
   // ✅ 0. FAST CHECK: BLOCK IF IN ACTIVE GAME
@@ -539,10 +567,16 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
             .lean();
 
         if (!targetUser) {
-             return ws.send(JSON.stringify({
-                type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-                data: { message: 'Opponent not found.', tournamentId, currentLevel },
-            }));
+            // ✅ Only send declined if requester is not in game
+            if (!requestingClient || !requestingClient.inGame) {
+                return ws.send(JSON.stringify({
+                    type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+                    data: { message: 'Opponent not found.', tournamentId, currentLevel },
+                }));
+            } else {
+                console.log(`[TOURNAMENT-DEBUG] 🔇 Not sending 'opponent not found' - requester in game`);
+                return;
+            }
         }
 
         // --- AI TARGET ---
@@ -562,29 +596,49 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
 
         // --- HUMAN TARGET ---
         // Validate Human Target availability
-        if (!clients.has(targetOpponentId)) {
-             return ws.send(JSON.stringify({
-                type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-                data: { message: 'Opponent is offline.', tournamentId, currentLevel },
-            }));
+        const targetClient = clients.get(targetOpponentId);
+        
+        if (!targetClient) {
+            // ✅ Only send declined if requester is not in game
+            if (!requestingClient || !requestingClient.inGame) {
+                return ws.send(JSON.stringify({
+                    type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+                    data: { message: 'Opponent is offline.', tournamentId, currentLevel },
+                }));
+            } else {
+                console.log(`[TOURNAMENT-DEBUG] 🔇 Not sending 'opponent offline' - requester in game`);
+                return;
+            }
         }
         
-        // ✅ Check if opponent is busy using strict check
-        if (isPlayerBusy(targetOpponentId)) {
-             return ws.send(JSON.stringify({
-                type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-                data: { message: 'Opponent is busy in another game.', tournamentId, currentLevel },
-            }));
+        // ✅ Check if opponent is busy using strict check OR inGame flag
+        if (isPlayerBusy(targetOpponentId) || targetClient.inGame) {
+            // ✅ Only send declined if requester is not in game
+            if (!requestingClient || !requestingClient.inGame) {
+                return ws.send(JSON.stringify({
+                    type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+                    data: { message: 'Opponent is busy in another game.', tournamentId, currentLevel },
+                }));
+            } else {
+                console.log(`[TOURNAMENT-DEBUG] 🔇 Not sending 'opponent busy' - requester in game`);
+                return;
+            }
         }
 
         // Validate Eligibility (Balance)
         const stake = tournament.stake || { amount: 0, charge: 0 };
         const required = (stake.amount || 0) + (stake.charge || 0);
         if ((targetUser.balance || 0) < required) {
-             return ws.send(JSON.stringify({
-                type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-                data: { message: 'Opponent has insufficient balance.', tournamentId, currentLevel },
-            }));
+            // ✅ Only send declined if requester is not in game
+            if (!requestingClient || !requestingClient.inGame) {
+                return ws.send(JSON.stringify({
+                    type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+                    data: { message: 'Opponent has insufficient balance.', tournamentId, currentLevel },
+                }));
+            } else {
+                console.log(`[TOURNAMENT-DEBUG] 🔇 Not sending 'insufficient balance' - requester in game`);
+                return;
+            }
         }
 
         // Validate Level Logic (Optional: if you want to enforce specific levels)
@@ -618,10 +672,17 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     if (eligibleOpponents.length === 0) {
       console.log(`[TOURNAMENT-DEBUG] ⚠️ No opponents found.`);
       const msg = targetOpponentId ? 'Selected opponent unavailable.' : 'No eligible opponents found.';
-      return ws.send(JSON.stringify({
-        type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-        data: { message: msg, tournamentId: tournament._id, tournamentName: tournament.name, currentLevel },
-      }));
+      
+      // ✅ Only send declined if requester is not in game
+      if (!requestingClient || !requestingClient.inGame) {
+        return ws.send(JSON.stringify({
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+          data: { message: msg, tournamentId: tournament._id, tournamentName: tournament.name, currentLevel },
+        }));
+      } else {
+        console.log(`[TOURNAMENT-DEBUG] 🔇 Not sending 'no opponents' - requester in game`);
+        return;
+      }
     }
 
     // Send requests
