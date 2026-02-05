@@ -47,7 +47,8 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
     // (Though usually handleGameOver does this, this is a safety net for forced cleanup)
     const client = clients.get(playerId);
     if (client && !client.isAI) {
-        client.inGame = false;
+        // Refactor: Reset string property instead of boolean
+        client.inGameWith = undefined;
     }
   });
 
@@ -284,11 +285,12 @@ export const handleAIGameRequest = async ({
     // ==========================================
     const humanClient = clients.get(String(dbUser._id));
     if (humanClient) {
-        humanClient.inGame = true; // Mark human as busy
-        console.log(`[AI-DEBUG] 👤 Marked Human User ${dbUser._id} as inGame.`);
+        // Refactor: Set string instead of boolean
+        humanClient.inGameWith = String(dbAIUser._id);
+        console.log(`[AI-DEBUG] 👤 Marked Human User ${dbUser._id} as inGameWith ${dbAIUser._id}.`);
     }
 
-    // NOTE: We do NOT mark the AI as inGame. 
+    // NOTE: We do NOT mark the AI as inGameWith. 
     // They remain "Available" (rank 2) or however logic handles them, 
     // while the human moves to "In Game" (rank 3).
     

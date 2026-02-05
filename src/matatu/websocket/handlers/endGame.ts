@@ -486,17 +486,34 @@ export const endGame = async ({
   gameState.chosenSuit = '';
   gameState.activePenaltyCount = 0;
 
+  // ==========================================
+  // ✅ CLEANUP: Clear player game mappings
+  // ==========================================
   playerGameMap.delete(winner);
   if (loser?._id) playerGameMap.delete(loser._id);
+  
   clearAllTimeoutsForGame(gameId);
 
+  // ==========================================
+  // ✅ CLEANUP: Clear client game state fields
+  // ==========================================
   const wClient = clients.get(winner);
-  if (wClient) wClient.inGame = false;
+  if (wClient) {
+    wClient.inGameWith = undefined;
+    wClient.gameId = undefined; // ✅ Clear game ID
+    wClient.activeStake = undefined; // ✅ Clear active stake
+  }
+  
   if (loser?._id) {
     const lClient = clients.get(loser._id);
-    if (lClient) lClient.inGame = false;
+    if (lClient) {
+      lClient.inGameWith = undefined;
+      lClient.gameId = undefined; // ✅ Clear game ID
+      lClient.activeStake = undefined; // ✅ Clear active stake
+    }
   }
 
+  // ✅ Broadcast updated user list (players now available)
   broadcastOnlineUsers();
 
   const { gameType, stake } = gameState;

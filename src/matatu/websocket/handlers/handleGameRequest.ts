@@ -116,14 +116,14 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const toPlayer = clients.get(opponentId);
   
   // If the requesting player is already in a game, silently reject
-  if (fromPlayer && fromPlayer.inGame) {
+  if (fromPlayer && fromPlayer.inGameWith) {
     console.log(`[GAME_REQUEST] 🔇 Silent reject: User ${userId} already in game`);
     cleanupStaleRequests(userId);
     return; // Silent return - no message sent
   }
   
   // If the opponent is already in a game, silently reject
-  if (toPlayer && toPlayer.inGame) {
+  if (toPlayer && toPlayer.inGameWith) {
     console.log(`[GAME_REQUEST] 🔇 Silent reject: Opponent ${opponentId} already in game`);
     cleanupStaleRequests(opponentId);
     return; // Silent return - no message sent
@@ -149,7 +149,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
     if (!dbUser) {
       // Only send if player is not in game
-      if (!fromPlayer || !fromPlayer.inGame) {
+      if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'User not found in database' }));
       }
       return;
@@ -159,7 +159,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     if (dbUser.balance < requiredAmount) {
       cleanupStaleRequests(userId);
       // Only send if player is not in game
-      if (!fromPlayer || !fromPlayer.inGame) {
+      if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(
           JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -183,7 +183,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     if (dbOpponent && dbOpponent.balance < requiredAmount) {
       cleanupStaleRequests(opponentId);
       // Only send if player is not in game
-      if (!fromPlayer || !fromPlayer.inGame) {
+      if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(
           JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -206,7 +206,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   } catch (err) {
     console.error("Error fetching user balances:", err);
     // Only send if player is not in game
-    if (!fromPlayer || !fromPlayer.inGame) {
+    if (!fromPlayer || !fromPlayer.inGameWith) {
       ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Balance check failed' }));
     }
     return;
@@ -243,7 +243,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         userGame.pendingRequestId = requestId;
 
         // Only send if player is not in game
-        if (!fromPlayer || !fromPlayer.inGame) {
+        if (!fromPlayer || !fromPlayer.inGameWith) {
           ws.send(
             JSON.stringify({
               type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
@@ -259,7 +259,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         }
         
         // Notify opponent only if they're not in a game
-        if (toPlayer && !toPlayer.inGame) {
+        if (toPlayer && !toPlayer.inGameWith) {
           toPlayer.ws.send(
             JSON.stringify({
               type: WebSocketMessageType.GAME_REQUEST,
@@ -283,7 +283,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       cleanupStaleRequests(userId);
       
       // Only send if player is not in game
-      if (!fromPlayer || !fromPlayer.inGame) {
+      if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(
           JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -316,7 +316,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     if (opponentGame) {
       if (gameType === GAME_TYPES.TOURNAMENT) {
         // Only send if player is not in game
-        if (!fromPlayer || !fromPlayer.inGame) {
+        if (!fromPlayer || !fromPlayer.inGameWith) {
           ws.send(
             JSON.stringify({
               type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -341,7 +341,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       cleanupStaleRequests(opponentId);
       
       // Only send if player is not in game
-      if (!fromPlayer || !fromPlayer.inGame) {
+      if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(
           JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -445,7 +445,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   if (userHasPending) {
     // Only send if player is not in game
-    if (!fromPlayer || !fromPlayer.inGame) {
+    if (!fromPlayer || !fromPlayer.inGameWith) {
       ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -465,7 +465,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   if (opponentHasPending) {
     // Only send if player is not in game
-    if (!fromPlayer || !fromPlayer.inGame) {
+    if (!fromPlayer || !fromPlayer.inGameWith) {
       ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -506,7 +506,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
 
   // Only send game request to opponent if they're not in a game
-  if (toPlayer && !toPlayer.inGame) {
+  if (toPlayer && !toPlayer.inGameWith) {
     toPlayer.ws.send(
       JSON.stringify({
         type: WebSocketMessageType.GAME_REQUEST,
@@ -532,7 +532,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       senderUsername: user.username, // ✅ ADD: Sender's username
       senderId: userId,              // ✅ ADD: Sender's ID (optional)
     }, User);
-  } else if (toPlayer && toPlayer.inGame) {
+  } else if (toPlayer && toPlayer.inGameWith) {
     console.log(`[GAME_REQUEST] 🔇 Not sending request to opponent ${opponentId} - already in game`);
     // Clean up the request we just created since it can't be delivered
     const request = pendingRequests.get(requestId);

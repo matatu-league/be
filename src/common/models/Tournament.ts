@@ -136,9 +136,15 @@ tournamentSchema.pre('validate', function (next) {
   if (!this.levels || this.levels.length === 0 || !this.levels[0].name) {
     this.levels = [{
       name: 'Level 1',
-      coins: 0,
-      points: 0
+      coins: this.grandPrize?.value || this.grandPrize?.coins,
+      points: this.grandPrize?.points || 0
     }];
+  }
+  
+  // ✅ If this is a single-level tournament (Level 1 only), populate with grandPrize values
+  if (this.levels.length === 1 && this.levels[0].name === 'Level 1' && this.grandPrize?.value) {
+    this.levels[0].coins = this.grandPrize.value;
+    this.levels[0].points = this.grandPrize.points || 0;
   }
   
   next();
@@ -178,6 +184,12 @@ tournamentSchema.pre('validate', function (next) {
     }
 
     this.grandPrize.points = stakeConfig.points;
+    
+    // ✅ NEW: Update Level 1 with grandPrize values after stake config is set
+    if (this.levels.length === 1 && this.levels[0].name === 'Level 1') {
+      this.levels[0].coins = this.grandPrize.value;
+      this.levels[0].points = this.grandPrize.points;
+    }
   }
   next();
 });

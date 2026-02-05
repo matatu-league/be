@@ -126,7 +126,8 @@ export const handleGameRequestAccepted = async ({
         const fromPlayer = clients.get(userId);
         const toPlayer = clients.get(opponentId);
         
-        if (fromPlayer && !fromPlayer.inGame) {
+        // Note: checking !inGameWith works for both boolean false and undefined string
+        if (fromPlayer && !fromPlayer.inGameWith) {
             fromPlayer.ws.send(JSON.stringify({ 
                 type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
                 message: 'You or your opponent are already in an active game.',
@@ -134,7 +135,7 @@ export const handleGameRequestAccepted = async ({
             }));
         }
         
-        if (toPlayer && !toPlayer.inGame) {
+        if (toPlayer && !toPlayer.inGameWith) {
             toPlayer.ws.send(JSON.stringify({ 
                 type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
                 message: 'You or your opponent are already in an active game.',
@@ -232,8 +233,19 @@ export const handleGameRequestAccepted = async ({
     playerGameMap.set(dbOpponentId, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
 
-    if (fromPlayer) fromPlayer.inGame = true;
-    if (toPlayer) toPlayer.inGame = true;
+    // -------------------------------------------------------------
+    // ✅ UPDATE: Set inGameWith to opponent's ID (String) + Game Info
+    // -------------------------------------------------------------
+    if (fromPlayer) {
+        fromPlayer.inGameWith = String(dbOpponentId);
+        fromPlayer.gameId = gameState.gameId; // ✅ NEW: Set game ID
+        fromPlayer.activeStake = stake; // ✅ NEW: Set active stake
+    }
+    if (toPlayer) {
+        toPlayer.inGameWith = String(dbUserId);
+        toPlayer.gameId = gameState.gameId; // ✅ NEW: Set game ID
+        toPlayer.activeStake = stake; // ✅ NEW: Set active stake
+    }
 
     // ==========================================
     // ✅ CLEANUP: DELETE ALL OTHER PENDING REQUESTS
@@ -266,10 +278,11 @@ export const handleGameRequestAccepted = async ({
 
     // ✅ Only send GAME_REQUEST_ACCEPTED if player was not already in a game
     // This prevents race conditions where a player accepts multiple games simultaneously
-    if (fromPlayer && fromPlayer.ws.readyState === 1 && fromPlayer.inGame) {
+    // Note: Checking truthiness of inGameWith string covers the logic
+    if (fromPlayer && fromPlayer.ws.readyState === 1 && fromPlayer.inGameWith) {
       fromPlayer.ws.send(JSON.stringify(response));
     }
-    if (toPlayer && toPlayer.ws.readyState === 1 && toPlayer.inGame) {
+    if (toPlayer && toPlayer.ws.readyState === 1 && toPlayer.inGameWith) {
       toPlayer.ws.send(JSON.stringify(response));
     }
 
