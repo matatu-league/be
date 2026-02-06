@@ -5,141 +5,51 @@ import { clients } from '../state';
 import { PlayerData } from '../types';
 import { sendToClient } from '../wsUtil';
 
-// ✅ UPDATE: Interface now includes opponentData for paired players
+// ✅ UPDATE: Removed nesting. Each player is independent.
 export interface PublicPlayerData extends Omit<PlayerData, 'ws'> {
-  inGameWith?: string;
-  opponentData?: {
-    _id: string;
-    username: string;
-    avatar: string;
-    stake?: { amount: number; charge?: number; points?: number };
-  };
-  gameId?: string; // ✅ NEW: Game ID for active games
-  activeStake?: { amount: number; charge?: number; points?: number }; // ✅ NEW: Stake being played
+  inGameWith?: string; // We keep this ID so frontend knows who they are fighting
+  gameId?: string;
+  activeStake?: { amount: number; charge?: number; points?: number };
 }
 
 /**
- * ⚡️ OPTIMIZATION: Single-pass List Builder with Pairing Logic
- * Builds, sanitizes, and sorts the user list in one go.
- * Pairs players who are in game together into a single entry.
- * * AI PLAYERS: Always included with stake set to 0
- * * REAL PLAYERS: Only included if online (WebSocket OPEN)
- * * PAIRED PLAYERS: Combined into one entry with opponentData
+ * ⚡️ OPTIMIZATION: Single-pass List Builder (Independent Players)
+ * Builds, sanitizes, and sorts the user list.
+ * * NO NESTING: Every player is their own entry.
+ * * AI PLAYERS: Always included.
+ * * REAL PLAYERS: Only included if online (WebSocket OPEN).
  */
 const getOptimizedUserList = (): PublicPlayerData[] => {
   const realUsers: PublicPlayerData[] = [];
   const aiUsers: PublicPlayerData[] = [];
-  const pairedPlayers = new Set<string>(); // Track already processed player pairs
 
   for (const [_id, clientData] of clients) {
     if (!_id || !clientData) continue;
 
-    // Skip if already processed as part of a pair
-    if (pairedPlayers.has(_id)) continue;
+    // Common data structure for both AI and Real players
+    // We intentionally removed 'opponentData' to stop nesting
+    const publicProfile: PublicPlayerData = {
+      _id,
+      username: clientData.username,
+      avatar: clientData.avatar,
+      balance: clientData.balance,
+      stake: clientData.isAI ? { amount: 0 } : clientData.stake, // Force 0 for AI
+      isAI: !!clientData.isAI,
+      inGameWith: clientData.inGameWith, // Retain ID for reference, but don't nest object
+      myBattle: clientData.myBattle,
+      gameId: clientData.gameId,
+      activeStake: clientData.activeStake,
+    };
 
-    // AI Players: Always include, force stake to 0
+    // 1. AI Players: Always include
     if (clientData.isAI) {
-      // Check if AI is paired with a real player
-      if (clientData.inGameWith) {
-        const opponentId = clientData.inGameWith;
-        const opponent = clients.get(opponentId);
-        
-        // If opponent exists and is also in game with this AI (mutual pair)
-        if (opponent && opponent.inGameWith === _id) {
-          const publicProfile: PublicPlayerData = {
-            _id,
-            username: clientData.username,
-            avatar: clientData.avatar,
-            balance: clientData.balance,
-            stake: { amount: 0 }, // AI always has 0 stake
-            isAI: true,
-            inGameWith: clientData.inGameWith,
-            myBattle: clientData.myBattle,
-            gameId: clientData.gameId, // ✅ Include game ID if in active game
-            activeStake: clientData.activeStake, // ✅ Include active stake
-            // ✅ Include opponent data with their stake
-            opponentData: {
-              _id: opponent._id,
-              username: opponent.username,
-              avatar: opponent.avatar,
-              stake: opponent.stake,
-            }
-          };
-          
-          aiUsers.push(publicProfile);
-          pairedPlayers.add(_id);
-          pairedPlayers.add(opponentId); // Mark both as processed
-          continue;
-        }
-      }
-      
-      // Not paired or opponent not found - send AI as single player
-      const publicProfile: PublicPlayerData = {
-        _id,
-        username: clientData.username,
-        avatar: clientData.avatar,
-        balance: clientData.balance,
-        stake: { amount: 0 },
-        isAI: true,
-        inGameWith: clientData.inGameWith,
-        myBattle: clientData.myBattle,
-        gameId: clientData.gameId, // ✅ Include even for unpaired
-        activeStake: clientData.activeStake,
-      };
       aiUsers.push(publicProfile);
       continue;
     }
 
-    // Real Players: Only include if websocket is OPEN
+    // 2. Real Players: Only include if websocket is OPEN
     const isReady = clientData.ws?.readyState === WebSocket.OPEN;
     if (isReady) {
-      // Check if this player is paired with someone
-      if (clientData.inGameWith) {
-        const opponentId = clientData.inGameWith;
-        const opponent = clients.get(opponentId);
-        
-        // If opponent exists and is also in game with this player (mutual pair)
-        if (opponent && opponent.inGameWith === _id) {
-          const publicProfile: PublicPlayerData = {
-            _id,
-            username: clientData.username,
-            avatar: clientData.avatar,
-            balance: clientData.balance,
-            stake: clientData.stake,
-            isAI: false,
-            inGameWith: clientData.inGameWith,
-            myBattle: clientData.myBattle,
-            gameId: clientData.gameId, // ✅ Include game ID
-            activeStake: clientData.activeStake, // ✅ Include active stake
-            // ✅ Include opponent data with their stake
-            opponentData: {
-              _id: opponent._id,
-              username: opponent.username,
-              avatar: opponent.avatar,
-              stake: opponent.stake,
-            }
-          };
-          
-          realUsers.push(publicProfile);
-          pairedPlayers.add(_id);
-          pairedPlayers.add(opponentId); // Mark both as processed
-          continue;
-        }
-      }
-      
-      // Not paired or opponent not found - send as single player
-      const publicProfile: PublicPlayerData = {
-        _id,
-        username: clientData.username,
-        avatar: clientData.avatar,
-        balance: clientData.balance,
-        stake: clientData.stake,
-        isAI: false,
-        inGameWith: clientData.inGameWith,
-        myBattle: clientData.myBattle,
-        gameId: clientData.gameId, // ✅ Include even for unpaired
-        activeStake: clientData.activeStake,
-      };
       realUsers.push(publicProfile);
     }
   }
@@ -147,7 +57,7 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
   const allUsers = realUsers.concat(aiUsers);
 
   // ------------------------------------------------------------------
-  // SORTING LOGIC UPDATE
+  // SORTING LOGIC
   // Priority 1: Available Real Players (Not InGame, Stake > 0)
   // Priority 2: Available Free Players (Not InGame, Stake == 0)
   // Priority 3: InGame Players (Bottom of the list)
@@ -191,12 +101,8 @@ let broadcastTimer: NodeJS.Timeout | null = null;
 /**
  * Sends the list of online users to EVERY connected client.
  * ⚡️ PERFORMANCE FIX: Debouncing enabled.
- * This collects all requests (game starts/ends) and sends only ONE update
- * every 1000ms to prevent flooding the network.
  */
 export const broadcastOnlineUsers = () => {
-  // If a broadcast is already scheduled, do nothing.
-  // The scheduled one will pick up the latest state when it runs.
   if (broadcastTimer) return;
 
   broadcastTimer = setTimeout(() => {
@@ -208,9 +114,6 @@ export const broadcastOnlineUsers = () => {
 const performBroadcast = () => {
   const publicUsers = getOptimizedUserList();
 
-  // Log for debugging (disable in production)
-  // console.log(`[BROADCAST] Sending ${publicUsers.length} users`);
-
   const message = {
     type: WebSocketMessageType.ONLINE_USERS,
     data: publicUsers,
@@ -218,10 +121,8 @@ const performBroadcast = () => {
 
   // Iterate over all connected clients and send the list
   for (const client of clients.values()) {
-    // Skip AI bots as they don't have websockets
     if (client.isAI) continue;
 
-    // Only send to OPEN sockets
     if (client.ws?.readyState === WebSocket.OPEN) {
       try {
         sendToClient({

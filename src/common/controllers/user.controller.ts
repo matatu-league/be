@@ -7,10 +7,145 @@ import { clients } from '../../matatu/websocket/state';
 // STATISTIC CONTROLLERS
 // ----------------------------------------------------------------------
 
+/**
+ * NEW: Detailed User Statistics Aggregator
+ * Covers: Total, Inactive (5 days), Top 20 Points, Top 10 Balance, 
+ * Top 5 Winrate/Balance, and Time-based acquisition stats.
+ */
+export const getDetailedSystemStats = async (req, res) => {
+  try {
+    const { User } = req.db;
+    const now = new Date();
+
+    // 1. Define Time Boundaries
+    const fiveDaysAgo = new Date(now);
+    fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
+
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const startOf7Days = new Date(now);
+    startOf7Days.setDate(startOf7Days.getDate() - 7);
+
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    
+    const startOfYear = new Date(now.getFullYear(), 0, 1);
+
+    // Dynamic range for the daily graph (default 7 days)
+    const graphDays = parseInt(req.query.days) || 7;
+    const graphStartDate = new Date(now);
+    graphStartDate.setDate(graphStartDate.getDate() - graphDays);
+    graphStartDate.setHours(0, 0, 0, 0);
+
+    // 2. Execute Queries in Parallel for Performance
+    const [
+      totalUsers,
+      inactiveUsersCount,
+      newUsersToday,
+      newUsersLast7Days,
+      newUsersThisMonth,
+      newUsersThisYear,
+      topPointsUsers,
+      topBalanceUsers,
+      eliteUsers,
+      dailySignupsRaw
+    ] = await Promise.all([
+      // A. Total Users
+      User.countDocuments({}),
+
+      // B. Inactive Users (Not accessed/played in 5 days)
+      // Assuming 'lastPlayed' or 'updatedAt' tracks access. Using lastPlayed as primary metric.
+      User.countDocuments({ lastPlayed: { $lt: fiveDaysAgo } }),
+
+      // F. New Users Per Period
+      User.countDocuments({ createdAt: { $gte: startOfToday } }),
+      User.countDocuments({ createdAt: { $gte: startOf7Days } }),
+      User.countDocuments({ createdAt: { $gte: startOfMonth } }),
+      User.countDocuments({ createdAt: { $gte: startOfYear } }),
+
+      // C. Top 20 Users with Highest Points
+      User.find({})
+        .sort({ points: -1 })
+        .limit(20)
+        .select('username points avatar accountId'),
+
+      // D. Top 10 Users with Largest Balances
+      User.find({})
+        .sort({ balance: -1 })
+        .limit(10)
+        .select('username balance avatar accountId'),
+
+      // E. Top 5 Users with High Winrate AND Big Balances
+      // Logic: Must have played at least 20 games to be considered "high winrate" statistically,
+      // then sort by WinRate primarily, Balance secondarily.
+      User.find({ gamesPlayed: { $gte: 20 } })
+        .sort({ winRate: -1, balance: -1 })
+        .limit(5)
+        .select('username winRate balance gamesPlayed avatar accountId'),
+
+      // G. Daily Signup Graph Data
+      User.aggregate([
+        { $match: { createdAt: { $gte: graphStartDate } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+            count: { $sum: 1 }
+          }
+        },
+        { $sort: { _id: 1 } }
+      ])
+    ]);
+
+    // 3. Process Graph Data (Fill missing dates)
+    const dailyAcquisition = [];
+    const currentGraphDate = new Date(graphStartDate);
+    const endGraphDate = new Date();
+    endGraphDate.setHours(23, 59, 59, 999);
+
+    while (currentGraphDate <= endGraphDate) {
+      const dateStr = currentGraphDate.toISOString().split('T')[0];
+      const found = dailySignupsRaw.find(d => d._id === dateStr);
+      dailyAcquisition.push({
+        date: dateStr,
+        count: found ? found.count : 0
+      });
+      currentGraphDate.setDate(currentGraphDate.getDate() + 1);
+    }
+
+    // 4. Construct Response
+    res.json({
+      success: true,
+      timestamp: now,
+      overview: {
+        totalUsers,
+        inactiveUsers: inactiveUsersCount, // Users inactive > 5 days
+        activeRatio: totalUsers > 0 ? ((totalUsers - inactiveUsersCount) / totalUsers).toFixed(2) : 0
+      },
+      acquisition: {
+        today: newUsersToday,
+        last7Days: newUsersLast7Days,
+        thisMonth: newUsersThisMonth,
+        thisYear: newUsersThisYear,
+        graphPeriod: `Last ${graphDays} days`,
+        dailyTrend: dailyAcquisition
+      },
+      leaderboards: {
+        highestPoints: topPointsUsers,
+        largestBalances: topBalanceUsers,
+        elitePlayers: eliteUsers // High WR + Balance
+      }
+    });
+
+  } catch (err) {
+    console.error('❌ Error fetching detailed system stats:', err);
+    res.status(500).json({ message: 'Error fetching detailed stats', error: err.message });
+  }
+};
+
 export const getNewUsersPerDay = async (req, res) => {
   try {
     const { User } = req.db; 
-    const days = parseInt(req.query.days) || 30;
+    const days = parseInt(req.query.days) || 7;
 
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
@@ -796,4 +931,5 @@ export const userStatistics = {
   getUsersByBalance,
   getUsersWithoutAvatar,
   getDashboardStats,
+  getDetailedSystemStats,
 };
