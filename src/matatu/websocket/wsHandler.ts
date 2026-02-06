@@ -152,7 +152,7 @@ const messageHandlers: Record<string, MessageHandler> = {
   },
   [WebSocketMessageType.GAME_REQUEST]: async ({ ws, data }) => {
     try {
-      if (data.tournamentId) { await handleTournamentRequest({ ws, data }); return; }
+      if (data.tournamentId) return
       if (data.opponent.isAI) { await handleAIGameRequest({ ws, data }); return; }
       await handleGameRequest({ ws, data });
     } catch (error) { sendErrorResponse(ws, 'Failed to process game request'); }

@@ -509,6 +509,7 @@ async function sendTournamentRequestsToAll(
 
 export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   console.log(`[TOURNAMENT-DEBUG] 🏁 START Request for Tournament: ${data.tournamentId}`);
+  return ''
 
   if (!ws.db) {
     console.error(`[TOURNAMENT-DEBUG] ❌ No DB Context`);
