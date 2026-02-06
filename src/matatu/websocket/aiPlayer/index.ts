@@ -296,7 +296,7 @@ export const handleAIGameRequest = async ({
     const { waitTimeout, ...cleanGameState } = gameState;
 
     // ✅ UPDATE: Random delay between 2000ms and 4000ms
-    const randomDelay = 2000 + Math.floor(Math.random() * 2000); 
+    const randomDelay = 1000 + Math.floor(Math.random() * 1000); 
 
     setTimeout(() => {
       console.log(`[AI-DEBUG] 📤 Sending GAME_REQUEST_ACCEPTED to Client (Delay: ${randomDelay}ms)`);
