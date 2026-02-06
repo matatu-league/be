@@ -88,14 +88,6 @@ const ensureTrialBattle = async (
         type: 'public',
         amount: 0,       // Schema Virtual will map this to grandPrize { value: 0 }
         matchFormat: 3,  // Best of 3
-        levels: 1,       // Single Battle
-        levelNames: ['Trial Battle'],
-        playersProgress: [{
-          playerId: userId,
-          currentLevel: 1,
-          opponentsPlayed: [],
-          status: 'active'
-        }]
       });
     }
 

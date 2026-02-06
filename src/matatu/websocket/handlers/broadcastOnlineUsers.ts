@@ -5,37 +5,36 @@ import { clients } from '../state';
 import { PlayerData } from '../types';
 import { sendToClient } from '../wsUtil';
 
-// ✅ UPDATE: Removed nesting. Each player is independent.
+// ✅ UPDATE: Removed 'inGameWith' from the public interface entirely
 export interface PublicPlayerData extends Omit<PlayerData, 'ws'> {
-  inGameWith?: string; // We keep this ID so frontend knows who they are fighting
   gameId?: string;
   activeStake?: { amount: number; charge?: number; points?: number };
 }
 
 /**
- * ⚡️ OPTIMIZATION: Single-pass List Builder (Independent Players)
- * Builds, sanitizes, and sorts the user list.
- * * NO NESTING: Every player is their own entry.
- * * AI PLAYERS: Always included.
- * * REAL PLAYERS: Only included if online (WebSocket OPEN).
+ * ⚡️ OPTIMIZATION: Single-pass List Builder
+ * 1. Builds list (temporarily keeping inGameWith for sorting).
+ * 2. Sorts the list based on status.
+ * 3. Removes internal flags before returning.
  */
 const getOptimizedUserList = (): PublicPlayerData[] => {
-  const realUsers: PublicPlayerData[] = [];
-  const aiUsers: PublicPlayerData[] = [];
+  // We use an intermediate type that INCLUDES inGameWith strictly for sorting purposes
+  type SortablePlayer = PublicPlayerData & { inGameWith?: string };
+  
+  const tempUsers: SortablePlayer[] = [];
 
   for (const [_id, clientData] of clients) {
     if (!_id || !clientData) continue;
 
-    // Common data structure for both AI and Real players
-    // We intentionally removed 'opponentData' to stop nesting
-    const publicProfile: PublicPlayerData = {
+    // Construct the object with the internal flag
+    const tempProfile: SortablePlayer = {
       _id,
       username: clientData.username,
       avatar: clientData.avatar,
       balance: clientData.balance,
-      stake: clientData.isAI ? { amount: 0 } : clientData.stake, // Force 0 for AI
+      stake: clientData.isAI ? { amount: 0 } : clientData.stake,
       isAI: !!clientData.isAI,
-      inGameWith: clientData.inGameWith, // Retain ID for reference, but don't nest object
+      inGameWith: clientData.inGameWith, // ⚠️ Included TEMPORARILY for sorting
       myBattle: clientData.myBattle,
       gameId: clientData.gameId,
       activeStake: clientData.activeStake,
@@ -43,29 +42,25 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
 
     // 1. AI Players: Always include
     if (clientData.isAI) {
-      aiUsers.push(publicProfile);
+      tempUsers.push(tempProfile);
       continue;
     }
 
     // 2. Real Players: Only include if websocket is OPEN
     const isReady = clientData.ws?.readyState === WebSocket.OPEN;
     if (isReady) {
-      realUsers.push(publicProfile);
+      tempUsers.push(tempProfile);
     }
   }
 
-  const allUsers = realUsers.concat(aiUsers);
-
   // ------------------------------------------------------------------
   // SORTING LOGIC
-  // Priority 1: Available Real Players (Not InGame, Stake > 0)
-  // Priority 2: Available Free Players (Not InGame, Stake == 0)
-  // Priority 3: InGame Players (Bottom of the list)
+  // We use the temporary 'inGameWith' property here
   // ------------------------------------------------------------------
-  return allUsers.sort((a, b) => {
+  tempUsers.sort((a, b) => {
     // Helper to calculate Priority Score (Lower number = Higher position)
-    const getPriority = (p: PublicPlayerData) => {
-      // 3. Last: In Game Players (Check if inGameWith string exists/is truthy)
+    const getPriority = (p: SortablePlayer) => {
+      // 3. Last: In Game Players
       if (p.inGameWith) return 3;
 
       // 2. Middle: Free/AI Players (Stake is 0)
@@ -78,16 +73,20 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
     const rankA = getPriority(a);
     const rankB = getPriority(b);
 
-    // Primary Sort: By Rank
-    if (rankA !== rankB) {
-      return rankA - rankB;
-    }
+    if (rankA !== rankB) return rankA - rankB;
 
-    // Secondary Sort: If ranks are equal, put Real Players above AI (Optional polish)
+    // Secondary Sort: Real Players above AI
     if (a.isAI && !b.isAI) return 1;
     if (!a.isAI && b.isAI) return -1;
 
     return 0; 
+  });
+
+  // ✅ FINAL STEP: Sanitize (Remove inGameWith)
+  // We map over the sorted array and destructure 'inGameWith' out of the result
+  return tempUsers.map(user => {
+    const { inGameWith, ...publicSafeUser } = user;
+    return publicSafeUser;
   });
 };
 
@@ -95,20 +94,15 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
 // BROADCAST LOGIC
 // ----------------------------------------------------------------------
 
-// Debounce timer variable
 let broadcastTimer: NodeJS.Timeout | null = null;
 
-/**
- * Sends the list of online users to EVERY connected client.
- * ⚡️ PERFORMANCE FIX: Debouncing enabled.
- */
 export const broadcastOnlineUsers = () => {
   if (broadcastTimer) return;
 
   broadcastTimer = setTimeout(() => {
     broadcastTimer = null;
     performBroadcast();
-  }, 1000); // 1 second buffer
+  }, 1000); 
 };
 
 const performBroadcast = () => {
@@ -119,7 +113,6 @@ const performBroadcast = () => {
     data: publicUsers,
   };
 
-  // Iterate over all connected clients and send the list
   for (const client of clients.values()) {
     if (client.isAI) continue;
 

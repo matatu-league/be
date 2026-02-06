@@ -44,10 +44,8 @@ const cleanupGame = (gameId: string, reason: string = 'cleanup') => {
     }
     
     // ✅ NEW: If we clean up a game, mark players as free
-    // (Though usually handleGameOver does this, this is a safety net for forced cleanup)
     const client = clients.get(playerId);
     if (client && !client.isAI) {
-        // Refactor: Reset string property instead of boolean
         client.inGameWith = undefined;
     }
   });
@@ -281,27 +279,27 @@ export const handleAIGameRequest = async ({
     console.log(`[AI-DEBUG] 🔒 State Locked. Map set for User & AI.`);
 
     // ==========================================
-    // ✅ NEW: UPDATE HUMAN STATUS & BROADCAST
+    // ✅ UPDATE HUMAN STATUS & BROADCAST
     // ==========================================
     const humanClient = clients.get(String(dbUser._id));
     if (humanClient) {
-        // Refactor: Set string instead of boolean
         humanClient.inGameWith = String(dbAIUser._id);
         console.log(`[AI-DEBUG] 👤 Marked Human User ${dbUser._id} as inGameWith ${dbAIUser._id}.`);
     }
 
-    // NOTE: We do NOT mark the AI as inGameWith. 
-    // They remain "Available" (rank 2) or however logic handles them, 
-    // while the human moves to "In Game" (rank 3).
+    // We do NOT mark the AI as inGameWith so they remain available for other concurrent matches
     
-    broadcastOnlineUsers(); // Trigger list update
+    broadcastOnlineUsers();
     // ==========================================
 
     // 7. RESPOND TO CLIENT
     const { waitTimeout, ...cleanGameState } = gameState;
 
+    // ✅ UPDATE: Random delay between 2000ms and 4000ms
+    const randomDelay = 2000 + Math.floor(Math.random() * 2000); 
+
     setTimeout(() => {
-      console.log(`[AI-DEBUG] 📤 Sending GAME_REQUEST_ACCEPTED to Client`);
+      console.log(`[AI-DEBUG] 📤 Sending GAME_REQUEST_ACCEPTED to Client (Delay: ${randomDelay}ms)`);
       ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
@@ -312,7 +310,7 @@ export const handleAIGameRequest = async ({
           },
         }),
       );
-    }, 500);
+    }, randomDelay);
 
   } catch (error) {
     console.error(`[AI-DEBUG] ❌ CRITICAL ERROR in handleAIGameRequest:`, error);
