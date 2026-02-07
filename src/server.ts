@@ -213,8 +213,8 @@ Promise.all([
 
     // ⏰ 🎁 START DAILY BONUS SCHEDULERS
     console.log('🚀 Initializing Daily Bonus Schedulers...');
-    startDailyBonusScheduler(matatuModels.User);
-    startDailyBonusScheduler(whotModels.User);
+    // startDailyBonusScheduler(matatuModels.User);
+    // startDailyBonusScheduler(whotModels.User);
 
     const PORT = process.env.PORT || 3000;
     server.listen(PORT, () => {

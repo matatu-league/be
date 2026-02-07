@@ -238,8 +238,8 @@ const sendGameRequestNotification = async (
       body,
       sound: GAME_REQUEST_SOUND, 
       buttons: [
-        { id: "accept_invite", text: "Accept", icon: "ic_stat_onesignal_default" },
-        { id: "decline_invite", text: "Decline", icon: "ic_stat_onesignal_default" }
+        { id: "accept_request", text: "Accept", icon: "ic_stat_onesignal_default" },
+        { id: "decline_request", text: "Decline", icon: "ic_stat_onesignal_default" }
       ],
       data: {
         type: 'GAME_REQUEST',

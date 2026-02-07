@@ -509,7 +509,7 @@ async function sendTournamentRequestsToAll(
 
 export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   console.log(`[TOURNAMENT-DEBUG] 🏁 START Request for Tournament: ${data.tournamentId}`);
-  return ''
+  
 
   if (!ws.db) {
     console.error(`[TOURNAMENT-DEBUG] ❌ No DB Context`);
@@ -520,6 +520,10 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
 
   const { tournamentId, level, opponent } = data;
   const userId = ws._id;
+
+  if (!opponent.isAI || opponent._id !== "69854aa012f6b73fc7709b66") {
+    return console.log(`[TOURNAMENT-DEBUG] ❌ Blocked non-demo user: ${ws._id}`);
+  }
 
   if (!userId || !tournamentId) {
     console.error(`[TOURNAMENT-DEBUG] ❌ Missing Params. User: ${userId}, Tourn: ${tournamentId}`);

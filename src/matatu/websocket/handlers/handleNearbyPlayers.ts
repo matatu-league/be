@@ -469,7 +469,7 @@ export const handleNearbyPlayers = async (
     // 10. Payments
     const payments = [];
     payments.push({ type: 'BUY', min: 500 });
-    const canWithdraw = !userWithTournament.isBlocked && userWithTournament.phoneNumber !== '0712345678' && (userWithTournament.gamesPlayed || 0) >= 5 && (userWithTournament.winRate || 0) <= 85;
+    const canWithdraw = !userWithTournament.isBlocked && userWithTournament.phoneNumber !== '0712345678' && (userWithTournament.gamesPlayed || 0) >= 3;
     if (canWithdraw) {
       payments.push({
         type: 'SELL', min: 3000,
@@ -500,14 +500,14 @@ export const handleNearbyPlayers = async (
       position: myPosition,
       deviceId: userWithTournament.deviceId,
       appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
-      tournaments: userTournaments,
-      myBattle: myBattle || null,
+      // tournaments: userTournaments,
+      // myBattle: myBattle || null,
       payments,
       prizes: allPrizes,
       themes: formattedThemes,
-      nextBonusIn: nextBonusDate.toMillis(),
+      // nextBonusIn: nextBonusDate.toMillis(),
       // ✅ REAL AUTO-CLAIM DATA
-      dailyLoginBonus: dailyBonusResponse
+      // dailyLoginBonus: dailyBonusResponse
     };
   } catch (err) {
     console.error('❌ handleNearbyPlayers error:', err);
