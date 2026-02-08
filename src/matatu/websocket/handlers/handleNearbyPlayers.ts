@@ -55,115 +55,6 @@ async function getCachedGlobalData(
   return globalCache;
 }
 
-// -----------------------------------------------------------
-// 📅 DAILY BONUS HELPER: CHECK ELIGIBILITY (READ-ONLY)
-// -----------------------------------------------------------
-const checkDailyBonusAvailability = (user: any, dailyLoginRewards: any[]) => {
-  if (!dailyLoginRewards || dailyLoginRewards.length === 0) return null;
-
-  const nairobiZone = 'Africa/Nairobi';
-  const now = DateTime.now().setZone(nairobiZone);
-  
-  // Get last claimed date in Nairobi time, or default to epoch if never claimed
-  const lastClaimed = user.dailyLoginBonus?.lastClaimedAt 
-    ? DateTime.fromJSDate(new Date(user.dailyLoginBonus.lastClaimedAt)).setZone(nairobiZone)
-    : DateTime.fromMillis(0).setZone(nairobiZone);
-
-  const todayStart = now.startOf('day');
-  const lastClaimedStart = lastClaimed.startOf('day');
-
-  // Calculate difference in days
-  const diffDays = todayStart.diff(lastClaimedStart, 'days').days;
-
-  // 1. If diff is 0, already claimed today
-  if (diffDays === 0) {
-    const currentStreak = user.dailyLoginBonus?.streak || 1;
-    return { 
-      available: false, 
-      message: 'Already claimed today',
-      day: currentStreak,
-      nextDay: currentStreak < dailyLoginRewards.length ? currentStreak + 1 : 1
-    };
-  }
-
-  // 2. Determine POTENTIAL streak (for display)
-  let potentialStreak = user.dailyLoginBonus?.streak || 0;
-  let isReset = false;
-  
-  if (diffDays === 1) {
-    // Consecutive day: Increment
-    potentialStreak += 1;
-  } else {
-    // Missed a day (diff > 1) or First time: Reset to Day 1
-    potentialStreak = 1;
-    isReset = true;
-  }
-
-  // Cycle logic (1-7 then reset)
-  const cycleLength = dailyLoginRewards.length;
-  if (potentialStreak > cycleLength) {
-    potentialStreak = 1;
-    isReset = true; // Technically a cycle reset
-  }
-
-  const rewardConfig = dailyLoginRewards.find(r => r.day === potentialStreak);
-
-  if (!rewardConfig) {
-    return { available: false, error: 'Config missing' };
-  }
-
-  // Return info so logic knows what to claim
-  return {
-    available: true,
-    day: potentialStreak,
-    isReset,
-    reward: {
-      coins: rewardConfig.coins,
-      points: rewardConfig.points
-    },
-    nextDay: potentialStreak < cycleLength ? potentialStreak + 1 : 1
-  };
-};
-
-// -----------------------------------------------------------
-// 💰 DAILY BONUS ACTION: CLAIM (WRITE)
-// -----------------------------------------------------------
-// Call this function from your API Route if manual claim is needed
-export const claimDailyBonus = async (userId: string, User: Model<any>, Prize: Model<any>) => {
-  const user = await User.findById(userId);
-  if (!user) throw new Error('User not found');
-
-  const prizes = await Prize.find({}).lean();
-  const dailyLoginRewards = prizes?.[0]?.dailyLoginRewards || [];
-
-  // Check eligibility again
-  const status = checkDailyBonusAvailability(user, dailyLoginRewards);
-
-  if (!status || !status.available) {
-    throw new Error(status?.message || 'Bonus not available');
-  }
-
-  const updateOps: any = {
-    $set: {
-      'dailyLoginBonus.streak': status.day,
-      'dailyLoginBonus.lastClaimedAt': new Date(), // Now UTC
-    },
-    $inc: {}
-  };
-
-  if (status.reward.coins > 0) updateOps.$inc.balance = status.reward.coins;
-  if (status.reward.points > 0) updateOps.$inc.points = status.reward.points;
-
-  const updatedUser = await User.findByIdAndUpdate(userId, updateOps, { new: true });
-
-  return {
-    success: true,
-    day: status.day,
-    reward: status.reward,
-    newBalance: updatedUser.balance,
-    newPoints: updatedUser.points
-  };
-};
 
 // -----------------------------------------------------------
 // 🏆 ENSURE PUBLIC TOURNAMENT EXISTS
@@ -353,60 +244,9 @@ export const handleNearbyPlayers = async (
     // 4. Global Data
     const globalData = await getCachedGlobalData(Tournament, Prize, Theme, AppVersion);
     const { prizes: allPrizes, appVersion: latestAppVersion, themes: allThemes } = globalData;
-    const dailyLoginRewards = allPrizes?.[0]?.dailyLoginRewards || [];
-
-    // -----------------------------------------------------------
-    // 🎁 AUTO-CLAIM DAILY BONUS
-    // -----------------------------------------------------------
-    // Check eligibility
-    const bonusStatus = checkDailyBonusAvailability(userWithTournament, dailyLoginRewards);
-    let dailyBonusResponse = null;
-
-    if (bonusStatus && bonusStatus.available) {
-      // ✅ CLAIM IT NOW
-      const updateOps: any = {
-        $set: {
-          'dailyLoginBonus.streak': bonusStatus.day,
-          'dailyLoginBonus.lastClaimedAt': new Date(),
-        },
-        $inc: {}
-      };
-
-      if (bonusStatus.reward.coins > 0) updateOps.$inc.balance = bonusStatus.reward.coins;
-      if (bonusStatus.reward.points > 0) updateOps.$inc.points = bonusStatus.reward.points;
-
-      // Persist to DB
-      await User.updateOne({ _id: userId }, updateOps);
-
-      // Update Local Object (so UI shows updated balance immediately)
-      if (bonusStatus.reward.coins > 0) {
-        userWithTournament.balance = (userWithTournament.balance || 0) + bonusStatus.reward.coins;
-      }
-      if (bonusStatus.reward.points > 0) {
-        userWithTournament.points = (userWithTournament.points || 0) + bonusStatus.reward.points;
-      }
-
-      dailyBonusResponse = {
-        available: false, // It's no longer available because we just claimed it
-        claimedNow: true, // Flag for UI to show "You collected X"
-        day: bonusStatus.day,
-        reward: bonusStatus.reward,
-        nextDay: bonusStatus.nextDay,
-        message: "Daily bonus auto-claimed!"
-      };
-    } else {
-      // Not available (already claimed or config error)
-      dailyBonusResponse = {
-        available: false,
-        claimedNow: false,
-        day: bonusStatus?.day || (userWithTournament.dailyLoginBonus?.streak || 1),
-        reward: null,
-        message: bonusStatus?.message || "Already claimed"
-      };
-    }
 
     // 5. Generate Lists
-    const userTournaments = getUserTournaments(userWithTournament);
+    // const userTournaments = getUserTournaments(userWithTournament);
     const currentPoints = userWithTournament.points || 0;
     const currentId = userWithTournament._id;
     const currentUsername = userWithTournament.username || '';
@@ -481,11 +321,6 @@ export const handleNearbyPlayers = async (
         ],
       });
     }
-
-    const nairobiZone = 'Africa/Nairobi';
-    const now = DateTime.now().setZone(nairobiZone);
-    let nextBonusDate = now.set({ weekday: 7, hour: 23, minute: 59, second: 0, millisecond: 0 });
-    if (nextBonusDate < now) nextBonusDate = nextBonusDate.plus({ weeks: 1 });
 
     return {
       _id: userWithTournament._id,
