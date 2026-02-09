@@ -26,6 +26,13 @@ const getStageNameForLevel = (level: number, totalLevels: number): string => {
     'Stage 1', 'Stage 2', 'Round of 32', 'Round 16',
     'Quarter Finals', 'Semi Finals', 'Finals',
   ];
+  
+  // ✅ FIX: Handle edge cases for level indexing
+  if (level < 1 || level > totalLevels) {
+    console.warn(`⚠️ Invalid level ${level} for tournament with ${totalLevels} levels`);
+    return `Stage ${level}`;
+  }
+  
   return levelNameOptions[level - 1] || `Stage ${level}`;
 };
 
@@ -120,10 +127,34 @@ export const updateTournamentProgress = async (
   tournament,
   models?, 
 ) => {
+  // ✅ FIX: Validate input parameters
+  if (!gameState || !winnerUser || !loserUser || !tournament) {
+    console.error('❌ Invalid parameters passed to updateTournamentProgress');
+    return {
+      tournamentCompleted: false,
+      grandPrizeAwarded: false,
+      winnerNewLevel: null,
+      loserResetToLevel: null,
+      matchWinner: null,
+      matchInProgress: true,
+      currentScore: {},
+      requiredWins: 0,
+      tournamentProgressRemoved: { winner: false, loser: false },
+    };
+  }
+
   // Convert IDs to strings explicitly for reliable usage
   const winnerIdStr = String(winnerUser._id);
   const loserIdStr = String(loserUser._id);
   const tournamentIdStr = String(gameState.tournamentId || tournament._id);
+
+  // ✅ FIX: Initialize tournamentProgress array if it doesn't exist
+  if (!Array.isArray(winnerUser.tournamentProgress)) {
+    winnerUser.tournamentProgress = [];
+  }
+  if (!Array.isArray(loserUser.tournamentProgress)) {
+    loserUser.tournamentProgress = [];
+  }
 
   // Find index using string comparison
   let winnerTournamentProgressIndex = winnerUser.tournamentProgress.findIndex(
@@ -145,13 +176,50 @@ export const updateTournamentProgress = async (
   const winnerTournamentProgress = winnerUser.tournamentProgress[winnerTournamentProgressIndex];
   const loserTournamentProgress = loserUser.tournamentProgress[loserTournamentProgressIndex];
 
-  const winnerLevelData = getOrCreateLevelData(winnerTournamentProgress, winnerTournamentProgress.currentLevel, loserUser, tournament, winnerUser._id);
-  const loserLevelData = getOrCreateLevelData(loserTournamentProgress, loserTournamentProgress.currentLevel, winnerUser, tournament, loserUser._id);
+  // ✅ FIX: Validate currentLevel is within bounds
+  const totalLevels = Array.isArray(tournament.levels) 
+    ? tournament.levels.length 
+    : (tournament.levels || 1);
+
+  if (winnerTournamentProgress.currentLevel < 1) {
+    winnerTournamentProgress.currentLevel = 1;
+  }
+  if (winnerTournamentProgress.currentLevel > totalLevels) {
+    console.warn(`⚠️ Winner's current level ${winnerTournamentProgress.currentLevel} exceeds total levels ${totalLevels}`);
+    winnerTournamentProgress.currentLevel = totalLevels;
+  }
+
+  if (loserTournamentProgress.currentLevel < 1) {
+    loserTournamentProgress.currentLevel = 1;
+  }
+  if (loserTournamentProgress.currentLevel > totalLevels) {
+    console.warn(`⚠️ Loser's current level ${loserTournamentProgress.currentLevel} exceeds total levels ${totalLevels}`);
+    loserTournamentProgress.currentLevel = totalLevels;
+  }
+
+  const winnerLevelData = getOrCreateLevelData(
+    winnerTournamentProgress, 
+    winnerTournamentProgress.currentLevel, 
+    loserUser, 
+    tournament, 
+    winnerUser._id
+  );
+  const loserLevelData = getOrCreateLevelData(
+    loserTournamentProgress, 
+    loserTournamentProgress.currentLevel, 
+    winnerUser, 
+    tournament, 
+    loserUser._id
+  );
 
   // Increment scores using string keys
   // Note: getOrCreateLevelData ensures .scores is a plain object now
   winnerLevelData.scores[winnerIdStr] = Number(winnerLevelData.scores[winnerIdStr]) + 1;
   loserLevelData.scores[winnerIdStr] = Number(loserLevelData.scores[winnerIdStr]) + 1; // Update winner's score in loser's data
+
+  // ✅ FIX: Also update loser's score in both players' data for consistency
+  winnerLevelData.scores[loserIdStr] = Number(winnerLevelData.scores[loserIdStr]) || Number(loserLevelData.scores[loserIdStr]) || 0;
+  loserLevelData.scores[loserIdStr] = Number(loserLevelData.scores[loserIdStr]) || 0;
 
   winnerUser.markModified('tournamentProgress');
   loserUser.markModified('tournamentProgress');
@@ -160,6 +228,8 @@ export const updateTournamentProgress = async (
   const requiredWins = getRequiredWins(tournament.matchFormat);
   const winnerScore = Number(winnerLevelData.scores[winnerIdStr]) || 0;
   const loserScore = Number(winnerLevelData.scores[loserIdStr]) || 0;
+
+  console.log(`[TournamentProgress] Winner: ${winnerIdStr}, Loser: ${loserIdStr}, Scores: ${winnerScore}-${loserScore}, Required: ${requiredWins}`);
 
   let tournamentCompleted = false;
   let grandPrizeAwarded = false;
@@ -171,48 +241,61 @@ export const updateTournamentProgress = async (
   let removeLoserTournamentProgress = false;
 
   // Determine Match Winner
-  if (winnerScore >= requiredWins) winnerWonMatch = true;
-  else if (loserScore >= requiredWins) loserWonMatch = true;
+  if (winnerScore >= requiredWins) {
+    winnerWonMatch = true;
+  } else if (loserScore >= requiredWins) {
+    loserWonMatch = true;
+  }
 
   if (winnerWonMatch || loserWonMatch) {
     winnerLevelData.status = 'completed';
     loserLevelData.status = 'completed';
 
-    // ✅ Fix: Handle both Array of Levels or Number of Levels
-    const totalLevels = Array.isArray(tournament.levels) 
-      ? tournament.levels.length 
-      : (tournament.levels || 1);
-
     if (winnerWonMatch) {
+      console.log(`[TournamentProgress] ✅ Winner won the match at level ${winnerTournamentProgress.currentLevel}`);
+      
       if (winnerTournamentProgress.currentLevel >= totalLevels) {
+        console.log(`[TournamentProgress] 🏆 Winner completed all levels! Tournament complete.`);
         winnerTournamentProgress.status = 'completed';
         tournamentCompleted = true;
         grandPrizeAwarded = true;
         removeWinnerTournamentProgress = true;
       } else {
+        console.log(`[TournamentProgress] ⬆️ Winner advancing to level ${winnerTournamentProgress.currentLevel + 1}`);
         winnerTournamentProgress.currentLevel += 1;
         winnerNewLevel = winnerTournamentProgress.currentLevel;
       }
-      // Loser reset logic
+      
+      // ✅ FIX: Loser reset logic - clear all progress
+      console.log(`[TournamentProgress] ⬇️ Loser reset to level 1`);
       loserTournamentProgress.currentLevel = 1;
       loserTournamentProgress.levels = [];
-      loserTournamentProgress.opponentsPlayed = []; // ✅ Added: Clear opponents played for loser
+      loserTournamentProgress.opponentsPlayed = [];
       loserResetToLevel = 1;
+      
     } else if (loserWonMatch) {
-        if (loserTournamentProgress.currentLevel >= totalLevels) {
-            loserTournamentProgress.status = 'completed';
-            grandPrizeAwarded = true;
-            tournamentCompleted = true;
-            removeLoserTournamentProgress = true;
-        } else {
-            loserTournamentProgress.currentLevel += 1;
-        }
-        winnerTournamentProgress.currentLevel = 1;
-        winnerTournamentProgress.levels = [];
-        winnerTournamentProgress.opponentsPlayed = [];
-        loserResetToLevel = 1;
+      console.log(`[TournamentProgress] ✅ Loser won the match at level ${loserTournamentProgress.currentLevel}`);
+      
+      if (loserTournamentProgress.currentLevel >= totalLevels) {
+        console.log(`[TournamentProgress] 🏆 Loser completed all levels! Tournament complete.`);
+        loserTournamentProgress.status = 'completed';
+        grandPrizeAwarded = true;
+        tournamentCompleted = true;
+        removeLoserTournamentProgress = true;
+      } else {
+        console.log(`[TournamentProgress] ⬆️ Loser advancing to level ${loserTournamentProgress.currentLevel + 1}`);
+        loserTournamentProgress.currentLevel += 1;
+      }
+      
+      // ✅ FIX: Winner reset logic - clear all progress
+      console.log(`[TournamentProgress] ⬇️ Winner reset to level 1`);
+      winnerTournamentProgress.currentLevel = 1;
+      winnerTournamentProgress.levels = [];
+      winnerTournamentProgress.opponentsPlayed = [];
+      loserResetToLevel = 1; // The "loser" of this match is the winner
     }
   } else {
+    console.log(`[TournamentProgress] 🎮 Match continues - current scores: ${winnerScore}-${loserScore}`);
     winnerLevelData.status = 'pending';
     loserLevelData.status = 'pending';
   }
@@ -220,14 +303,61 @@ export const updateTournamentProgress = async (
   winnerTournamentProgress.lastUpdated = new Date();
   loserTournamentProgress.lastUpdated = new Date();
 
+  // ✅ FIX: Check if tournament is Global Championship before removing progress
   const isGlobalChampionship = tournament.name === 'Global Championship';
+  
   if (removeWinnerTournamentProgress && !isGlobalChampionship) {
+    console.log(`[TournamentProgress] 🗑️ Removing winner's tournament progress (tournament completed)`);
     winnerUser.tournamentProgress.splice(winnerTournamentProgressIndex, 1);
     winnerUser.markModified('tournamentProgress');
   }
+  
   if (removeLoserTournamentProgress && !isGlobalChampionship) {
+    console.log(`[TournamentProgress] 🗑️ Removing loser's tournament progress (tournament completed)`);
     loserUser.tournamentProgress.splice(loserTournamentProgressIndex, 1);
     loserUser.markModified('tournamentProgress');
+  }
+
+  // ✅ FIX: Save users immediately after modifying tournament progress
+  try {
+    await Promise.all([
+      winnerUser.save(),
+      loserUser.save(),
+    ]);
+    console.log(`[TournamentProgress] ✅ Saved tournament progress for both players`);
+  } catch (saveError) {
+    console.error(`[TournamentProgress] ❌ Failed to save tournament progress:`, saveError);
+    // ✅ Attempt retry with fresh copies
+    try {
+      if (models?.User) {
+        const freshWinner = await models.User.findById(winnerUser._id);
+        const freshLoser = await models.User.findById(loserUser._id);
+        
+        if (freshWinner && freshLoser) {
+          // Re-apply changes to fresh copies
+          let freshWinnerProgressIndex = freshWinner.tournamentProgress.findIndex(
+            (tp) => String(tp.tournamentId) === tournamentIdStr,
+          );
+          let freshLoserProgressIndex = freshLoser.tournamentProgress.findIndex(
+            (tp) => String(tp.tournamentId) === tournamentIdStr,
+          );
+
+          if (freshWinnerProgressIndex !== -1) {
+            freshWinner.tournamentProgress[freshWinnerProgressIndex] = winnerTournamentProgress;
+            freshWinner.markModified('tournamentProgress');
+          }
+          if (freshLoserProgressIndex !== -1) {
+            freshLoser.tournamentProgress[freshLoserProgressIndex] = loserTournamentProgress;
+            freshLoser.markModified('tournamentProgress');
+          }
+
+          await Promise.all([freshWinner.save(), freshLoser.save()]);
+          console.log(`[TournamentProgress] ✅ Saved tournament progress on retry`);
+        }
+      }
+    } catch (retryError) {
+      console.error(`[TournamentProgress] ❌ Failed to save on retry:`, retryError);
+    }
   }
 
   return {
@@ -254,10 +384,67 @@ export const handleTournamentContinuation = async (
   gameType,
   db?, 
 ) => {
+  // ✅ FIX: Validate input parameters
+  if (!gameState || !winnerUser || !loserUser || !tournamentData) {
+    console.error('❌ Invalid parameters for tournament continuation');
+    return;
+  }
+
+  // ✅ FIX: Check if both players are still online and available
+  const winnerIdStr = String(winnerUser._id);
+  const loserIdStr = String(loserUser._id);
+  
+  const winnerClient = clients.get(winnerIdStr);
+  const loserClient = clients.get(loserIdStr);
+
+  // ✅ FIX: Validate both players are connected (unless one is AI)
+  const isLoserAI = loserUser.isAI;
+  const isWinnerAI = winnerUser.isAI;
+
+  if (!isWinnerAI && (!winnerClient || winnerClient.ws?.readyState !== WebSocket.OPEN)) {
+    console.warn(`⚠️ Winner ${winnerIdStr} not connected for tournament continuation. Aborting.`);
+    // ✅ Clean up loser's busy state if they're still connected
+    if (loserClient) {
+      loserClient.inGameWith = undefined;
+      loserClient.gameId = undefined;
+      loserClient.activeStake = undefined;
+    }
+    return;
+  }
+
+  if (!isLoserAI && (!loserClient || loserClient.ws?.readyState !== WebSocket.OPEN)) {
+    console.warn(`⚠️ Loser ${loserIdStr} not connected for tournament continuation. Aborting.`);
+    // ✅ Clean up winner's busy state if they're still connected
+    if (winnerClient) {
+      winnerClient.inGameWith = undefined;
+      winnerClient.gameId = undefined;
+      winnerClient.activeStake = undefined;
+    }
+    return;
+  }
+
   const requestId = generateId();
   const expiryTimeout = setTimeout(() => {
-    pendingRequests.delete(requestId);
-  }, 10000);
+    const request = pendingRequests.get(requestId);
+    if (request) {
+      console.warn(`⚠️ Tournament continuation request ${requestId} expired`);
+      pendingRequests.delete(requestId);
+      
+      // ✅ Clean up both players if request expires
+      const wClient = clients.get(winnerIdStr);
+      if (wClient) {
+        wClient.inGameWith = undefined;
+        wClient.gameId = undefined;
+        wClient.activeStake = undefined;
+      }
+      const lClient = clients.get(loserIdStr);
+      if (lClient) {
+        lClient.inGameWith = undefined;
+        lClient.gameId = undefined;
+        lClient.activeStake = undefined;
+      }
+    }
+  }, 15000); // ✅ Increased timeout to 15 seconds for continuation
 
   const winnerPlayerInfo: PlayerInfo = userToPlayerInfo(
     winnerUser,
@@ -276,19 +463,13 @@ export const handleTournamentContinuation = async (
     gameType: gameType as 'NORMAL' | 'TOURNAMENT',
     timestamp: Date.now(),
     timeout: expiryTimeout,
-    isContinuation: true, // ✅ ADD THIS FLAG
-    skipBalanceCheck: true, // ✅ ADD THIS FLAG - more explicit
+    isContinuation: true,
+    skipBalanceCheck: true,
   };
 
   pendingRequests.set(requestId, gameRequest);
 
-  const winnerIdStr = String(winnerUser._id);
-  const loserIdStr = String(loserUser._id);
-
   console.log(`🔄 Auto-initializing next round for ${winnerIdStr} vs ${loserIdStr}. Request ID: ${requestId}`);
-
-  const isLoserAI = loserUser.isAI;
-  const isWinnerAI = winnerUser.isAI;
 
   if (isLoserAI || isWinnerAI) {
     let humanPlayerClient: any;
@@ -304,51 +485,96 @@ export const handleTournamentContinuation = async (
       humanPlayerInfo = winnerPlayerInfo;
       aiPlayerInfo = loserPlayerInfo;
     } else {
+      // ✅ FIX: Both are AI - this shouldn't happen, but handle it gracefully
+      console.error(`❌ Both players are AI in tournament continuation. Aborting.`);
+      pendingRequests.delete(requestId);
+      clearTimeout(expiryTimeout);
       return;
     }
 
     if (humanPlayerClient && humanPlayerClient.ws) {
-      await handleAIGameRequest({
-        ws: humanPlayerClient.ws,
-        data: {
-          user: humanPlayerInfo,
-          opponent: aiPlayerInfo,
-          stake: gameState.stake,
-          tournamentId: String(tournamentData._id),
-          gameType: gameType as 'NORMAL' | 'TOURNAMENT',
-          skipBalanceCheck: true, // ✅ PASS FLAG TO AI HANDLER TOO
-        },
-      });
+      try {
+        await handleAIGameRequest({
+          ws: humanPlayerClient.ws,
+          data: {
+            user: humanPlayerInfo,
+            opponent: aiPlayerInfo,
+            stake: gameState.stake,
+            tournamentId: String(tournamentData._id),
+            gameType: gameType as 'NORMAL' | 'TOURNAMENT',
+            skipBalanceCheck: true,
+          },
+        });
+        console.log(`✅ AI game request sent for tournament continuation`);
+      } catch (aiError) {
+        console.error(`❌ Failed to handle AI game request:`, aiError);
+        pendingRequests.delete(requestId);
+        clearTimeout(expiryTimeout);
+        // ✅ Clean up human player
+        if (humanPlayerClient) {
+          humanPlayerClient.inGameWith = undefined;
+          humanPlayerClient.gameId = undefined;
+          humanPlayerClient.activeStake = undefined;
+        }
+      }
+    } else {
+      console.error(`❌ Human player client not available for AI continuation`);
+      pendingRequests.delete(requestId);
+      clearTimeout(expiryTimeout);
     }
   } else {
     // Human vs Human: Auto-Accept Both Sides
-    const winnerClient = clients.get(winnerIdStr);
-    const loserClient = clients.get(loserIdStr);
+    let acceptedCount = 0;
+    const targetAcceptCount = 2;
 
-    if (
-      winnerClient &&
-      winnerClient.ws &&
-      winnerClient.ws.readyState === WebSocket.OPEN
-    ) {
-      await handleGameRequestAccepted({
-        ws: winnerClient.ws,
-        data: { requestId: requestId },
-      });
-    } else {
-        console.warn(`⚠️ Winner ${winnerIdStr} not connected for continuation. Request ${requestId} pending.`);
+    // ✅ FIX: Add error handling for auto-acceptance
+    try {
+      if (winnerClient && winnerClient.ws && winnerClient.ws.readyState === WebSocket.OPEN) {
+        await handleGameRequestAccepted({
+          ws: winnerClient.ws,
+          data: { requestId: requestId },
+        });
+        acceptedCount++;
+        console.log(`✅ Winner ${winnerIdStr} auto-accepted continuation`);
+      } else {
+        console.warn(`⚠️ Winner ${winnerIdStr} not connected for continuation.`);
+      }
+    } catch (winnerError) {
+      console.error(`❌ Failed to auto-accept for winner ${winnerIdStr}:`, winnerError);
     }
 
-    if (
-      loserClient &&
-      loserClient.ws &&
-      loserClient.ws.readyState === WebSocket.OPEN
-    ) {
-      await handleGameRequestAccepted({
-        ws: loserClient.ws,
-        data: { requestId: requestId },
-      });
-    } else {
-        console.warn(`⚠️ Loser ${loserIdStr} not connected for continuation. Request ${requestId} pending.`);
+    try {
+      if (loserClient && loserClient.ws && loserClient.ws.readyState === WebSocket.OPEN) {
+        await handleGameRequestAccepted({
+          ws: loserClient.ws,
+          data: { requestId: requestId },
+        });
+        acceptedCount++;
+        console.log(`✅ Loser ${loserIdStr} auto-accepted continuation`);
+      } else {
+        console.warn(`⚠️ Loser ${loserIdStr} not connected for continuation.`);
+      }
+    } catch (loserError) {
+      console.error(`❌ Failed to auto-accept for loser ${loserIdStr}:`, loserError);
+    }
+
+    // ✅ FIX: Clean up if both didn't accept
+    if (acceptedCount < targetAcceptCount) {
+      console.warn(`⚠️ Tournament continuation failed - only ${acceptedCount}/${targetAcceptCount} players accepted`);
+      pendingRequests.delete(requestId);
+      clearTimeout(expiryTimeout);
+      
+      // ✅ Clean up both players
+      if (winnerClient) {
+        winnerClient.inGameWith = undefined;
+        winnerClient.gameId = undefined;
+        winnerClient.activeStake = undefined;
+      }
+      if (loserClient) {
+        loserClient.inGameWith = undefined;
+        loserClient.gameId = undefined;
+        loserClient.activeStake = undefined;
+      }
     }
   }
 };

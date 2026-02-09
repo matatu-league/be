@@ -7,22 +7,183 @@ import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import { cancelBroadcast, GAME_TYPES } from './tournaments';
 
 /**
- * ✅ SAFE DELETE: Safely delete a pending request and clear its timeout
- * This should be the ONLY way to remove requests from pendingRequests
+ * ✅ REQUEST STATUS MANAGEMENT
+ * Prevents race conditions by marking requests as processing
  */
-const deletePendingRequest = (requestId: string): boolean => {
-  const request = pendingRequests.get(requestId);
+type RequestStatus = 'pending' | 'processing' | 'completed' | 'failed';
+
+interface PendingRequest {
+  user: any;
+  opponent: any;
+  requester?: any;
+  gameType: string;
+  stake?: any;
+  betAmount?: number;
+  skipBalanceCheck?: boolean;
+  isContinuation?: boolean;
+  tournamentId?: string;
+  broadcastId?: string;
+  timeout: NodeJS.Timeout | null;
+  status: RequestStatus; // ✅ Track processing status
+  processingBy?: string; // ✅ Track which handler is processing
+}
+
+/**
+ * ✅ ATOMIC REQUEST CLAIM (FIXED)
+ * Returns true only if this handler successfully claims the request
+ * Now handles undefined status for backward compatibility
+ */
+const claimRequest = (requestId: string, handlerId: string): boolean => {
+  const request = pendingRequests.get(requestId) as PendingRequest;
   if (!request) return false;
   
-  // Clear timeout BEFORE deleting
-  if (request.timeout) {
-    clearTimeout(request.timeout);
-    request.timeout = null; // Prevent double-clear
+  // ✅ FIX: Initialize status if not set (backward compatibility)
+  if (!request.status) {
+    request.status = 'pending';
   }
   
-  // Now safe to delete
-  pendingRequests.delete(requestId);
+  // Only claim if still pending
+  if (request.status !== 'pending') {
+    console.log(`[CLAIM] ⏭️ Request ${requestId} already ${request.status} by ${request.processingBy}`);
+    return false;
+  }
+  
+  // Atomically claim the request
+  request.status = 'processing';
+  request.processingBy = handlerId;
+  
+  // Clear timeout to prevent it from firing during processing
+  if (request.timeout) {
+    clearTimeout(request.timeout);
+    request.timeout = null;
+  }
+  
+  console.log(`[CLAIM] ✅ Request ${requestId} claimed by ${handlerId}`);
   return true;
+};
+
+/**
+ * ✅ SAFE DELETE: Safely delete a pending request
+ */
+const deletePendingRequest = (requestId: string, reason: string = 'unknown'): boolean => {
+  const request = pendingRequests.get(requestId) as PendingRequest;
+  if (!request) return false;
+  
+  // Clear timeout if still exists (safety net)
+  if (request.timeout) {
+    clearTimeout(request.timeout);
+    request.timeout = null;
+  }
+  
+  pendingRequests.delete(requestId);
+  console.log(`[DELETE] 🗑️ Request ${requestId} deleted (${reason})`);
+  return true;
+};
+
+/**
+ * ✅ MARK REQUEST AS FAILED
+ * Marks request as failed but doesn't delete it immediately
+ */
+const markRequestFailed = (requestId: string, reason: string): void => {
+  const request = pendingRequests.get(requestId) as PendingRequest;
+  if (request && request.status === 'processing') {
+    request.status = 'failed';
+    console.log(`[FAIL] ❌ Request ${requestId} failed: ${reason}`);
+    // Schedule cleanup after a short delay to allow duplicate attempts to see the failure
+    setTimeout(() => deletePendingRequest(requestId, `failed: ${reason}`), 1000);
+  }
+};
+
+/**
+ * ✅ VALIDATE ACTIVE GAME STATE
+ * Checks if player is truly in an active game (not stale mapping)
+ */
+const isPlayerInActiveGame = (playerId: string): { inGame: boolean; gameId?: string } => {
+  const gameId = playerGameMap.get(playerId);
+  
+  if (!gameId) {
+    return { inGame: false };
+  }
+  
+  const game = gameStates.get(gameId);
+  
+  // Stale mapping - cleanup
+  if (!game) {
+    console.log(`[VALIDATE] 🧹 Cleaning stale mapping for player ${playerId} -> ${gameId}`);
+    playerGameMap.delete(playerId);
+    
+    // Also cleanup client state
+    const client = clients.get(playerId);
+    if (client) {
+      client.inGameWith = undefined;
+      client.gameId = undefined;
+      client.activeStake = undefined;
+    }
+    
+    return { inGame: false };
+  }
+  
+  // Verify player is actually in the game state
+  if (!game.players?.[playerId]) {
+    console.log(`[VALIDATE] ⚠️ Player ${playerId} in gameMap but not in gameState ${gameId}`);
+    playerGameMap.delete(playerId);
+    return { inGame: false };
+  }
+  
+  return { inGame: true, gameId };
+};
+
+/**
+ * ✅ VALIDATE WEBSOCKET CONNECTION
+ * Ensures WebSocket is open and ready to receive messages
+ */
+const isWebSocketReady = (ws: any): boolean => {
+  return ws && ws.readyState === 1; // 1 = OPEN
+};
+
+/**
+ * ✅ SEND ERROR SAFELY
+ * Only sends error if WebSocket is open
+ */
+const sendError = (ws: any, message: string, code?: string): void => {
+  if (!isWebSocketReady(ws)) {
+    console.log(`[SEND] ⚠️ Cannot send error, WebSocket not ready`);
+    return;
+  }
+  
+  ws.send(JSON.stringify({
+    type: 'ERRO',
+    message,
+    code,
+  }));
+};
+
+/**
+ * ✅ CLEANUP PLAYER REQUESTS
+ * Removes all pending requests involving specific players
+ */
+const cleanupPlayerRequests = (userId: string, opponentId: string): number => {
+  let cleanedCount = 0;
+  
+  for (const [reqId, req] of pendingRequests.entries()) {
+    const request = req as PendingRequest;
+    
+    // Skip if already being processed or completed
+    if (request.status && request.status !== 'pending') continue;
+    
+    const rUserId = String(request.user?._id || request.requester?._id);
+    const rOpponentId = String(request.opponent?._id);
+    
+    const involvesUser = rUserId === userId || rOpponentId === userId;
+    const involvesOpponent = rUserId === opponentId || rOpponentId === opponentId;
+    
+    if (involvesUser || involvesOpponent) {
+      deletePendingRequest(reqId, 'player now in game');
+      cleanedCount++;
+    }
+  }
+  
+  return cleanedCount;
 };
 
 interface HandleGameRequestAcceptedProps {
@@ -37,223 +198,282 @@ export const handleGameRequestAccepted = async ({
   data,
 }: HandleGameRequestAcceptedProps): Promise<void> => {
   const { requestId } = data;
+  const handlerId = `accept-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+  
+  console.log(`[GAME_ACCEPT] 🎮 Processing acceptance for request ${requestId} by ${handlerId}`);
 
+  // ==========================================
   // 1. VALIDATE WS CONTEXT
+  // ==========================================
   if (!ws.db) {
-    console.error(`[GAME_ACCEPT] ❌ CRITICAL: ws.db is undefined.`);
+    console.error(`[GAME_ACCEPT] ❌ CRITICAL: ws.db is undefined`);
+    sendError(ws, 'Server configuration error');
+    return;
+  }
+  
+  if (!isWebSocketReady(ws)) {
+    console.error(`[GAME_ACCEPT] ❌ WebSocket not ready`);
     return;
   }
   
   const { User: UserModel } = ws.db;
 
-  const request = pendingRequests.get(requestId);
-
-  // 2. VALIDATE REQUEST EXISTENCE
+  // ==========================================
+  // 2. ATOMIC REQUEST CLAIM
+  // ==========================================
+  if (!claimRequest(requestId, handlerId)) {
+    console.log(`[GAME_ACCEPT] ⏭️ Request already being processed or expired`);
+    sendError(ws, 'Request already processed or expired', 'REQUEST_ALREADY_PROCESSED');
+    return;
+  }
+  
+  const request = pendingRequests.get(requestId) as PendingRequest;
+  
+  // Double-check after claim (safety)
   if (!request) {
-    console.error(`[GAME_ACCEPT] ❌ Request expired or missing in memory.`);
-    ws.send(
-      JSON.stringify({
-        type: 'ERRO',
-        message: 'Request expired or invalid',
-      }),
-    );
+    console.error(`[GAME_ACCEPT] ❌ Request disappeared after claim`);
+    sendError(ws, 'Request no longer available');
     return;
   }
 
-  // ✅ DON'T DELETE REQUEST YET - Clear timeout only
-  if (request.timeout) {
-    clearTimeout(request.timeout);
-  }
-  
-  // ✅ REVOKE BROADCAST IMMEDIATELY
-  if (request.gameType === GAME_TYPES.TOURNAMENT && request.broadcastId) {
-    cancelBroadcast(request.broadcastId, requestId);
-  }
-
   try {
+    // ==========================================
+    // 3. EXTRACT AND VALIDATE REQUEST DATA
+    // ==========================================
     const user = request.user || request.requester;
     const opponent = request.opponent;
     const { gameType } = request;
 
-    // ✅ CHECK FOR SKIP BALANCE FLAG
-    const skipBalanceCheck = request.skipBalanceCheck === true || request.isContinuation === true;
-
-    // ✅ FIX: "stake" validation
-    let stake = request.stake;
-    if (!stake) {
-        if (request.betAmount !== undefined) {
-             stake = { amount: request.betAmount, charge: 0, points: 0 };
-        } else {
-             stake = { amount: 0, charge: 0, points: 0 };
-        }
-    }
-
     if (!user || !user._id || !opponent || !opponent._id) {
-        console.error('[GAME_ACCEPT] ❌ Missing participants in request');
-        ws.send(JSON.stringify({ type: 'ERRO', message: 'Invalid request data' }));
-        return;
+      console.error('[GAME_ACCEPT] ❌ Missing participants in request');
+      markRequestFailed(requestId, 'missing participants');
+      sendError(ws, 'Invalid request data - missing participants');
+      return;
     }
 
-    // 3. ID SANITIZATION
+    // ✅ ID SANITIZATION
     const userId = String(user._id);
     const opponentId = String(opponent._id);
 
-    // ==========================================
-    // ✅ NEW: STRICT ACTIVE GAME CHECK (BEFORE DB)
-    // ==========================================
-    const userActiveGameId = playerGameMap.get(userId);
-    const opponentActiveGameId = playerGameMap.get(opponentId);
-
-    // Helper to verify if game actually exists in state (not stale)
-    const isPlayerInActiveGame = (pid: string, gid: string | undefined) => {
-        if (!gid) return false;
-        const game = gameStates.get(gid);
-        if (!game) {
-            // Cleanup stale mapping
-            playerGameMap.delete(pid);
-            return false;
-        }
-        return true;
-    };
-
-    if (isPlayerInActiveGame(userId, userActiveGameId) || isPlayerInActiveGame(opponentId, opponentActiveGameId)) {
-        console.error(`[GAME_ACCEPT] ❌ Blocked: One player is already in an active game.`);
-        
-        // Remove this request as it cannot be fulfilled
-        deletePendingRequest(requestId); // ✅ Use safe delete
-
-        // ✅ Only send declined message if player is NOT already in game
-        const fromPlayer = clients.get(userId);
-        const toPlayer = clients.get(opponentId);
-        
-        // Note: checking !inGameWith works for both boolean false and undefined string
-        if (fromPlayer && !fromPlayer.inGameWith) {
-            fromPlayer.ws.send(JSON.stringify({ 
-                type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
-                message: 'You or your opponent are already in an active game.',
-                reason: 'PLAYER_BUSY'
-            }));
-        }
-        
-        if (toPlayer && !toPlayer.inGameWith) {
-            toPlayer.ws.send(JSON.stringify({ 
-                type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
-                message: 'You or your opponent are already in an active game.',
-                reason: 'PLAYER_BUSY'
-            }));
-        }
-        
-        return;
+    // ✅ STAKE VALIDATION & NORMALIZATION
+    const skipBalanceCheck = request.skipBalanceCheck === true || request.isContinuation === true;
+    
+    let stake = request.stake;
+    if (!stake) {
+      if (request.betAmount !== undefined) {
+        stake = { amount: request.betAmount, charge: 0, points: 0 };
+      } else {
+        stake = { amount: 0, charge: 0, points: 0 };
+      }
     }
 
     // ==========================================
-    // CRITICAL: BALANCE CHECK
+    // 4. ACTIVE GAME CHECK (RACE CONDITION PREVENTION)
     // ==========================================
-    
+    const userGameCheck = isPlayerInActiveGame(userId);
+    const opponentGameCheck = isPlayerInActiveGame(opponentId);
+
+    if (userGameCheck.inGame || opponentGameCheck.inGame) {
+      console.error(`[GAME_ACCEPT] ❌ BLOCKED: Player already in active game`);
+      console.error(`  User ${userId}: ${userGameCheck.inGame ? `in game ${userGameCheck.gameId}` : 'free'}`);
+      console.error(`  Opponent ${opponentId}: ${opponentGameCheck.inGame ? `in game ${opponentGameCheck.gameId}` : 'free'}`);
+      
+      markRequestFailed(requestId, 'player busy');
+      
+      // ✅ Only notify players who are NOT currently in a game
+      const userClient = clients.get(userId);
+      const opponentClient = clients.get(opponentId);
+      
+      // Check client state to avoid notifying players already in game
+      if (userClient && !userClient.inGameWith && isWebSocketReady(userClient.ws)) {
+        userClient.ws.send(JSON.stringify({ 
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
+          message: 'You or your opponent are already in an active game.',
+          reason: 'PLAYER_BUSY'
+        }));
+      }
+      
+      if (opponentClient && !opponentClient.inGameWith && isWebSocketReady(opponentClient.ws)) {
+        opponentClient.ws.send(JSON.stringify({ 
+          type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
+          message: 'You or your opponent are already in an active game.',
+          reason: 'PLAYER_BUSY'
+        }));
+      }
+      
+      return;
+    }
+
+    // ==========================================
+    // 5. DATABASE VALIDATION & BALANCE CHECK
+    // ==========================================
     const [dbUser, dbOpponent] = await Promise.all([
       UserModel.findOne({ _id: userId }).lean(),
       UserModel.findOne({ _id: opponentId }).lean(),
     ]);
 
-    // 4. VALIDATE DB USERS
     if (!dbUser || !dbOpponent) {
       console.error(`[GAME_ACCEPT] ❌ DB Lookup Failed`);
-      ws.send(JSON.stringify({ type: 'ERRO', message: 'User not found in DB' }));
+      markRequestFailed(requestId, 'user not found in DB');
+      sendError(ws, 'User not found in database', 'USER_NOT_FOUND');
       return;
     }
 
     const dbUserId = String(dbUser._id);
     const dbOpponentId = String(dbOpponent._id);
 
-    // ✅ SKIP BALANCE CHECK IF FLAG IS SET (Tournament Continuation)
+    // ✅ BALANCE CHECK (unless skipped for tournament continuation)
     if (!skipBalanceCheck) {
-        const totalRequired = (stake.amount || 0) + (stake.charge || 0);
+      const totalRequired = (stake.amount || 0) + (stake.charge || 0);
 
-        // Validate user balance
-        const userBalance = dbUser.balance || 0;
-        if (userBalance < totalRequired) {
-          const fromPlayer = clients.get(userId);
-          const toPlayer = clients.get(opponentId);
-          if (fromPlayer) fromPlayer.ws.send(JSON.stringify({ 
+      // Validate user balance
+      const userBalance = dbUser.balance || 0;
+      if (userBalance < totalRequired) {
+        console.error(`[GAME_ACCEPT] ❌ User insufficient balance: ${userBalance} < ${totalRequired}`);
+        markRequestFailed(requestId, 'user insufficient balance');
+        
+        const userClient = clients.get(userId);
+        const opponentClient = clients.get(opponentId);
+        
+        if (userClient && isWebSocketReady(userClient.ws)) {
+          userClient.ws.send(JSON.stringify({ 
             type: 'ERRO', 
-            message: `Insufficient balance.`, 
+            message: `Insufficient balance. Required: ${totalRequired}, Available: ${userBalance}`, 
             code: 'INSUFFICIENT_BALANCE_USER' 
           }));
-          if (toPlayer) toPlayer.ws.send(JSON.stringify({ 
+        }
+        
+        if (opponentClient && isWebSocketReady(opponentClient.ws)) {
+          opponentClient.ws.send(JSON.stringify({ 
             type: 'ERRO', 
             message: 'Opponent has insufficient balance', 
             code: 'OPPONENT_INSUFFICIENT_BALANCE' 
           }));
-          return; // ⚠️ Request still in pendingRequests - other player might fail too
         }
+        
+        return;
+      }
 
-        // Validate opponent balance
-        const opponentBalance = dbOpponent.balance || 0;
-        if (opponentBalance < totalRequired) {
-          const fromPlayer = clients.get(userId);
-          const toPlayer = clients.get(opponentId);
-          if (toPlayer) toPlayer.ws.send(JSON.stringify({ 
+      // Validate opponent balance
+      const opponentBalance = dbOpponent.balance || 0;
+      if (opponentBalance < totalRequired) {
+        console.error(`[GAME_ACCEPT] ❌ Opponent insufficient balance: ${opponentBalance} < ${totalRequired}`);
+        markRequestFailed(requestId, 'opponent insufficient balance');
+        
+        const userClient = clients.get(userId);
+        const opponentClient = clients.get(opponentId);
+        
+        if (opponentClient && isWebSocketReady(opponentClient.ws)) {
+          opponentClient.ws.send(JSON.stringify({ 
             type: 'ERRO', 
-            message: `Insufficient balance.`, 
+            message: `Insufficient balance. Required: ${totalRequired}, Available: ${opponentBalance}`, 
             code: 'INSUFFICIENT_BALANCE_OPPONENT' 
           }));
-          if (fromPlayer) fromPlayer.ws.send(JSON.stringify({ 
+        }
+        
+        if (userClient && isWebSocketReady(userClient.ws)) {
+          userClient.ws.send(JSON.stringify({ 
             type: 'ERRO', 
             message: 'Opponent has insufficient balance', 
             code: 'OPPONENT_INSUFFICIENT_BALANCE' 
           }));
-          return; // ⚠️ Request still in pendingRequests
         }
+        
+        return;
+      }
     } else {
-        console.log(`[GAME_ACCEPT] ✅ Skipping balance check (Tournament Continuation) for ${userId} vs ${opponentId}`);
+      console.log(`[GAME_ACCEPT] ✅ Skipping balance check (Tournament Continuation) for ${userId} vs ${opponentId}`);
     }
 
     // ==========================================
-    // ✅ ALL VALIDATION PASSED - DELETE REQUEST NOW
+    // 6. REVOKE TOURNAMENT BROADCAST (if applicable)
     // ==========================================
-    deletePendingRequest(requestId); // ✅ Use safe delete
+    if (request.gameType === GAME_TYPES.TOURNAMENT && request.broadcastId) {
+      try {
+        cancelBroadcast(request.broadcastId, requestId);
+        console.log(`[GAME_ACCEPT] ✅ Canceled broadcast ${request.broadcastId}`);
+      } catch (err) {
+        console.error(`[GAME_ACCEPT] ⚠️ Failed to cancel broadcast:`, err);
+        // Non-fatal - continue with game creation
+      }
+    }
 
     // ==========================================
-    // INITIALIZE GAME
+    // 7. INITIALIZE GAME STATE
     // ==========================================
+    console.log(`[GAME_ACCEPT] 🎲 Initializing game for ${userId} vs ${opponentId}`);
     
-    // ✅ Note: initializeDeck now handles setting clients.inGameWith internally
-    const { gameState } = await initializeDeck({
-      user: { ...dbUser, _id: dbUserId }, 
-      opponent: { ...dbOpponent, _id: dbOpponentId },
-      stake: stake,
-      gameType,
-      tournamentId: request.tournamentId,
-      models: ws.db,
-      skipWalletCharge: skipBalanceCheck 
-    });
+    let gameState;
+    let tournamentMatchResult;
+    
+    try {
+      const initResult = await initializeDeck({
+        user: { ...dbUser, _id: dbUserId }, 
+        opponent: { ...dbOpponent, _id: dbOpponentId },
+        stake: stake,
+        gameType,
+        tournamentId: request.tournamentId,
+        models: ws.db,
+        skipWalletCharge: skipBalanceCheck 
+      });
+      
+      gameState = initResult.gameState;
+      tournamentMatchResult = initResult.tournamentMatchResult;
+      
+    } catch (initError) {
+      console.error(`[GAME_ACCEPT] 💥 Game initialization failed:`, initError);
+      markRequestFailed(requestId, 'game init failed');
+      
+      // Notify both players
+      const userClient = clients.get(userId);
+      const opponentClient = clients.get(opponentId);
+      
+      if (userClient && isWebSocketReady(userClient.ws)) {
+        userClient.ws.send(JSON.stringify({ 
+          type: 'ERRO', 
+          message: 'Failed to create game. Please try again.', 
+          code: 'GAME_INIT_FAILED' 
+        }));
+      }
+      
+      if (opponentClient && isWebSocketReady(opponentClient.ws)) {
+        opponentClient.ws.send(JSON.stringify({ 
+          type: 'ERRO', 
+          message: 'Failed to create game. Please try again.', 
+          code: 'GAME_INIT_FAILED' 
+        }));
+      }
+      
+      return;
+    }
 
+    // ==========================================
+    // 8. REGISTER GAME STATE (ATOMIC)
+    // ==========================================
+    // ✅ CRITICAL: Only set playerGameMap AFTER successful game creation
     playerGameMap.set(dbUserId, gameState.gameId);
     playerGameMap.set(dbOpponentId, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
-
-    // ==========================================
-    // ✅ CLEANUP: DELETE ALL OTHER PENDING REQUESTS
-    // ==========================================
-    // Now that they are in a game, they cannot accept/send other requests.
-    let cleanedRequests = 0;
-    for (const [reqId, req] of pendingRequests.entries()) {
-        const rUserId = String(req.user._id);
-        const rOpponentId = String(req.opponent._id);
-
-        // Check if either player in the NEW game is involved in this pending request
-        const involvesUser = rUserId === userId || rOpponentId === userId;
-        const involvesOpponent = rUserId === opponentId || rOpponentId === opponentId;
-
-        if (involvesUser || involvesOpponent) {
-            deletePendingRequest(reqId); // ✅ Use safe delete
-            cleanedRequests++;
-        }
-    }
-    console.log(`[GAME_ACCEPT] 🧹 Cleaned ${cleanedRequests} other pending requests for users ${userId} and ${opponentId}`);
     
+    console.log(`[GAME_ACCEPT] ✅ Game ${gameState.gameId} registered successfully`);
+
+    // ==========================================
+    // 9. CLEANUP PENDING REQUESTS
+    // ==========================================
+    // Mark this request as completed before deleting
+    request.status = 'completed';
+    deletePendingRequest(requestId, 'game started');
+    
+    // Clean up all other requests involving these players
+    const cleanedCount = cleanupPlayerRequests(userId, opponentId);
+    console.log(`[GAME_ACCEPT] 🧹 Cleaned ${cleanedCount} other pending requests`);
+    
+    // Update online user status
     broadcastOnlineUsers();
 
+    // ==========================================
+    // 10. SEND GAME STATE TO PLAYERS
+    // ==========================================
     const response = {
       type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
       data: {
@@ -261,46 +481,82 @@ export const handleGameRequestAccepted = async ({
       },
     };
 
-    // ✅ Get fresh references (handled by initializeDeck, but we check here for safety)
-    const fromPlayer = clients.get(userId);
-    const toPlayer = clients.get(opponentId);
+    // ✅ Get fresh client references and verify state
+    const userClient = clients.get(userId);
+    const opponentClient = clients.get(opponentId);
 
-    // Only send GAME_REQUEST_ACCEPTED if player was not already in a game
-    if (fromPlayer && fromPlayer.ws.readyState === 1 && fromPlayer.inGameWith) {
-      fromPlayer.ws.send(JSON.stringify(response));
+    // Only send to players who are properly linked to this game
+    if (userClient && isWebSocketReady(userClient.ws)) {
+      // Verify client state matches game state
+      if (userClient.inGameWith === opponentId && userClient.gameId === gameState.gameId) {
+        userClient.ws.send(JSON.stringify(response));
+        console.log(`[GAME_ACCEPT] ✅ Sent game state to user ${userId}`);
+      } else {
+        console.error(`[GAME_ACCEPT] ⚠️ Client state mismatch for user ${userId}`);
+      }
+    } else {
+      console.error(`[GAME_ACCEPT] ⚠️ Cannot send to user ${userId} - WebSocket not ready`);
     }
-    if (toPlayer && toPlayer.ws.readyState === 1 && toPlayer.inGameWith) {
-      toPlayer.ws.send(JSON.stringify(response));
+    
+    if (opponentClient && isWebSocketReady(opponentClient.ws)) {
+      // Verify client state matches game state
+      if (opponentClient.inGameWith === userId && opponentClient.gameId === gameState.gameId) {
+        opponentClient.ws.send(JSON.stringify(response));
+        console.log(`[GAME_ACCEPT] ✅ Sent game state to opponent ${opponentId}`);
+      } else {
+        console.error(`[GAME_ACCEPT] ⚠️ Client state mismatch for opponent ${opponentId}`);
+      }
+    } else {
+      console.error(`[GAME_ACCEPT] ⚠️ Cannot send to opponent ${opponentId} - WebSocket not ready`);
     }
 
     // ==========================================
-    // TOURNAMENT UPDATES
+    // 11. TOURNAMENT DATABASE UPDATES
     // ==========================================
     if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
-      await Promise.all([
-        UserModel.updateOne(
-          { _id: dbUserId, 'tournamentProgress.tournamentId': request.tournamentId },
-          {
-            $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbOpponentId },
-            $set: { 'tournamentProgress.$.lastUpdated': new Date() },
-          },
-        ),
-        UserModel.updateOne(
-          { _id: dbOpponentId, 'tournamentProgress.tournamentId': request.tournamentId },
-          {
-            $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbUserId },
-            $set: { 'tournamentProgress.$.lastUpdated': new Date() },
-          },
-        ),
-      ]);
+      
+      // ✅ CRITICAL: Only update DB if this is an INITIAL ACCEPTANCE (not a continuation)
+      if (!request.isContinuation) {
+        try {
+          await Promise.all([
+            UserModel.updateOne(
+              { _id: dbUserId, 'tournamentProgress.tournamentId': request.tournamentId },
+              {
+                $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbOpponentId },
+                $set: { 'tournamentProgress.$.lastUpdated': new Date() },
+              },
+            ),
+            UserModel.updateOne(
+              { _id: dbOpponentId, 'tournamentProgress.tournamentId': request.tournamentId },
+              {
+                $addToSet: { 'tournamentProgress.$.opponentsPlayed': dbUserId },
+                $set: { 'tournamentProgress.$.lastUpdated': new Date() },
+              },
+            ),
+          ]);
 
-      console.log(`[GAME_ACCEPT] ✅ Tournament ${request.tournamentId} - Next Round Started`);
+          console.log(`[GAME_ACCEPT] ✅ Tournament ${request.tournamentId} - Progress Updated (Initial Acceptance)`);
+        } catch (tournamentErr) {
+          console.error(`[GAME_ACCEPT] ⚠️ Failed to update tournament progress:`, tournamentErr);
+          // Non-fatal - game is already created
+        }
+      } else {
+        console.log(`[GAME_ACCEPT] 🔄 Tournament Continuation - Skipping DB progress update`);
+      }
     }
+    
+    console.log(`[GAME_ACCEPT] 🎉 Game acceptance completed successfully`);
+    
   } catch (error) {
     console.error(`[GAME_ACCEPT] 💥 CRITICAL ERROR:`, error);
-    ws.send(JSON.stringify({ 
-      type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
-      message: 'Server error processing acceptance' 
-    }));
+    markRequestFailed(requestId, 'unexpected error');
+    
+    if (isWebSocketReady(ws)) {
+      ws.send(JSON.stringify({ 
+        type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
+        message: 'Server error processing acceptance. Please try again.', 
+        code: 'SERVER_ERROR' 
+      }));
+    }
   }
 };
