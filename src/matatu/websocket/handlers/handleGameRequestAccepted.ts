@@ -216,9 +216,8 @@ export const handleGameRequestAccepted = async ({
     // ==========================================
     // INITIALIZE GAME
     // ==========================================
-    const fromPlayer = clients.get(userId);
-    const toPlayer = clients.get(opponentId);
-
+    
+    // ✅ Note: initializeDeck now handles setting clients.inGameWith internally
     const { gameState } = await initializeDeck({
       user: { ...dbUser, _id: dbUserId }, 
       opponent: { ...dbOpponent, _id: dbOpponentId },
@@ -226,26 +225,12 @@ export const handleGameRequestAccepted = async ({
       gameType,
       tournamentId: request.tournamentId,
       models: ws.db,
-      skipWalletCharge: skipBalanceCheck // ✅ Pass flag to prevent charging wallet
+      skipWalletCharge: skipBalanceCheck 
     });
 
     playerGameMap.set(dbUserId, gameState.gameId);
     playerGameMap.set(dbOpponentId, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
-
-    // -------------------------------------------------------------
-    // ✅ UPDATE: Set inGameWith to opponent's ID (String) + Game Info
-    // -------------------------------------------------------------
-    if (fromPlayer) {
-        fromPlayer.inGameWith = String(dbOpponentId);
-        fromPlayer.gameId = gameState.gameId; // ✅ NEW: Set game ID
-        fromPlayer.activeStake = stake; // ✅ NEW: Set active stake
-    }
-    if (toPlayer) {
-        toPlayer.inGameWith = String(dbUserId);
-        toPlayer.gameId = gameState.gameId; // ✅ NEW: Set game ID
-        toPlayer.activeStake = stake; // ✅ NEW: Set active stake
-    }
 
     // ==========================================
     // ✅ CLEANUP: DELETE ALL OTHER PENDING REQUESTS
@@ -276,9 +261,11 @@ export const handleGameRequestAccepted = async ({
       },
     };
 
-    // ✅ Only send GAME_REQUEST_ACCEPTED if player was not already in a game
-    // This prevents race conditions where a player accepts multiple games simultaneously
-    // Note: Checking truthiness of inGameWith string covers the logic
+    // ✅ Get fresh references (handled by initializeDeck, but we check here for safety)
+    const fromPlayer = clients.get(userId);
+    const toPlayer = clients.get(opponentId);
+
+    // Only send GAME_REQUEST_ACCEPTED if player was not already in a game
     if (fromPlayer && fromPlayer.ws.readyState === 1 && fromPlayer.inGameWith) {
       fromPlayer.ws.send(JSON.stringify(response));
     }

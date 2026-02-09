@@ -153,13 +153,6 @@ const messageHandlers: Record<string, MessageHandler> = {
       sendErrorResponse(ws, 'Failed to update stake');
     }
   },
-  [WebSocketMessageType.TOURNAMENT_GAME_REQUEST]: async ({ ws, data }) => {
-    try {
-      await handleTournamentRequest({ ws, data });
-    } catch (e) {
-      sendErrorResponse(ws, 'Failed to process tournament request');
-    }
-  },
   [WebSocketMessageType.START]: async ({ ws, data }) => {
     try {
       await handleGameStart({ ws, data });

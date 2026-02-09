@@ -9,12 +9,14 @@ import {
   GameStake,
 } from '../websocket/types';
 import { ObjectId } from 'mongodb';
+// ✅ Added import for clients to update state immediately upon game creation
+import { clients } from '../websocket/state'; 
 
 // ✅ Define Interface for Injected Models
 interface GameModels {
   User: Model<any>;
   Tournament: Model<any>;
-  Theme: Model<any>; // ✅ Added Theme Model
+  Theme: Model<any>;
 }
 
 export interface GameInitializationResult {
@@ -35,7 +37,7 @@ export interface InitializeDeckParams {
   tournamentId?: string;
   stake: GameStake;
   models: GameModels;
-  skipWalletCharge?: boolean; // ✅ NEW FLAG
+  skipWalletCharge?: boolean;
 }
 
 export interface TournamentMatchResult {
@@ -148,11 +150,10 @@ async function processPlayerTournamentStake(
   stakeAmount: number,
   charge: number,
   role: 'User' | 'Opponent',
-  skipWalletCharge: boolean = false, // ✅ NEW PARAMETER
+  skipWalletCharge: boolean = false,
 ) {
   const playerId = safeId(playerDoc._id);
 
-  // ✅ SKIP DEDUCTION IF FLAG IS SET
   if (skipWalletCharge) {
     console.log(`💰 ${role} ${playerId}: Skipping wallet charge (Tournament Continuation)`);
     return;
@@ -326,13 +327,12 @@ export async function initializeDeck({
   tournamentId,
   gameType = 'NORMAL',
   models,
-  skipWalletCharge = false, // ✅ NEW PARAMETER WITH DEFAULT
+  skipWalletCharge = false,
 }: InitializeDeckParams) {
   
-  // ✅ 1. Destructure Theme model
   const { User, Tournament, Theme } = models;
 
-  // ✅ 2. Fetch Users
+  // Fetch Users
   const [userDoc, opponentDoc] = await Promise.all([
     User.findById(user._id),
     User.findById(opponent._id),
@@ -342,11 +342,10 @@ export async function initializeDeck({
     throw new Error('User or opponent not found');
   }
 
-  // ✅ 3. Theme Resolution
+  // Theme Resolution
   const userThemeId = userDoc.activeThemeId || 'default';
   const opponentThemeId = opponentDoc.activeThemeId || 'default';
 
-  // Fetch relevant theme docs from DB
   const relevantThemes = await Theme.find({ 
     id: { $in: [userThemeId, opponentThemeId] } 
   }).lean();
@@ -369,8 +368,7 @@ export async function initializeDeck({
   // 🔥 Winner takes the board visual
   const gameActiveTheme = selectWinningTheme(userActiveTheme, opponentActiveTheme);
 
-  // ----------------------------------------------------------
-
+  // Determine Starter
   const determineStarter = (u: any, o: any) => {
       const uStart = u.lastStartedGame || 0;
       const oStart = o.lastStartedGame || 0;
@@ -391,7 +389,7 @@ export async function initializeDeck({
   }
 
   let cuttingCard = deck.pop()!;
-  // Ensure cutting card isn't 7 (Game rule)
+  // Ensure cutting card isn't 7
   if (cuttingCard.v === 7 && deck.length > 0) {
     const swapIndex = deck.findIndex((c) => c.v !== 7);
     if (swapIndex !== -1) {
@@ -418,7 +416,7 @@ export async function initializeDeck({
     tournament = await Tournament.findById(tournamentId);
   }
 
-  // ✅ TOURNAMENT WALLET DEDUCTION LOGIC
+  // Tournament Wallet Deduction Logic
   if (gameType === 'TOURNAMENT' && tournamentId) {
     const [userTournaments, opponentTournaments] = await Promise.all([
       getUserTournaments(userDoc, User),
@@ -428,19 +426,17 @@ export async function initializeDeck({
     userCurrentTournamentProgress = userTournaments.find((t: any) => t.tournamentId === tournamentId);
     const opponentTournamentProgress = opponentTournaments.find((t: any) => t.tournamentId === tournamentId);
 
-    // ✅ Set continuation flag based on whether player has existing levels
     if (userCurrentTournamentProgress) {
       isTournamentContinuation = !shouldDeductTournamentStake(userCurrentTournamentProgress);
     }
 
-    // ✅ Process stakes with the skipWalletCharge flag
     await processPlayerTournamentStake(
       userDoc, 
       userCurrentTournamentProgress, 
       stake.amount, 
       stake.charge || 0, 
       'User',
-      skipWalletCharge // ✅ PASS THE FLAG
+      skipWalletCharge
     );
     
     await processPlayerTournamentStake(
@@ -449,7 +445,7 @@ export async function initializeDeck({
       stake.amount, 
       stake.charge || 0, 
       'Opponent',
-      skipWalletCharge // ✅ PASS THE FLAG
+      skipWalletCharge
     );
   }
 
@@ -481,7 +477,7 @@ export async function initializeDeck({
         isAI: userDoc.isAI,
         stake: stake,
         status: 'WAITING',
-        activeTheme: userActiveTheme, // ✅ Set Personal Theme
+        activeTheme: userActiveTheme,
       },
       [safeId(opponent._id)]: {
         id: safeId(opponent._id),
@@ -494,7 +490,7 @@ export async function initializeDeck({
         isAI: opponentDoc.isAI,
         stake: stake,
         status: 'WAITING',
-        activeTheme: opponentActiveTheme, // ✅ Set Personal Theme
+        activeTheme: opponentActiveTheme,
       },
     },
     status: 'ACTIVE',
@@ -502,7 +498,7 @@ export async function initializeDeck({
     currentTurn: startingPlayer,
     gameType,
     tournamentId,
-    isTournamentContinuation, // ✅ This flag is for display/tracking purposes
+    isTournamentContinuation,
     matchFormat: tournament?.matchFormat,
     cuttingCard,
     deck,
@@ -515,9 +511,37 @@ export async function initializeDeck({
     activePenaltyCount: 0,
     isBattle,
     actions: [],
-    activeTheme: gameActiveTheme, // ✅ Set Board Theme (Winner of bid)
+    activeTheme: gameActiveTheme,
     tournamentMatch: tournamentMatchResult,
   };
+
+  // =========================================================
+  // ✅ NEW: SET INGAMEWITH & CLIENT STATE HERE
+  // =========================================================
+  const userIdStr = safeId(user._id);
+  const opponentIdStr = safeId(opponent._id);
+  
+  // ✅ Only update User if NOT AI
+  if (!userDoc.isAI) {
+    const fromPlayer = clients.get(userIdStr);
+    if (fromPlayer) {
+      fromPlayer.inGameWith = opponentIdStr;
+      fromPlayer.gameId = gameId;
+      fromPlayer.activeStake = stake;
+      console.log(`[INIT] 🔗 Linked ${fromPlayer.username} to game ${gameId} vs ${opponentIdStr}`);
+    }
+  }
+
+  // ✅ Only update Opponent if NOT AI
+  if (!opponentDoc.isAI) {
+    const toPlayer = clients.get(opponentIdStr);
+    if (toPlayer) {
+      toPlayer.inGameWith = userIdStr;
+      toPlayer.gameId = gameId;
+      toPlayer.activeStake = stake;
+      console.log(`[INIT] 🔗 Linked ${toPlayer.username} to game ${gameId} vs ${userIdStr}`);
+    }
+  }
 
   return { gameState, tournamentMatchResult };
 }

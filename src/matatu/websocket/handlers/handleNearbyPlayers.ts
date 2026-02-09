@@ -246,7 +246,7 @@ export const handleNearbyPlayers = async (
     const { prizes: allPrizes, appVersion: latestAppVersion, themes: allThemes } = globalData;
 
     // 5. Generate Lists
-    // const userTournaments = getUserTournaments(userWithTournament);
+    const userTournaments = getUserTournaments(userWithTournament);
     const currentPoints = userWithTournament.points || 0;
     const currentId = userWithTournament._id;
     const currentUsername = userWithTournament.username || '';
@@ -335,8 +335,8 @@ export const handleNearbyPlayers = async (
       position: myPosition,
       deviceId: userWithTournament.deviceId,
       appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
-      // tournaments: userTournaments,
-      // myBattle: myBattle || null,
+      tournaments: userTournaments,
+      myBattle: myBattle || null,
       payments,
       prizes: allPrizes,
       themes: formattedThemes,

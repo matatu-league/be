@@ -12,9 +12,12 @@ import {
 import { cleanupOldGames } from '@common/models/GameSession';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 
-const PING_INTERVAL = 3000; // Ping every 3 seconds
-const PONG_TIMEOUT = 9000; // Allow 3 missed pings
-const MAX_PING_FAILURES = 3; // Strike-based disconnect
+// ✅ OPTIMIZED CONSTANTS FOR REAL-TIME GAME (30s Turns)
+// Previous: 3s interval, 9s timeout, 3 failures = ~27s detection (Too slow)
+// New: 1.5s interval, 2s timeout, 3 failures = ~6s detection
+const PING_INTERVAL = 1500; // Ping every 1.5 seconds
+const PONG_TIMEOUT = 2000;  // Wait max 2 seconds for response
+const MAX_PING_FAILURES = 3; // Disconnect after 3 consecutive failures
 const RECONNECT_GRACE_PERIOD = 30000; // 30s to reconnect
 
 let pingInterval: NodeJS.Timeout | null = null;
@@ -96,6 +99,7 @@ export const startHeartbeatCleanup = (GameSessionModel: Model<any>): void => {
       }
 
       // Check if we're already waiting for THIS specific ping
+      // This logic combined with PONG_TIMEOUT prevents overlapping pings
       if (ws.awaitingPong) {
         return;
       }
@@ -107,6 +111,7 @@ export const startHeartbeatCleanup = (GameSessionModel: Model<any>): void => {
         ws.send(JSON.stringify({ type: 'PING' }));
 
         const timeoutId = setTimeout(() => {
+          // If we are here, PONG was not received in time
           if (!ws.awaitingPong) return;
 
           ws.awaitingPong = false;
@@ -114,9 +119,10 @@ export const startHeartbeatCleanup = (GameSessionModel: Model<any>): void => {
 
           ws.pingFailures = (ws.pingFailures || 0) + 1;
 
-          const timeSinceLastPing = now - (ws.lastPingSent || now);
+          // const timeSinceLastPing = now - (ws.lastPingSent || now); // Unused
 
           if (ws.pingFailures >= MAX_PING_FAILURES) {
+            console.log(`[HEARTBEAT] 💔 Disconnecting ${_id} after ${ws.pingFailures} failed pings.`);
             cleanupConnectionTimeouts(_id);
 
             try {
