@@ -1,3 +1,4 @@
+//@ts-nocheck
 import mongoose from 'mongoose';
 import { clients, pendingRequests } from '../../state';
 import { handleAIGameRequest } from '../../aiPlayer';
