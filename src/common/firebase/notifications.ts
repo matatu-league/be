@@ -211,10 +211,16 @@ const sendGameRequestNotification = async (
   UserModel: Model<any>
 ): Promise<NotificationResult | undefined> => {
   try {
-    const client = clients.get(_id);
-    if (client && client.isForeground === true) return;
+    const targetId = String(_id); // Force string
+    
+    // Check foreground status
+    const client = clients.get(targetId);
+    if (client && client.isForeground === true) {
+      console.log(`User ${targetId} is foreground. Skipping Game Request Push.`);
+      return;
+    }
 
-    const user = await UserModel.findById(_id);
+    const user = await UserModel.findById(targetId);
     if (user?.isAI || !user) return;
 
     const isBattle = Boolean(tournamentId);
@@ -232,7 +238,7 @@ const sendGameRequestNotification = async (
     }
 
     return await sendPushNotification({
-      userIds: [user._id.toString()],
+      userIds: [targetId],
       type: 'GAME_REQUEST',
       title,
       body,
@@ -256,10 +262,14 @@ const sendGameRequestNotification = async (
 };
 
 const sendBalanceUpdateNotification = async ({ userId, newBalance }: BalanceUpdateParams): Promise<NotificationResult> => {
-  const client = clients.get(userId);
+  const targetId = String(userId);
+  
+  // Check foreground status
+  const client = clients.get(targetId);
   if (client && client.isForeground === true) return;
+
   return await sendPushNotification({
-    userIds: [userId],
+    userIds: [targetId],
     type: 'BALANCE_UPDATE',
     title: '💰 Balance Update',
     body: `Your new balance is ${newBalance.toLocaleString()} points.`,
@@ -274,12 +284,17 @@ const sendCongratulatoryNotifications = async (players: Player[]): Promise<SendC
   
   for (const player of players) {
     if (player.isAI) continue;
-    const client = clients.get(player._id.toString());
+    const targetId = String(player._id);
+
+    // Check foreground status
+    const client = clients.get(targetId);
     if (client && client.isForeground === true) continue;
+
     const message = generateCongratsMessage(player);
     if (!message) continue;
+
     const result = await sendPushNotification({
-      userIds: [player._id.toString()],
+      userIds: [targetId],
       type: 'PRIZE_CONGRATULATIONS',
       title: message.title,
       body: message.body,
@@ -292,9 +307,12 @@ const sendCongratulatoryNotifications = async (players: Player[]): Promise<SendC
 
 const sendGameLostTimeoutNotification = async (user: GameLostTimeoutParams, stake: GameStake): Promise<NotificationResult> => {
   if (user.isAI) return { success: false, error: 'Bot user' };
-  const targetId = user._id.toString();
+  const targetId = String(user._id);
+
+  // Check foreground status
   const client = clients.get(targetId);
   if (client && client.isForeground === true) return;
+
   return await sendPushNotification({
     userIds: [targetId],
     type: 'GAME_LOST_TIMEOUT',
@@ -304,20 +322,42 @@ const sendGameLostTimeoutNotification = async (user: GameLostTimeoutParams, stak
   });
 };
 
+/**
+ * ✅ UPDATED TRANSACTION NOTIFICATION
+ * Handles WebSocket errors safely and checks foreground status
+ */
 const sendTransactionNotification = async (userId: string, payload: TransactionPayload): Promise<void> => {
   try {
-    const client = clients.get(userId);
+    const targetId = String(userId); // Ensure String for OneSignal
+    const client = clients.get(targetId);
+
+    // 1. Try WebSocket first
     if (client?.ws) {
-      client.ws.send(JSON.stringify({ type: 'TRANSACTION_COMPLETED', ...payload }));
-      if (client.isForeground === true) return;
+      try {
+        client.ws.send(JSON.stringify({ type: 'TRANSACTION_COMPLETED', ...payload }));
+        
+        // If user is actively using the app, don't send Push
+        if (client.isForeground === true) {
+            console.log(`User ${targetId} is foreground. Skipping Transaction Push.`);
+            return; 
+        }
+      } catch (wsError) {
+        console.error("WS Send failed, falling back to Push:", wsError);
+        // Do not return here; allow execution to proceed to Push Notification
+      }
     }
+
+    // 2. Send Push Notification (if WS failed or user is background)
+    console.log(`Sending Transaction Push to ${targetId}`);
+    
     await sendPushNotification({
-      userIds: [userId],
+      userIds: [targetId],
       type: payload.type,
       title: payload.title || 'Transaction Update',
       body: payload.message || 'Status updated',
       data: payload,
     });
+
   } catch (error) {
     console.error('Error sending transaction notification:', error);
   }
@@ -326,9 +366,12 @@ const sendTransactionNotification = async (userId: string, payload: TransactionP
 const sendAppUpdateNotification = async ({ version, releaseNotes = 'Bug fixes.', isForced = false }: AppUpdateParams, UserModel: Model<any>): Promise<BulkNotificationResult> => {
   const users = await UserModel.find({ isAI: { $ne: true } }).select('_id');
   const userIds = users.map((u: any) => u._id.toString());
+  
   if (userIds.length === 0) return { totalUsers: 0, sent: 0 };
+  
   const BATCH_SIZE = 2000;
   let sentCount = 0;
+  
   for (let i = 0; i < userIds.length; i += BATCH_SIZE) {
     const result = await sendPushNotification({
       userIds: userIds.slice(i, i + BATCH_SIZE),
@@ -342,9 +385,6 @@ const sendAppUpdateNotification = async ({ version, releaseNotes = 'Bug fixes.',
   return { totalUsers: userIds.length, sent: sentCount };
 };
 
-/**
- * 🎁 7. SEND DAILY BONUS REMINDER (SCHEDULED)
- */
 const sendDailyBonusReminder = async (userIds: string[], messageType: 'morning' | 'afternoon' | 'evening'): Promise<NotificationResult> => {
   if (!userIds || userIds.length === 0) return { success: false, error: 'No users' };
 
@@ -391,5 +431,5 @@ export {
   sendTransactionNotification,
   sendCongratulatoryNotifications,
   sendAppUpdateNotification,
-  sendDailyBonusReminder // ✅ EXPORTED
+  sendDailyBonusReminder
 };

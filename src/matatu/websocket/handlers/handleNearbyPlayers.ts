@@ -37,17 +37,18 @@ async function getCachedGlobalData(
     return globalCache;
   }
 
+  // FIXED: Removed .select('_id') from Tournament query so we cache the FULL object, not just the ID.
   const [prizes, version, publicTourn, themes] = await Promise.all([
     Prize.find({}).lean(),
     AppVersion ? AppVersion.findOne({ isActive: true }).sort({ createdAt: -1 }).lean() : null,
-    Tournament.findOne({ type: 'public', status: 'active' }).select('_id').lean(),
+    Tournament.findOne({ name: 'Global Championship', type: 'public', status: 'active' }).lean(),
     Theme.find({}).lean()
   ]);
 
   globalCache = {
     prizes,
     appVersion: version,
-    publicTournamentId: publicTourn,
+    publicTournamentId: publicTourn, // Now contains full data
     themes,
     lastUpdated: now,
   };
@@ -62,13 +63,33 @@ async function getCachedGlobalData(
 export const ensurePublicTournament = async (Tournament: Model<any>) => {
   if (globalCache.publicTournamentId) return globalCache.publicTournamentId;
   try {
-    let publicTournament = await Tournament.findOne({ type: 'public', status: 'active' });
+    // FIXED: Prioritize finding "Global Championship" specifically
+    let publicTournament = await Tournament.findOne({ name: 'Global Championship', type: 'public', status: 'active' });
+    
+    // Fallback: Look for ANY public active tournament if specific one not found
     if (!publicTournament) {
-      publicTournament = await Tournament.create({
-        name: 'Public Tournament', type: 'public', status: 'active',
-        levels: 10, grandPrize: 0, matchFormat: 'best-of-3', stake: 0, levelNames: [],
-      });
+        publicTournament = await Tournament.findOne({ type: 'public', status: 'active' });
     }
+
+    if (!publicTournament) {
+      // ✅ CREATE WITH CORRECT NAME
+      publicTournament = await Tournament.create({
+        name: 'Global Championship', 
+        type: 'public', 
+        status: 'active',
+        levels: 10, 
+        grandPrize: 0, 
+        matchFormat: 'best-of-3', 
+        stake: 0, 
+        levelNames: [],
+      });
+    } else if (publicTournament.name !== 'Global Championship') {
+      // ✅ SELF-HEALING: Rename if exists but wrong name
+      console.log(`[Backend] Renaming tournament from "${publicTournament.name}" to "Global Championship"`);
+      publicTournament.name = 'Global Championship';
+      await publicTournament.save();
+    }
+
     globalCache.publicTournamentId = publicTournament;
     return publicTournament;
   } catch (error) {
@@ -89,8 +110,9 @@ export const ensureUserTournamentProgress = async (
     const publicTournament = await ensurePublicTournament(Tournament);
     if (!publicTournament) throw new Error('Failed to ensure public tournament exists');
 
+    // Fetch user with populated tournament data to check existence
     let user = await User.findById(userId)
-      .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode')
+      .populate('tournamentProgress.tournamentId') 
       .lean();
 
     if (!user) throw new Error('User not found');
@@ -98,16 +120,30 @@ export const ensureUserTournamentProgress = async (
 
     const publicTournIdStr = publicTournament._id.toString();
     let hasPublicTournament = false;
-    const validProgress = [];
+    
+    // We maintain two lists: 
+    // 1. Logic check (using populated data)
+    // 2. Database Save (using IDs only)
+    const validProgressForSave = [];
     let needsCleanup = false;
 
     for (const progress of user.tournamentProgress) {
+      // Check if tournamentId is a valid populated object
       if (progress.tournamentId && typeof progress.tournamentId === 'object' && '_id' in progress.tournamentId) {
-        validProgress.push(progress);
+        
+        // CRITICAL FIX: When saving back to DB, we must use the ID, not the full object.
+        // Mongoose $set can fail if we pass the populated document back into the Ref field.
+        const cleanProgressEntry = {
+          ...progress,
+          tournamentId: progress.tournamentId._id // Extract ID
+        };
+        validProgressForSave.push(cleanProgressEntry);
+
         if (progress.tournamentId._id.toString() === publicTournIdStr) {
           hasPublicTournament = true;
         }
       } else {
+        // If tournamentId is null (deleted tournament) or malformed, we skip adding it to save list
         needsCleanup = true;
       }
     }
@@ -117,29 +153,38 @@ export const ensureUserTournamentProgress = async (
 
     if (needsCleanup) {
       needsUpdate = true;
-      updateOps.$set = { tournamentProgress: validProgress };
+      // Use the depopulated list for the update
+      updateOps.$set = { tournamentProgress: validProgressForSave };
     }
 
     if (!hasPublicTournament) {
       needsUpdate = true;
       const newProgress = {
-        tournamentId: publicTournament._id,
+        tournamentId: publicTournament._id, // This is an ObjectId, which is safe
         currentLevel: 1,
         levels: [],
         opponentsPlayed: [],
         status: 'active',
         lastUpdated: new Date(),
       };
-      if (updateOps.$set) updateOps.$set.tournamentProgress.push(newProgress);
-      else updateOps.$push = { tournamentProgress: newProgress };
+      
+      // If we are already setting the array (due to cleanup), push to that local array
+      if (updateOps.$set) {
+        updateOps.$set.tournamentProgress.push(newProgress);
+      } else {
+        // Otherwise use atomic push
+        updateOps.$push = { tournamentProgress: newProgress };
+      }
     }
 
     if (needsUpdate) {
+      // Perform the update and re-populate for the return value
       const updatedUser = await User.findByIdAndUpdate(userId, updateOps, { new: true })
-        .populate('tournamentProgress.tournamentId', 'name type levels grandPrize status allowedUsers matchFormat stake levelNames invitationCode')
+        .populate('tournamentProgress.tournamentId') 
         .lean();
       return updatedUser;
     }
+    
     return user;
   } catch (error) {
     console.error('❌ Error ensuring user tournament progress:', error);
@@ -157,21 +202,15 @@ export const getUserTournaments = (user: any) => {
       .filter((progress: any) => progress.tournamentId && typeof progress.tournamentId === 'object')
       .map((progress: any) => {
         const currentLevelData = progress.levels?.find((l: any) => l.level === progress.currentLevel);
+        
+        // Spread the ENTIRE tournament object to ensure no fields are lost
         return {
-          _id: progress.tournamentId._id,
-          name: progress.tournamentId.name,
-          type: progress.tournamentId.type,
-          levels: progress.tournamentId.levels,
-          grandPrize: progress.tournamentId.grandPrize,
-          status: progress.tournamentId.status,
-          matchFormat: progress.tournamentId.matchFormat,
-          stake: progress.tournamentId.stake,
-          levelNames: progress.tournamentId.levelNames,
-          invitationCode: progress.tournamentId.invitationCode,
+          ...progress.tournamentId, 
+          
           userProgress: {
             currentLevel: progress.currentLevel,
             currentScores: currentLevelData?.scores || {},
-            levels: progress.levels,
+            levels: progress.levels, // User's progress levels (scores etc)
             opponentsPlayed: progress.opponentsPlayed,
             status: progress.status,
             lastUpdated: progress.lastUpdated,
@@ -221,9 +260,6 @@ export const handleNearbyPlayers = async (
     }
 
     // 3. Load User (Critical Path)
-    // Note: We are getting a Mongoose object here but treated as POJO due to .lean() in ensureUserTournamentProgress if it returns updated user.
-    // However ensureUserTournamentProgress returns different types based on logic.
-    // Let's assume userWithTournament is a plain object or a document we can modify.
     let userWithTournament = await ensureUserTournamentProgress(userId, User, Tournament);
     if (!userWithTournament) throw new Error('User not found');
 
@@ -340,9 +376,6 @@ export const handleNearbyPlayers = async (
       payments,
       prizes: allPrizes,
       themes: formattedThemes,
-      // nextBonusIn: nextBonusDate.toMillis(),
-      // ✅ REAL AUTO-CLAIM DATA
-      // dailyLoginBonus: dailyBonusResponse
     };
   } catch (err) {
     console.error('❌ handleNearbyPlayers error:', err);

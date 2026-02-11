@@ -202,6 +202,8 @@ export const sendPayment = async (userID, { amount, phoneNumber, description = '
   const transactionId = generateTransactionId();
   let Transaction;
 
+
+
   try {
     Transaction = getTransactionModel(models);
     if (!User) throw new Error('User model not provided');
@@ -221,6 +223,9 @@ export const sendPayment = async (userID, { amount, phoneNumber, description = '
       meta: { ...meta, description },
       type: 'WITHDRAWAL',
     }, Transaction);
+
+    console.log('===Amount===', amount);
+    
 
     const response = await axios.post(`${BASE_URL}/send-payment`, {
       account_no: ACCOUNT_NO,
