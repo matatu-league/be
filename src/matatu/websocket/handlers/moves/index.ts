@@ -185,6 +185,9 @@ export const handleMove = async ({
   // We capture the state NOW. If status is RESHUFFLING, clients will see it.
   const { waitTimeout, ...cleanGameState } = gameState;
 
+  console.log(gameState);
+  
+
   // Check specifically if we are in a reshuffling state to notify the sender
   const isReshuffling = gameState.status === 'RESHUFFLING';
 

@@ -125,6 +125,25 @@ const getDbFromGame = (gameId: string) => {
 };
 
 /**
+ * Verify if a player is actually connected by checking WebSocket state
+ */
+const isPlayerActuallyConnected = (_id: string): boolean => {
+  const client = clients.get(_id);
+  
+  if (!client || !client.ws) return false;
+  
+  const ws = client.ws as ExtendedWebSocket;
+  
+  // Check multiple connection indicators
+  return (
+    ws.readyState === WebSocket.OPEN &&
+    !ws.awaitingPong && // Not waiting for pong response
+    (ws.pingFailures || 0) < 3 && // Haven't failed multiple pings
+    ws.isAlive !== false // Not marked as dead
+  );
+};
+
+/**
  * Handles the disconnection of a user.
  */
 export const handleDisconnect = async (ws: ExtendedWebSocket) => {
@@ -162,7 +181,13 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
       // Update status FIRST so startTimeout and broadcast see the correct state
       if (gameState.players[_id]) {
         gameState.players[_id].status = 'DISCONNECTED';
-        gameState.players[_id].disconnectedAt = Date.now();
+        
+        // ✅ CRITICAL: Track disconnection timestamp if not already set
+        // This ensures the FIRST disconnect time is preserved for dual disconnects
+        if (!gameState.players[_id].disconnectedAt) {
+          gameState.players[_id].disconnectedAt = Date.now();
+          console.log(`[DISCONNECT] ${_id} marked as disconnected at ${gameState.players[_id].disconnectedAt}`);
+        }
       }
 
       // Start the grace period timeout
@@ -222,7 +247,7 @@ export const clearAllTimeoutsForGame = (gameId: string): void => {
   gameStates.set(gameId, gameState);
 };
 
-// ✅ UPDATED: Accepts optional dbContext
+// ✅ UPDATED: Accepts optional dbContext with comprehensive disconnect handling
 export const startTimeout = (gameId: string, dbContext?: any) => {
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
@@ -250,26 +275,75 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
     const players = latestGameState.players;
     const playerIds = Object.keys(players);
 
-    // ✅ FIX: Determine winner based on connection status FIRST.
-    // If a player is DISCONNECTED at timeout, they lose regardless of whose turn it was.
-    const disconnectedPlayerId = playerIds.find(
-      (pid) => players[pid].status === 'DISCONNECTED'
+    // ✅ CRITICAL: Verify ACTUAL connection status by checking WebSocket state
+    // Don't rely solely on player.status - verify against actual socket
+    const connectionStatus = playerIds.map(pid => {
+      const player = players[pid];
+      
+      // Check actual WebSocket connection state
+      const isActuallyConnected = player.isAI || isPlayerActuallyConnected(pid);
+      
+      return {
+        _id: pid,
+        statusClaim: player.status,
+        actuallyConnected: isActuallyConnected,
+        disconnectedAt: player.disconnectedAt,
+        isAI: player.isAI
+      };
+    });
+
+    console.log(`[TIMEOUT] Connection verification for game ${gameId}:`, 
+      connectionStatus.map(s => ({
+        id: s._id.substring(0, 8),
+        claim: s.statusClaim,
+        actual: s.actuallyConnected,
+        disconnectTime: s.disconnectedAt
+      }))
+    );
+
+    // Find all actually disconnected players (excluding AI)
+    const actuallyDisconnected = connectionStatus.filter(p => 
+      !p.actuallyConnected && !p.isAI
     );
 
     let winnerId: string;
     let loserId: string;
     let reason: string;
 
-    if (disconnectedPlayerId) {
-      // CASE 1: Opponent Disconnected -> They lose
-      loserId = disconnectedPlayerId;
+    if (actuallyDisconnected.length === 2) {
+      // ✅ CASE 1: BOTH PLAYERS DISCONNECTED
+      // The first one to disconnect loses (earliest disconnectedAt timestamp)
+      const sortedByDisconnect = actuallyDisconnected.sort((a, b) => {
+        const timeA = a.disconnectedAt || Date.now();
+        const timeB = b.disconnectedAt || Date.now();
+        return timeA - timeB;
+      });
+      
+      loserId = sortedByDisconnect[0]._id; // First to disconnect
+      winnerId = sortedByDisconnect[1]._id; // Second to disconnect
+      reason = 'DUAL_DISCONNECT_FIRST_LOST';
+      
+      console.log(`[TIMEOUT] ⚠️ Dual disconnect detected:`);
+      console.log(`  - ${loserId.substring(0, 8)} disconnected at ${sortedByDisconnect[0].disconnectedAt} (LOSES)`);
+      console.log(`  - ${winnerId.substring(0, 8)} disconnected at ${sortedByDisconnect[1].disconnectedAt} (WINS)`);
+      
+    } else if (actuallyDisconnected.length === 1) {
+      // ✅ CASE 2: ONE PLAYER DISCONNECTED
+      // The disconnected player loses
+      loserId = actuallyDisconnected[0]._id;
       winnerId = playerIds.find((pid) => pid !== loserId)!;
       reason = 'OPPONENT_DISCONNECTED';
+      
+      console.log(`[TIMEOUT] 🔌 Single disconnect: ${loserId.substring(0, 8)} is offline, ${winnerId.substring(0, 8)} wins`);
+      
     } else {
-      // CASE 2: Both connected -> Current turn player timed out -> They lose
+      // ✅ CASE 3: BOTH CONNECTED (or AI game)
+      // Current turn player timed out on their move
       loserId = latestGameState.currentTurn;
       winnerId = playerIds.find((pid) => pid !== loserId)!;
       reason = 'TIMEOUT';
+      
+      console.log(`[TIMEOUT] ⏰ Turn timeout: ${loserId.substring(0, 8)} failed to play, ${winnerId.substring(0, 8)} wins`);
     }
 
     // Safety check

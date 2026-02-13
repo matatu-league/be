@@ -211,11 +211,6 @@ Promise.all([
     // Heartbeat
     startHeartbeatCleanup(matatuModels.GameSession);
 
-    // ⏰ 🎁 START DAILY BONUS SCHEDULERS
-    console.log('🚀 Initializing Daily Bonus Schedulers...');
-    // startDailyBonusScheduler(matatuModels.User);
-    // startDailyBonusScheduler(whotModels.User);
-
     const PORT = process.env.PORT || 3000;
     server.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);

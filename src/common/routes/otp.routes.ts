@@ -6,6 +6,7 @@ import { checkBlockStatus } from '../middleware/auth';
 import { sendMessage } from '@common/services/sms';
 import { validatePhone } from '@matatu/utils/payments';
 
+
 const router = express.Router();
 
 const generateOTP = () => Math.floor(1000 + Math.random() * 9000).toString();
@@ -214,6 +215,7 @@ router.post('/send', async (req, res) => {
           User,
           Tournament,
           Prize,
+          Theme,
           AppVersion,
         });
 
@@ -317,6 +319,7 @@ router.post('/send', async (req, res) => {
           User,
           Tournament,
           Prize,
+          Theme,
           AppVersion,
         });
 
@@ -354,7 +357,7 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
     return res
       .status(500)
       .json({ success: false, message: 'DB Context Missing' });
-  const { User, Otp, Tournament, Prize, AppVersion } = req.db;
+  const { User, Otp, Tournament, Prize, AppVersion, Theme } = req.db;
 
   try {
     const { phoneNumber, code,  deviceId } = req.body;
@@ -409,6 +412,7 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
         User,
         Tournament,
         Prize,
+        Theme,
         AppVersion,
       });
 

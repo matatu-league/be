@@ -134,7 +134,7 @@ export const withdrawMoney = async (req, res) => {
   const { User, Transaction, Prize } = req.db;
 
   try {
-    const { _id, amount, phoneNumber } = req.body; // 'amount' is TOTAL
+    const { _id, amount, phoneNumber } = req.body; // 'amount' is TOTAL (Principal + Fee)
 
     // 1. Fetch User & Validation
     const user = await User.findById(_id);
@@ -142,8 +142,8 @@ export const withdrawMoney = async (req, res) => {
     if (user.isBlocked) return res.status(403).send({ status: 403, error: 'Account blocked.' });
 
     // 2. BREAKDOWN & RANGE VALIDATION
-    // We do this BEFORE balance check to ensure the request makes sense mathematically.
-    const { isValid, principal, fee } = calculateWithdrawalBreakdown(amount);
+    // Calculate the principal (amount user receives) and fee from the total
+    const { isValid, principal, fee, total } = calculateWithdrawalBreakdown(amount);
 
     if (!isValid) {
       // It's invalid if the calculated principal is < 3000 OR falls in a fee gap
@@ -160,8 +160,8 @@ export const withdrawMoney = async (req, res) => {
       return res.status(422).send({ status: 422, error: errMsg });
     }
 
-    // 3. Wallet Balance Check
-    if (user.balance < amount) {
+    // 3. Wallet Balance Check - check against TOTAL amount (principal + fee)
+    if (user.balance < total) {
       const errMsg = `Insufficient balance. Your balance is UGX ${user.balance}.`;
       
       await sendTransactionNotification(_id, {
@@ -175,12 +175,12 @@ export const withdrawMoney = async (req, res) => {
       return res.status(422).send({ status: 422, error: errMsg });
     }
 
-    // 4. Scam Detection
+    // 4. Scam Detection - check against TOTAL amount
     const lastTransactions = await Transaction.find({ userID: _id, type: 'SELL' })
       .sort({ createdAt: -1 }).limit(2);
 
     if (lastTransactions.length === 2) {
-      if (lastTransactions[1].amount > lastTransactions[0].amount && lastTransactions[0].amount > amount) {
+      if (lastTransactions[1].amount > lastTransactions[0].amount && lastTransactions[0].amount > total) {
         await User.findByIdAndUpdate(_id, { isBlocked: true });
         
         await sendTransactionNotification(_id, {
@@ -195,7 +195,7 @@ export const withdrawMoney = async (req, res) => {
       }
     }
 
-    // 5. Daily Limit Check
+    // 5. Daily Limit Check - check against TOTAL amount
     const now = new Date();
     const startOfDay = new Date(now);
     startOfDay.setHours(0, 0, 0, 0);
@@ -217,7 +217,7 @@ export const withdrawMoney = async (req, res) => {
     ]);
     const remainingLimit = effectiveDailyLimit - (dailyStats[0]?.totalWithdrawn || 0);
 
-    if (amount > remainingLimit) {
+    if (total > remainingLimit) {
         const limitMsg = `Daily limit exceeded. Remaining: ${Math.max(0, remainingLimit)}.`;
         
         await sendTransactionNotification(_id, {
@@ -235,21 +235,21 @@ export const withdrawMoney = async (req, res) => {
     const data = await sendPayment(
       _id,
       { 
-        amount: principal, // ✅ Send the calculated Principal to phone
-        fee,               // ✅ Record the Fee
-        totalDeduction: amount, // ✅ Deduct the Total
+        amount: principal,      // ✅ Send ONLY the principal to user's phone (e.g., 3000)
+        fee,                    // ✅ Fee amount (e.g., 500)
+        totalDeduction: total,  // ✅ Total deducted from wallet (e.g., 3500)
         phoneNumber 
       },
       req.db
     );
 
-    // Send "Processing" Notification
+    // Send "Processing" Notification with breakdown
     await sendTransactionNotification(_id, {
         title: 'Withdrawal Initiated',
-        message: `Your withdrawal of UGX ${principal.toLocaleString()} is being processed.`,
+        message: `Your withdrawal of UGX ${principal.toLocaleString()} (Charge: UGX ${fee.toLocaleString()}) is being processed.`,
         type: 'TRANSACTION_PENDING',
         accountId: _id,
-        data: { type: 'withdrawal_initiated', amount: principal, fee }
+        data: { type: 'withdrawal_initiated', amount: principal, fee, total }
     });
 
     return res.status(200).send({ status: 200, data });

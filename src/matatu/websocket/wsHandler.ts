@@ -14,7 +14,7 @@ import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { handleMove } from './handlers/moves';
 import { handleTournamentRequest } from './handlers/tournaments';
 import { handlePongResponse } from './heartbeatCleanup';
-import { clients } from './state';
+import { clients, gameStates } from './state'; // ✅ Added gameStates import
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { handleDisconnect } from './wsUtil';
 
@@ -214,6 +214,47 @@ const messageHandlers: Record<string, MessageHandler> = {
     markConnectionAlive(ws);
     sendHeartbeatAck(ws);
   },
+  // 🟢 UPDATED: Respond with PONG so client can calculate latency
+  CLIENT_PING: ({ ws }) => {
+    markConnectionAlive(ws);
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'CLIENT_PONG' }));
+    }
+  },
+  // 🟢 NEW: Relay Network Quality to Opponent
+  NETWORK_QUALITY: ({ ws, data }) => {
+    try {
+      const { gameId, latency } = data;
+      const senderId = ws._id;
+      
+      if (!gameId || !senderId || !gameStates) return;
+
+      const gameState = gameStates.get(gameId);
+      if (!gameState) return;
+
+      // Broadcast to other players in this game
+      Object.keys(gameState.players).forEach((playerId) => {
+        // Don't send back to self, and don't try to send to AI
+        if (playerId !== senderId) {
+          const opponent = gameState.players[playerId];
+          if (opponent && !opponent.isAI) {
+            const client = clients.get(playerId);
+            if (client && client.ws && client.ws.readyState === WebSocket.OPEN) {
+              client.ws.send(JSON.stringify({
+                type: 'NETWORK_QUALITY',
+                data: {
+                  userId: senderId,
+                  latency: latency
+                }
+              }));
+            }
+          }
+        }
+      });
+    } catch (error) {
+      console.warn('Error handling NETWORK_QUALITY:', error);
+    }
+  }
 };
 
 const processMessage = async (ws: ExtendedWebSocket, payload: any) => {
@@ -271,7 +312,8 @@ export const handleMatatuWS = async (
       handleDisconnect(ws);
     });
 
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
+      console.log(`[WS] Connection closed for ${ws._id || 'unknown'}: Code ${code}, Reason: ${reason}`);
       handleDisconnect(ws);
     });
 
@@ -282,6 +324,12 @@ export const handleMatatuWS = async (
       } catch (error) {
         handleMessageError(ws, error);
       }
+    });
+
+    // ✅ NEW: Handle pong events from WebSocket protocol-level pings
+    ws.on('pong', () => {
+      markConnectionAlive(ws);
+      if (ws._id) handlePongResponse(ws._id);
     });
 
     // 2. ATTEMPT AUTO-IDENTIFICATION

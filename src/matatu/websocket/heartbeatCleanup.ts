@@ -7,23 +7,83 @@ import {
   handleDisconnect,
   broadcastToGame,
   startTimeout,
-  // ❌ REMOVED: clearTimeout as clearGameTimeout (Not exported by wsUtil)
 } from './wsUtil';
 import { cleanupOldGames } from '@common/models/GameSession';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 
-// ✅ OPTIMIZED CONSTANTS FOR REAL-TIME GAME (30s Turns)
-// Previous: 3s interval, 9s timeout, 3 failures = ~27s detection (Too slow)
-// New: 1.5s interval, 2s timeout, 3 failures = ~6s detection
-const PING_INTERVAL = 1500; // Ping every 1.5 seconds
-const PONG_TIMEOUT = 2000;  // Wait max 2 seconds for response
-const MAX_PING_FAILURES = 3; // Disconnect after 3 consecutive failures
+// ✅ OPTIMIZED CONSTANTS FOR MOBILE STABILITY
+// We use a slightly longer interval and a much longer timeout to allow
+// for mobile network jitter (packet loss/retries) without killing the connection too fast.
+const PING_INTERVAL = 3000;           // Send PING every 3s (Up from 2s)
+const PONG_TIMEOUT = 5000;            // Wait 5s for PONG (Up from 3s) - allows overlap
+const MAX_PING_FAILURES = 3;          // Disconnect after 3 failures (~15s total silence)
 const RECONNECT_GRACE_PERIOD = 30000; // 30s to reconnect
 
 let pingInterval: NodeJS.Timeout | null = null;
 
 // Track all active timeouts for cleanup
 const activeTimeouts = new Map<string, NodeJS.Timeout>();
+
+/**
+ * Verify if a player is actually connected by checking WebSocket state
+ */
+const isPlayerActuallyConnected = (_id: string): boolean => {
+  const client = clients.get(_id);
+  
+  if (!client || !client.ws) return false;
+  
+  const ws = client.ws as ExtendedWebSocket;
+  
+  // Check multiple connection indicators
+  return (
+    ws.readyState === WebSocket.OPEN &&
+    !ws.awaitingPong && // Not waiting for pong response
+    (ws.pingFailures || 0) < MAX_PING_FAILURES && // Haven't failed multiple pings
+    ws.isAlive !== false // Not marked as dead
+  );
+};
+
+/**
+ * Get accurate game state with real-time connection status verification
+ * This ensures opponents see the correct connection status
+ */
+const getAccurateGameState = (gameId: string): any => {
+  const gameState = gameStates.get(gameId);
+  if (!gameState) return null;
+
+  // Create a deep copy to avoid mutating the original
+  const accurateGameState = JSON.parse(JSON.stringify(gameState));
+
+  // Verify and update each player's actual connection status
+  Object.keys(accurateGameState.players).forEach(playerId => {
+    const player = accurateGameState.players[playerId];
+    
+    // Skip AI players
+    if (player.isAI) return;
+
+    // Check actual connection status
+    const isConnected = isPlayerActuallyConnected(playerId);
+    
+    // Update status to reflect reality
+    if (!isConnected && player.status === 'PLAYING') {
+      // Player claims to be playing but isn't actually connected
+      player.status = 'DISCONNECTED';
+      if (!player.disconnectedAt) {
+        player.disconnectedAt = Date.now();
+      }
+    } else if (isConnected && player.status === 'DISCONNECTED') {
+      // Player is connected but marked as disconnected (race condition)
+      player.status = 'PLAYING';
+      player.disconnectedAt = undefined;
+    }
+  });
+
+  // Remove timeout references
+  const { waitTimeout, disconnectTimeout, currentTimeoutId, ...cleanGameState } = accurateGameState;
+  
+  return cleanGameState;
+};
+
 
 /**
  * Safely clear a timeout and remove from tracking
@@ -119,8 +179,6 @@ export const startHeartbeatCleanup = (GameSessionModel: Model<any>): void => {
 
           ws.pingFailures = (ws.pingFailures || 0) + 1;
 
-          // const timeSinceLastPing = now - (ws.lastPingSent || now); // Unused
-
           if (ws.pingFailures >= MAX_PING_FAILURES) {
             console.log(`[HEARTBEAT] 💔 Disconnecting ${_id} after ${ws.pingFailures} failed pings.`);
             cleanupConnectionTimeouts(_id);
@@ -155,7 +213,6 @@ export const handlePongResponse = (_id: string): void => {
 
   const ws = playerData.ws as ExtendedWebSocket;
   const now = Date.now();
-
 
   ws.awaitingPong = false;
 
@@ -213,7 +270,12 @@ export const handleReconnection = (_id: string, gameId: string): void => {
   }
 
   try {
+    // ✅ CRITICAL: Only update status if player was actually disconnected
+    const wasDisconnected = player.status === 'DISCONNECTED';
+    
     player.status = 'PLAYING';
+    // ✅ CRITICAL: Clear disconnectedAt on successful reconnection
+    // This ensures proper dual disconnect handling (first disconnect timestamp wins)
     player.disconnectedAt = undefined;
 
     const allPlayersConnected = Object.values(gameState.players).every(
@@ -236,18 +298,36 @@ export const handleReconnection = (_id: string, gameId: string): void => {
       startTimeout(gameId);
     }
 
-    const { waitTimeout, disconnectTimeout, ...cleanGameState } = gameState;
+    // ✅ FIX: Get accurate game state with verified opponent connection status
+    const accurateGameState = getAccurateGameState(gameId);
 
-    broadcastToGame({
-      gameId,
-      message: {
-        type: 'PLAYER_RECONNECTED',
-        data: {
-          gameState: cleanGameState,
-          reconnectedPlayer: _id,
+    console.log(`[RECONNECT] ✅ ${_id} successfully reconnected to game ${gameId} (was disconnected: ${wasDisconnected})`);
+
+    // ✅ FIX: Only broadcast reconnection if player was actually disconnected
+    // This prevents false "reconnected" messages when a player was never offline
+    if (wasDisconnected) {
+      broadcastToGame({
+        gameId,
+        message: {
+          type: 'PLAYER_RECONNECTED',
+          data: {
+            gameState: accurateGameState, // Send verified game state
+            reconnectedPlayer: _id,
+          },
         },
-      },
-    });
+      });
+    } else {
+      // Player wasn't disconnected, just sync game state
+      const playerClient = clients.get(_id);
+      if (playerClient && playerClient.ws) {
+        playerClient.ws.send(JSON.stringify({
+          type: 'GAME_STATE_SYNC',
+          data: {
+            gameState: accurateGameState, // Send verified game state
+          },
+        }));
+      }
+    }
 
     broadcastOnlineUsers();
   } catch (error) {
