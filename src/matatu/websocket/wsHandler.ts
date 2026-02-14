@@ -390,31 +390,38 @@ export const handleMatatuWS = async (
           }
         }
 
-        // B. VALIDATE & UPDATE DEVICE BINDING
+        // B. VALIDATE & ENFORCE SINGLE DEVICE PRINCIPLE
         if (_id && deviceId) {
           // Fetch full user to check current device binding
           const user = await User.findById(_id);
 
           if (user) {
             const storedDevice = user.deviceId;
-            const incomingValid = isValidDeviceId(deviceId);
-            const storedValid = isValidDeviceId(storedDevice);
+            
+            // 🔒 SINGLE DEVICE CHECK
+            // If the user already has a deviceId, and it doesn't match the incoming one...
+            // STRICTLY REJECT. Do NOT update.
+            if (storedDevice && storedDevice !== deviceId) {
+                console.log(
+                  `[WS] 🚫 DEVICE MISMATCH for user ${_id}. Stored: ${storedDevice}, Incoming: ${deviceId}`,
+                );
+                ws.send(
+                  JSON.stringify({
+                    type: 'AUTH_REQUIRED',
+                    data: {
+                      message: 'Account bound to another device. Single device policy enforced.',
+                      code: 'DEVICE_MISMATCH',
+                    },
+                  }),
+                );
+                return; // Stop processing, connection remains open but user is not identified/authenticated
+            }
 
-            // If user has a dummy/invalid ID stored, fix it with the incoming valid one
-            if (storedDevice !== deviceId) {
-              if (incomingValid && !storedValid) {
-                console.log(
-                  `[WS] 🛠 Fixing invalid device ID for user ${_id}. New: ${deviceId}`,
-                );
+            // Only bind if the stored device is empty (First time use)
+            if (!storedDevice && deviceId && isValidDeviceId(deviceId)) {
+                console.log(`[WS] 📱 First Device Binding for user ${_id}: ${deviceId}`);
                 user.deviceId = deviceId;
                 await user.save();
-              } else if (incomingValid && storedValid) {
-                console.log(
-                  `[WS] 📱 Device Switch Detected for user ${_id}. Updating binding.`,
-                );
-                user.deviceId = deviceId;
-                await user.save();
-              }
             }
           }
         }

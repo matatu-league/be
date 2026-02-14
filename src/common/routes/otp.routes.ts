@@ -79,6 +79,13 @@ const ensureUserExists = async (
 
     const realName = validationRes.customer_name;
 
+    // 🛑 BLOCKED NAME CHECK 🛑
+    // Check if this validated name belongs to ANY user who is blocked
+    const blockedUserWithName = await UserModel.findOne({ names: realName, isBlocked: true });
+    if (blockedUserWithName) {
+      throw new Error('Access Denied: This identity has been suspended.');
+    }
+
     // 2. Check if this Real Name already exists in the system (Unique Constraint)
     const existingNameUser = await UserModel.findOne({ names: realName });
     if (existingNameUser) {
@@ -99,6 +106,7 @@ const ensureUserExists = async (
 
     const newAccountId = generateAccountId();
 
+    // Create user - bind deviceId PERMANENTLY here
     user = await UserModel.create({
       accountId: newAccountId,
       uid: Date.now().toString(),
@@ -106,7 +114,7 @@ const ensureUserExists = async (
       names: realName, 
       phoneNumber: normalizedPhone,
       balance: 500,
-      deviceId: deviceId || '',
+      deviceId: deviceId || '', // First device binding
       isAI: false,
       gamesPlayed: 0,
       gamesWon: 0,
@@ -115,12 +123,30 @@ const ensureUserExists = async (
       lastActive: new Date(),
     });
   } else {
-    // Existing user update logic
+    // Existing user logic
+    
+    const isTempId = user.deviceId && user.deviceId.toString().startsWith('godot_');
+    const isMissingId = !user.deviceId;
+
+    // 🔒 SINGLE DEVICE PRINCIPLE 🔒
+    // If account has a PERMANENT deviceId (not temp/empty), and incoming deviceId is different, BLOCK IT.
+    if (!isMissingId && !isTempId && deviceId && user.deviceId !== deviceId) {
+       throw new Error('Unauthorized: This account is bound to a different device.');
+    }
+
+    // Only update if deviceId is missing OR if it is a temporary ID
+    // This allows migration from godot_XX temp IDs to real IDs
     let updated = false;
-    if (deviceId && user.deviceId !== deviceId) {
-      user.deviceId = deviceId;
+    if ((isMissingId || isTempId) && deviceId) {
+      user.deviceId = deviceId; // Bind/Rebind to real device
       updated = true;
     }
+
+    if (user.lastActive) {
+        user.lastActive = new Date();
+        updated = true;
+    }
+    
     if (updated) await user.save();
   }
 
@@ -169,10 +195,10 @@ router.post('/send', async (req, res) => {
     }
 
     // 🔒 ONE DEVICE ACCOUNT POLICY CHECK
+    // If incoming deviceId is already used by another phone number
     if (deviceId) {
       const existingDeviceUser = await User.findOne({ deviceId });
 
-      // If a user exists for this device AND the phone number doesn't match
       if (
         existingDeviceUser &&
         existingDeviceUser.phoneNumber !== normalizedPhone
@@ -194,13 +220,32 @@ router.post('/send', async (req, res) => {
     }
 
     let existingUser = await User.findOne({ phoneNumber: normalizedPhone });
+    
+    // 🔒 REVERSE CHECK: If user exists, does the device match?
+    if (existingUser && deviceId && existingUser.deviceId) {
+        const isStoredTemp = existingUser.deviceId.startsWith('godot_');
+        // Only block if the stored ID is PERMANENT and different
+        if (!isStoredTemp && existingUser.deviceId !== deviceId) {
+             return res.status(401).json({
+                success: false,
+                message: 'Unauthorized: This account is bound to a different device.',
+                error: 'DEVICE_MISMATCH'
+            });
+        }
+    }
+
     const isDemoAccount = normalizedPhone === DEMO_PHONE;
 
-    // AUTO-LOGIN LOGIC (Existing User on same device)
+    // AUTO-LOGIN LOGIC (Existing User on same device OR upgrading from temp device)
+    // We relax the check here slightly to allow the 'ensureUserExists' to handle the upgrade logic
+    const isStoredTemp = existingUser && existingUser.deviceId && existingUser.deviceId.startsWith('godot_');
+    const isMissingDevice = existingUser && !existingUser.deviceId;
+    
     const shouldAutoLogin =
       isDemoAccount ||
       (existingUser && deviceId && existingUser.deviceId === deviceId) ||
-      (existingUser && existingUser.username === normalizedPhone);
+      (existingUser && existingUser.username === normalizedPhone) ||
+      (existingUser && deviceId && (isStoredTemp || isMissingDevice)); // Allow auto-login attempt if stored is temp/missing
 
     if (shouldAutoLogin) {
       try {
@@ -229,7 +274,7 @@ router.post('/send', async (req, res) => {
           bonusExpired: bonusResult.bonusExpired || false,
         });
       } catch (err) {
-        return res.status(400).json({
+        return res.status(401).json({
           success: false,
           message: err.message || 'Auto-login failed',
         });
@@ -255,6 +300,16 @@ router.post('/send', async (req, res) => {
         }
 
         const realName = validationRes.customer_name;
+        
+        // 🛑 Check for BLOCKED names here too just in case
+        const blockedUser = await User.findOne({ names: realName, isBlocked: true });
+        if (blockedUser) {
+             return res.status(403).json({
+                success: false,
+                message: 'Access Denied: This identity has been suspended.',
+             });
+        }
+
         const duplicateNameUser = await User.findOne({ names: realName });
         if (duplicateNameUser) {
           return res.status(400).json({
@@ -264,7 +319,6 @@ router.post('/send', async (req, res) => {
         }
       } catch (valErr) {
         console.error('Pre-OTP Validation Error:', valErr);
-        // If validation fails, we cannot proceed with creation (via SMS or Fallback)
         return res.status(500).json({
           success: false,
           message: 'Unable to verify identity at this time.',
@@ -336,7 +390,7 @@ router.post('/send', async (req, res) => {
 
       } catch (fallbackError) {
         console.error('Auto-verify fallback failed:', fallbackError);
-        return res.status(500).json({
+        return res.status(401).json({ // 401 for unauthorized/device mismatch
           success: false,
           message: fallbackError.message || 'Verification failed. Please try again.',
         });
@@ -425,7 +479,7 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
         bonusExpired: bonusResult.bonusExpired || false,
       });
     } catch (creationError: any) {
-      console.error('Account creation failed:', creationError.message);
+      console.error('Account creation/login failed:', creationError.message);
       return res.status(400).json({
         success: false,
         message: creationError.message || 'Account creation failed.',
