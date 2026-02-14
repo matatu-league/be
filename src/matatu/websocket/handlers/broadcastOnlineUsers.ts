@@ -105,6 +105,9 @@ export const broadcastOnlineUsers = () => {
 const performBroadcast = () => {
   const publicUsers = getOptimizedUserList();
 
+  console.log('Broadcasting online users:', JSON.stringify(publicUsers, null, 2));
+  
+
   const message = {
     type: WebSocketMessageType.ONLINE_USERS,
     data: publicUsers,

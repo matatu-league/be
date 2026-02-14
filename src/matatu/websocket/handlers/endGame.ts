@@ -15,7 +15,7 @@ import { clearAllTimeoutsForGame, validateNewStake } from '../wsUtil';
 import { GameStake } from '../types';
 import { WebSocket } from 'ws';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
-import { handleNearbyPlayers } from './handleNearbyPlayers';
+import { handleNearbyPlayers, DataScope } from './handleNearbyPlayers';
 
 const GAME_TYPES = {
   NORMAL: 'NORMAL',
@@ -144,6 +144,30 @@ const clearTournamentProgressInPlace = (user: any, tournamentId: string) => {
   }
 };
 
+// ------------------------------------------------------------------
+// 🚀 HELPER: FETCH AND SEND UPDATE TO CLIENT
+// ------------------------------------------------------------------
+const sendUserUpdate = async (userId: string, db: any, scope: DataScope) => {
+  try {
+    // 1. Fetch fresh data (Optimized by Scope)
+    const userData = await handleNearbyPlayers(userId, null, db, scope);
+    
+    // 2. Find connected client
+    const client = clients.get(String(userId));
+    
+    // 3. Send IDENTIFY event
+    if (client?.ws?.readyState === WebSocket.OPEN) {
+      client.ws.send(JSON.stringify({
+        type: WebSocketMessageType.IDENTIFY,
+        data: { user: userData } 
+      }));
+      console.log(`✅ Sent ${scope} update to user ${userId}`);
+    }
+  } catch (err) {
+    console.error(`❌ Failed to send user update to ${userId}:`, err);
+  }
+};
+
 const processTournamentProgress = async (
   gameState: any,
   winnerUser: any,
@@ -158,14 +182,10 @@ const processTournamentProgress = async (
     ? tournament.levels.length 
     : (tournament.levels || 1);
 
-  // ✅ FIX: For timeout in multi-level tournaments, only end the current match, not the entire tournament
   if (isTimeout) {
-    // Check if this is a multi-level tournament
     if (totalLevels > 1) {
       console.log(`[Tournament Timeout] Multi-level tournament - ending current match only, tournament continues`);
       
-      // ✅ Process the timeout as a regular game win for the connected player
-      // This will update scores but won't end the entire tournament
       const tournamentResult = await updateTournamentProgress(
         gameState,
         winnerUser,
@@ -174,10 +194,9 @@ const processTournamentProgress = async (
         models
       );
 
-      // ✅ Override phase to be TIMEOUT but preserve tournament continuation logic
       return {
         phase: TournamentPhase.TIMEOUT,
-        tournamentCompleted: tournamentResult.tournamentCompleted, // Will be false unless last match
+        tournamentCompleted: tournamentResult.tournamentCompleted, 
         grandPrizeAwarded: tournamentResult.grandPrizeAwarded,
         winnerNewLevel: tournamentResult.winnerNewLevel,
         loserResetToLevel: tournamentResult.loserResetToLevel,
@@ -187,10 +206,9 @@ const processTournamentProgress = async (
           (Number(tournamentResult.currentScore[String(winnerUser._id)]) || 0) + 
           (Number(tournamentResult.currentScore[String(loserUser._id)]) || 0) : 0,
         requiredWins: tournamentResult.requiredWins,
-        isTimeoutButContinues: true, // ✅ Flag to indicate special timeout handling
+        isTimeoutButContinues: true, 
       };
     } else {
-      // ✅ Single-level tournament timeout - award grand prize to winner
       console.log(`[Tournament Timeout] Single-level tournament - awarding grand prize to winner`);
       clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
       clearTournamentProgressInPlace(loserUser, tournamentIdStr);
@@ -208,7 +226,6 @@ const processTournamentProgress = async (
     }
   }
 
-  // ✅ Pass models to updateTournamentProgress
   const tournamentResult = await updateTournamentProgress(
     gameState,
     winnerUser,
@@ -217,13 +234,10 @@ const processTournamentProgress = async (
     models
   );
 
-  // ✅ DOUBLE CHECK: Enforce Single Level Tournament Completion
   if (totalLevels === 1 && tournamentResult.matchWinner && !tournamentResult.tournamentCompleted) {
     tournamentResult.tournamentCompleted = true;
   }
 
-  // ✅ Determine phase strictly from updateTournamentProgress results
-  // Default is ROUND_COMPLETE unless conditions below are met
   let phase = TournamentPhase.ROUND_COMPLETE;
 
   if (tournamentResult.tournamentCompleted) {
@@ -232,13 +246,11 @@ const processTournamentProgress = async (
     phase = TournamentPhase.LEVEL_COMPLETE;
   }
 
-  // Handle progress cleanup if tournament is done
   if (phase === TournamentPhase.TOURNAMENT_COMPLETE) {
     clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
     clearTournamentProgressInPlace(loserUser, tournamentIdStr);
   }
 
-  // ✅ Safe Score Access
   const currentScores = tournamentResult.currentScore || {};
   
   const wId = String(winnerUser._id);
@@ -273,7 +285,7 @@ const calculatePlayerRewards = (
   stake: GameStake,
   isNoShow: boolean,
   isTimeout: boolean,
-  isTimeoutButContinues: boolean = false, // ✅ New parameter
+  isTimeoutButContinues: boolean = false, 
 ) => {
   const { charge = 0, amount = 0, points = 0 } = stake || {};
   const freeGame = isFreeGame(amount); 
@@ -338,14 +350,11 @@ const calculatePlayerRewards = (
     if (gameType === GAME_TYPES.TOURNAMENT && tournamentPhase) {
       switch (tournamentPhase) {
         case TournamentPhase.TIMEOUT:
-          // ✅ FIX: Different handling for timeout in multi-level vs single-level
           if (isTimeoutButContinues) {
-            // Multi-level tournament timeout - just points for the match win
-            pointsChange = 0; // No points for timeout wins in ongoing tournaments
+            pointsChange = 0; 
             gamesPlayedInc = 1;
             gamesWonInc = 1;
           } else {
-            // Single-level tournament timeout - award grand prize
             const timeoutPrizeAmount = Number(tournamentData?.grandPrize?.value || 0);
             const timeoutMatchFormat = Number(tournamentData?.matchFormat || 1);
             const timeoutDbPoints = Number(tournamentData?.grandPrize?.points || 0);
@@ -420,7 +429,6 @@ const calculatePlayerRewards = (
 
     if (gameType === GAME_TYPES.TOURNAMENT) {
       if (tournamentPhase === TournamentPhase.TIMEOUT) {
-        // ✅ FIX: Loser in timeout gets points regardless of continuation status
         const timeoutPrizeAmount = Number(tournamentData?.grandPrize?.value || 0);
         const timeoutMatchFormat = Number(tournamentData?.matchFormat || 1);
         const timeoutDbPoints = Number(tournamentData?.grandPrize?.points || 0);
@@ -508,30 +516,33 @@ export const endGame = async ({
   gameState.chosenSuit = '';
   gameState.activePenaltyCount = 0;
   
-  // Clean up timeouts for this specific game ID
   clearAllTimeoutsForGame(gameId);
 
-  // Handle Nearby Players notification
-  handleNearbyPlayers(winner, null, db);
-  if (loser?._id) handleNearbyPlayers(loser._id, null, db);
+  // ------------------------------------------------------------------
+  // ⚡ DETERMINE DATA SCOPE FOR UPDATE
+  // ------------------------------------------------------------------
+  const updateScope = gameType === GAME_TYPES.TOURNAMENT 
+    ? DataScope.TOURNAMENT 
+    : DataScope.BALANCE;
 
   let tournamentData = null;
   let tournamentPhase: TournamentPhase | null = null;
   let tournamentInfo: any = {};
-  let isTimeoutButContinues = false; // ✅ Track if timeout but tournament continues
+  let isTimeoutButContinues = false; 
   
   const isNoShow = reason === 'OPPONENT_NO_SHOW' || reason === 'PLAYER_NO_SHOW';
   const isTimeout = reason === 'TIMEOUT' || reason === 'OPPONENT_DISCONNECTED';
 
+  // ⚡ OPTIMIZATION FLAGS
+  const isZeroStakeGame = (stake.amount === 0);
+  
   try {
-    // ✅ FIX: Handle case where loser might be null (e.g., no-show before game starts)
     const userPromises = [User.findOne({ _id: winner })];
     if (loser?._id) {
       userPromises.push(User.findOne({ _id: loser._id }));
     }
     const [winnerUser, loserUser] = await Promise.all(userPromises);
 
-    // ✅ FIX: Validate users exist
     if (!winnerUser) {
       console.error(`❌ Winner user not found: ${winner}`);
       gameStates.delete(gameId);
@@ -574,17 +585,21 @@ export const endGame = async ({
         };
       } else {
         console.error(`❌ Tournament not found: ${gameState.tournamentId}`);
-        // ✅ Clear tournament data from game state if tournament doesn't exist
         gameState.tournamentId = undefined;
       }
     }
 
     // ------------------------------------------------------------------
+    // ⚡ DETERMINE IF WE SHOULD SEND IDENTIFY
+    // ------------------------------------------------------------------
+    // 1. If game was 0 stake, nothing important changed (unless it was a tournament final).
+    // 2. If Tournament Round is just complete (continuation), don't spam identify.
+    const isRoundComplete = (tournamentPhase === TournamentPhase.ROUND_COMPLETE);
+    const shouldSendIdentify = !isZeroStakeGame && !isRoundComplete;
+
+    // ------------------------------------------------------------------
     // 2. CONDITIONAL CLEANUP
     // ------------------------------------------------------------------
-    // We ALWAYS clear the playerGameMap for the OLD gameId.
-    // We CONDITIONALLY clear the client 'inGameWith' status logic.
-    // ✅ FIX: Ensure we use String keys for maps
     const winnerIdStr = String(winner);
     playerGameMap.delete(winnerIdStr);
     
@@ -597,19 +612,12 @@ export const endGame = async ({
       gameType === GAME_TYPES.TOURNAMENT && 
       tournamentPhase === TournamentPhase.ROUND_COMPLETE;
 
-    // ✅ Only clear busy status if NOT continuing a tournament round
     if (!isTournamentRoundContinue) {
-        console.log(`[EndGame Debug] Clearing busy status for players (Normal/Level Complete).`);
-        
-        // ✅ CRITICAL FIX: Cast IDs to String when accessing clients map
         const wClient = clients.get(String(winner));
         if (wClient) {
             wClient.inGameWith = undefined;
             wClient.gameId = undefined;
             wClient.activeStake = undefined;
-            console.log(`[EndGame Debug] Cleared winner ${winner} busy status`);
-        } else {
-            console.warn(`[EndGame Debug] Winner client ${winner} not found in clients map during cleanup`);
         }
 
         if (loser?._id) {
@@ -618,20 +626,16 @@ export const endGame = async ({
                 lClient.inGameWith = undefined;
                 lClient.gameId = undefined;
                 lClient.activeStake = undefined;
-                console.log(`[EndGame Debug] Cleared loser ${loser._id} busy status`);
-            } else {
-                console.warn(`[EndGame Debug] Loser client ${loser._id} not found in clients map during cleanup`);
             }
         }
         
-        // Notify lobby that players are free
         broadcastOnlineUsers();
     } else {
         console.log(`[EndGame Debug] 🔒 Keeping players busy (Tournament Round Complete).`);
     }
 
     // ------------------------------------------------------------------
-    // 3. REWARDS & SAVING
+    // 3. REWARDS & SAVING (AND SENDING IDENTIFY)
     // ------------------------------------------------------------------
     if (winnerUser) {
         const winnerRewards = calculatePlayerRewards(
@@ -643,13 +647,11 @@ export const endGame = async ({
           stake,
           isNoShow,
           isTimeout,
-          isTimeoutButContinues, // ✅ Pass new flag
+          isTimeoutButContinues,
         );
         
-        // ✅ FIX: Validate balance changes don't go negative
         const newBalance = winnerUser.balance + winnerRewards.balanceChange;
         if (newBalance < 0) {
-          console.warn(`⚠️ Winner balance would go negative: ${newBalance}. Adjusting to 0.`);
           winnerRewards.balanceChange = -winnerUser.balance;
         }
         
@@ -658,7 +660,6 @@ export const endGame = async ({
         winnerUser.gamesPlayed += winnerRewards.gamesPlayedInc;
         winnerUser.gamesWon += winnerRewards.gamesWonInc;
         
-        // ✅ FIX: Prevent division by zero
         if (winnerRewards.gamesPlayedInc > 0 && winnerUser.gamesPlayed > 0) {
           winnerUser.winRate = Math.round(
             (winnerUser.gamesWon / winnerUser.gamesPlayed) * 100,
@@ -669,9 +670,12 @@ export const endGame = async ({
         
         try {
           await winnerUser.save();
+          // 🟢 SEND IDENTIFY (Winner) - Only if strict conditions met
+          if (shouldSendIdentify) {
+            await sendUserUpdate(winner, db, updateScope);
+          }
         } catch (saveError) {
           console.error(`❌ Failed to save winner user: ${winner}`, saveError);
-          // ✅ Attempt to reload and retry once
           try {
             const freshWinner = await User.findOne({ _id: winner });
             if (freshWinner) {
@@ -686,7 +690,10 @@ export const endGame = async ({
               }
               freshWinner.lastPlayed = new Date();
               await freshWinner.save();
-              console.log(`✅ Winner user saved on retry`);
+              // 🟢 SEND IDENTIFY (Winner Retry)
+              if (shouldSendIdentify) {
+                await sendUserUpdate(winner, db, updateScope);
+              }
             }
           } catch (retryError) {
             console.error(`❌ Failed to save winner user on retry`, retryError);
@@ -704,13 +711,11 @@ export const endGame = async ({
         stake,
         isNoShow,
         isTimeout,
-        isTimeoutButContinues, // ✅ Pass new flag
+        isTimeoutButContinues,
       );
 
-      // ✅ FIX: Validate balance changes don't go negative
       const newBalance = loserUser.balance + loserRewards.balanceChange;
       if (newBalance < 0) {
-        console.warn(`⚠️ Loser balance would go negative: ${newBalance}. Adjusting to 0.`);
         loserRewards.balanceChange = -loserUser.balance;
       }
 
@@ -718,15 +723,14 @@ export const endGame = async ({
       loserUser.points += loserRewards.pointsChange;
       loserUser.gamesPlayed += loserRewards.gamesPlayedInc;
       
-      // ✅ FIX: Prevent division by zero
       if (loserRewards.gamesPlayedInc > 0 && loserUser.gamesPlayed > 0) {
         loserUser.winRate = Math.round(
           (loserUser.gamesWon / loserUser.gamesPlayed) * 100,
         );
       }
 
-      // ✅ FIX: Only validate stake if not a no-show and not a tournament game
-      if (!isNoShow && gameType !== GAME_TYPES.TOURNAMENT && loser?.stake?.amount) {
+      // ✅ FIX: Skip stake validation if zero stake or tournament
+      if (!isNoShow && gameType !== GAME_TYPES.TOURNAMENT && loser?.stake?.amount && !isZeroStakeGame) {
         try {
             await validateNewStake({
               balance: loserUser.balance,
@@ -735,7 +739,7 @@ export const endGame = async ({
               userId: loser._id, 
             });
         } catch (error) {
-            console.error(`[EndGame Debug] ⚠️ validateNewStake failed, but continuing to save user. Error:`, error);
+            console.error(`[EndGame Debug] ⚠️ validateNewStake failed, but continuing.`);
         }
       }
 
@@ -743,9 +747,12 @@ export const endGame = async ({
       
       try {
         await loserUser.save();
+        // 🟢 SEND IDENTIFY (Loser) - Only if strict conditions met
+        if (shouldSendIdentify) {
+          await sendUserUpdate(loser._id, db, updateScope);
+        }
       } catch (saveError) {
         console.error(`❌ Failed to save loser user: ${loser._id}`, saveError);
-        // ✅ Attempt to reload and retry once
         try {
           const freshLoser = await User.findOne({ _id: loser._id });
           if (freshLoser) {
@@ -759,7 +766,10 @@ export const endGame = async ({
             }
             freshLoser.lastPlayed = new Date();
             await freshLoser.save();
-            console.log(`✅ Loser user saved on retry`);
+            // 🟢 SEND IDENTIFY (Loser Retry)
+            if (shouldSendIdentify) {
+              await sendUserUpdate(loser._id, db, updateScope);
+            }
           }
         } catch (retryError) {
           console.error(`❌ Failed to save loser user on retry`, retryError);
@@ -773,7 +783,7 @@ export const endGame = async ({
     if (isTournamentRoundContinue && tournamentData && loser?._id && winnerUser && loserUser) {
       if (pendingRequestId) pendingRequests.delete(pendingRequestId);
       
-      console.log(`[EndGame Debug] 🔄 Scheduling tournament continuation after 1 second delay`);
+      console.log(`[EndGame Debug] 🔄 Scheduling tournament continuation`);
       
       setTimeout(async () => {
         try {
@@ -783,11 +793,10 @@ export const endGame = async ({
             loserUser,
             tournamentData,
             gameType,
-            db, // ✅ Pass db to continuation handler
+            db, 
           );
         } catch (continuationError) {
           console.error(`❌ Tournament continuation failed:`, continuationError);
-          // ✅ Clean up if continuation fails
           const wClient = clients.get(String(winner));
           if (wClient) {
             wClient.inGameWith = undefined;
@@ -813,7 +822,6 @@ export const endGame = async ({
     console.error('❌ Failed to process endGame:', err);
     if (pendingRequestId) pendingRequests.delete(pendingRequestId);
     
-    // ✅ Emergency cleanup on error
     const wClient = clients.get(String(winner));
     if (wClient) {
       wClient.inGameWith = undefined;
@@ -860,7 +868,7 @@ export const endGame = async ({
 
   const allPlayers = Object.keys(gameState.players);
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;
-  gameStates.delete(gameId); // Finally remove old game state
+  gameStates.delete(gameId); 
 
   console.log('========= GAME OVER STATE =========', gameOverState);
 
@@ -878,7 +886,6 @@ export const endGame = async ({
         client.ws.send(JSON.stringify(payload));
       } catch (sendError) {
         console.error(`❌ Failed to send GAME_OVER to ${playerId}:`, sendError);
-        // ✅ Store in missed results if send fails
         missedGameResults.set(playerId, {
           ...safeGameState,
           status: 'GAME_OVER',

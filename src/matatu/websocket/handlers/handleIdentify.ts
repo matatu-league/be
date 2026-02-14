@@ -112,7 +112,7 @@ export const handleIdentify = async ({
     const user = await handleNearbyPlayers(
       _id,
       null,
-      { User, Tournament, Prize, AppVersion, Theme } 
+      { User, Tournament, Prize, AppVersion, Theme }
     );
 
     if (!user) {
@@ -134,8 +134,8 @@ export const handleIdentify = async ({
     let myBattleForClient = undefined;
     if (user.myBattle) {
       myBattleForClient = {
-        stakeAmount: user.myBattle.stake?.amount,
         _id: user.myBattle._id,
+        stake: user.myBattle.stake,
         matchFormat: user.myBattle.matchFormat,
       };
     }

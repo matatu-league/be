@@ -1,12 +1,11 @@
 // @ts-nocheck
 import { WebSocket } from 'ws';
 import { Model } from 'mongoose';
-import { DEFAULT_THEMES } from './User';
+import { DEFAULT_THEMES } from '../models/User';
 
 // AI user configurations
 const AI_USERS_CONFIG = [
   {
-    _id: '6944525e50d05ed4a9bf9d8a',
     accountId: 1,
     username: 'Nova',
     email: 'nova@email.com',
@@ -91,22 +90,7 @@ const ensureTrialBattle = async (
       });
     }
 
-    // 3. Populate User Data manually for the in-memory state object
-    // This matches what the frontend expects from 'myBattle'
-    return {
-        _id: battle._id,
-        matchFormat: battle.matchFormat,
-        grandPrize: battle.grandPrize,
-        stake: battle.stake,
-        levels: battle.levels,
-        status: battle.status,
-        playersProgress: battle.playersProgress,
-        totalPrize: 0, // 0 * 2 = 0
-        userId: {
-            _id: userId,
-            username: 'Nova'
-        }
-    };
+    return battle;
 
   } catch (error) {
     console.error('❌ Failed to ensure Trial Battle for AI:', error);
@@ -146,7 +130,15 @@ const registerAIClient = async (
   // ✅ PRE-LOAD BATTLE FOR NOVA
   let myBattle = null;
   if (userData.username === 'Nova') {
-    myBattle = await ensureTrialBattle(userIdStr, TournamentModel);
+    const rawBattle = await ensureTrialBattle(userIdStr, TournamentModel);
+    if (rawBattle) {
+      // ✅ FILTER: Only return necessary props to avoid circular refs/serialization issues
+      myBattle = {
+        _id: rawBattle._id,
+        stake: rawBattle.stake,
+        matchFormat: rawBattle.matchFormat,
+      };
+    }
   }
 
   const playerData = {
@@ -157,7 +149,7 @@ const registerAIClient = async (
     balance: userData.balance,
     stake: stake,
     isAI: true,
-    myBattle: myBattle, // ✅ Attach the Battle to State
+    myBattle: myBattle, // ✅ Attach the Filtered Battle to State
   };
 
   activeAIClients.set(userIdStr, playerData);
@@ -241,7 +233,6 @@ export const createAIUsers = async (
     setTimeout(async () => {
       try {
         if (typeof broadcastFn === 'function') {
-          // ✅ FIX: Use the passed broadcastFn, not 'broadcas'
           await broadcastFn(); 
           console.log('📡 Broadcasted AI clients (including Nova Trial Battle)');
         } else {

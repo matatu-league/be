@@ -97,7 +97,14 @@ const updateClientBattleState = (userId, battleData) => {
     const idStr = userId.toString();
     const client = clients.get(idStr);
     if (client) {
-      client.myBattle = battleData;
+      // ✅ FIX: Extract only necessary props.
+      // Passing the full Mongoose document 'battleData' often fails serialization
+      // or causes circular reference errors in the WebSocket broadcast.
+      client.myBattle = {
+        _id: battleData._id,
+        stake: battleData.stake,
+        matchFormat: battleData.matchFormat
+      };
       broadcastOnlineUsers();
     }
   } catch (error) {

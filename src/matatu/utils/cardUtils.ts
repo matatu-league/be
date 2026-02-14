@@ -46,6 +46,14 @@ export interface TournamentMatchResult {
   matchedTournament: any | null;
 }
 
+// ✅ New Interface for Tournament Progress in Game State
+export interface TournamentScore {
+  currentLevel: number;
+  totalLevels: number;
+  scores: { [userId: string]: number }; // Map of UserID -> Wins
+  matchFormat: number;
+}
+
 // ✅ Track wallet changes for rollback
 interface WalletChange {
   userId: string;
@@ -117,7 +125,6 @@ async function cleanupInvalidTournamentProgress(user: any): Promise<any> {
         await user.save();
       } catch (err) {
         console.error('⚠️ Failed to save cleaned tournament progress:', err);
-        // Non-fatal - continue with cleaned data in memory
       }
     }
   }
@@ -193,9 +200,6 @@ function shouldDeductTournamentStake(userTournament: any): boolean {
   return !userTournament?.levels || userTournament.levels.length === 0;
 }
 
-/**
- * ✅ IMPROVED: Process tournament stake with better error handling and tracking
- */
 async function processPlayerTournamentStake(
   playerDoc: any,
   tournamentProgress: any,
@@ -219,7 +223,6 @@ async function processPlayerTournamentStake(
   const totalDeduction = stakeAmount + charge;
   const previousBalance = playerDoc.balance;
   
-  // ✅ VALIDATION: Ensure sufficient balance before deduction
   if (playerDoc.balance < totalDeduction) {
     throw new Error(`${role} ${playerId}: Insufficient balance for tournament stake. Required: ${totalDeduction}, Available: ${playerDoc.balance}`);
   }
@@ -230,23 +233,18 @@ async function processPlayerTournamentStake(
     await playerDoc.save();
     console.log(`💰 ${role} ${playerId}: Deducted ${totalDeduction} (First game of level) - Balance: ${previousBalance} → ${playerDoc.balance}`);
     
-    // ✅ Return change info for potential rollback
     return {
       userId: playerId,
       amount: totalDeduction,
       userDoc: playerDoc,
     };
   } catch (err) {
-    // ✅ Rollback in-memory change if save fails
     playerDoc.balance = previousBalance;
     console.error(`❌ ${role} ${playerId}: Failed to save balance deduction`, err);
     throw new Error(`Failed to deduct tournament stake for ${role}`);
   }
 }
 
-/**
- * ✅ ROLLBACK: Restore wallet balances if game creation fails
- */
 async function rollbackWalletChanges(changes: WalletChange[]): Promise<void> {
   console.log(`[ROLLBACK] 🔄 Rolling back ${changes.length} wallet changes`);
   
@@ -257,7 +255,6 @@ async function rollbackWalletChanges(changes: WalletChange[]): Promise<void> {
       console.log(`[ROLLBACK] ✅ Restored ${change.amount} to user ${change.userId}`);
     } catch (err) {
       console.error(`[ROLLBACK] ❌ Failed to rollback for user ${change.userId}:`, err);
-      // Log critical error but continue with other rollbacks
     }
   });
   
@@ -350,7 +347,6 @@ export function matchTournamentStakes(
       result = { requestingPlayer: userIdStr, targetPlayer: opponentIdStr, matchedTournament: userBestMatch };
     }
   } else {
-    // Human vs Human Logic
     if (uStake > 0 && oStake > 0) {
       if (uAffordsSelf && oAffordsSelf) {
         if (uStake >= oStake) {
@@ -411,10 +407,6 @@ function selectWinningTheme(userTheme: any, opponentTheme: any): any {
   return uPrice >= oPrice ? userTheme : opponentTheme;
 }
 
-/**
- * ✅ UPDATE CLIENT STATE
- * Links players to the game in the client state map
- */
 function updateClientGameState(
   userId: string,
   opponentId: string,
@@ -423,7 +415,6 @@ function updateClientGameState(
   isUserAI: boolean,
   isOpponentAI: boolean,
 ): void {
-  // ✅ Only update User if NOT AI
   if (!isUserAI) {
     const userClient = clients.get(userId);
     if (userClient) {
@@ -431,12 +422,9 @@ function updateClientGameState(
       userClient.gameId = gameId;
       userClient.activeStake = stake;
       console.log(`[CLIENT_STATE] 🔗 Linked ${userClient.username} to game ${gameId} vs ${opponentId}`);
-    } else {
-      console.warn(`[CLIENT_STATE] ⚠️ User ${userId} not found in clients map`);
     }
   }
 
-  // ✅ Only update Opponent if NOT AI
   if (!isOpponentAI) {
     const opponentClient = clients.get(opponentId);
     if (opponentClient) {
@@ -444,23 +432,16 @@ function updateClientGameState(
       opponentClient.gameId = gameId;
       opponentClient.activeStake = stake;
       console.log(`[CLIENT_STATE] 🔗 Linked ${opponentClient.username} to game ${gameId} vs ${userId}`);
-    } else {
-      console.warn(`[CLIENT_STATE] ⚠️ Opponent ${opponentId} not found in clients map`);
     }
   }
 }
 
-/**
- * ✅ CLEANUP CLIENT STATE
- * Removes game linkage from client state (used during rollback)
- */
 function cleanupClientGameState(userId: string, opponentId: string): void {
   const userClient = clients.get(userId);
   if (userClient) {
     userClient.inGameWith = undefined;
     userClient.gameId = undefined;
     userClient.activeStake = undefined;
-    console.log(`[CLIENT_STATE] 🧹 Cleaned state for user ${userId}`);
   }
 
   const opponentClient = clients.get(opponentId);
@@ -468,12 +449,11 @@ function cleanupClientGameState(userId: string, opponentId: string): void {
     opponentClient.inGameWith = undefined;
     opponentClient.gameId = undefined;
     opponentClient.activeStake = undefined;
-    console.log(`[CLIENT_STATE] 🧹 Cleaned state for opponent ${opponentId}`);
   }
 }
 
 // ------------------------------------------------------------------
-// MAIN FUNCTION (IMPROVED WITH COMPREHENSIVE ERROR HANDLING)
+// MAIN FUNCTION
 // ------------------------------------------------------------------
 export async function initializeDeck({
   user,
@@ -488,34 +468,19 @@ export async function initializeDeck({
   
   const { User, Tournament, Theme } = models;
   
-  // ✅ Track wallet changes for potential rollback
   const walletChanges: WalletChange[] = [];
 
   try {
-    // ==========================================
-    // 1. INPUT VALIDATION
-    // ==========================================
-    if (!user || !opponent) {
-      throw new Error('User and opponent are required');
-    }
-    
-    if (!models || !User || !Tournament || !Theme) {
-      throw new Error('Database models are required');
-    }
-    
+    if (!user || !opponent) throw new Error('User and opponent are required');
+    if (!models || !User || !Tournament || !Theme) throw new Error('Database models are required');
     validateStake(stake);
 
-    // ==========================================
-    // 2. FETCH USER DOCUMENTS
-    // ==========================================
     const [userDoc, opponentDoc] = await Promise.all([
       User.findById(user._id),
       User.findById(opponent._id),
     ]);
 
-    if (!userDoc || !opponentDoc) {
-      throw new Error('User or opponent not found in database');
-    }
+    if (!userDoc || !opponentDoc) throw new Error('User or opponent not found in database');
 
     validateUserDocument(userDoc, 'User');
     validateUserDocument(opponentDoc, 'Opponent');
@@ -523,9 +488,7 @@ export async function initializeDeck({
     const userIdStr = safeId(userDoc._id);
     const opponentIdStr = safeId(opponentDoc._id);
 
-    // ==========================================
-    // 3. THEME RESOLUTION
-    // ==========================================
+    // --- THEME ---
     const userThemeId = userDoc.activeThemeId || 'default';
     const opponentThemeId = opponentDoc.activeThemeId || 'default';
 
@@ -547,13 +510,9 @@ export async function initializeDeck({
 
     const userActiveTheme = getThemeData(userThemeId);
     const opponentActiveTheme = getThemeData(opponentThemeId);
-    
-    // 🔥 Winner takes the board visual
     const gameActiveTheme = selectWinningTheme(userActiveTheme, opponentActiveTheme);
 
-    // ==========================================
-    // 4. DETERMINE STARTER
-    // ==========================================
+    // --- STARTER ---
     const determineStarter = (u: any, o: any) => {
       const uStart = u.lastStartedGame || 0;
       const oStart = o.lastStartedGame || 0;
@@ -562,9 +521,7 @@ export async function initializeDeck({
 
     const startingPlayer = determineStarter(userDoc, opponentDoc);
 
-    // ==========================================
-    // 5. GENERATE DECK AND HANDS
-    // ==========================================
+    // --- DECK ---
     let deck: CardType[] = SUITS.flatMap((s) => VALUES.map((v) => ({ v, s })));
     deck.push(...JOKERS);
     deck = shuffleArray([...deck]);
@@ -573,19 +530,14 @@ export async function initializeDeck({
     const opponentHand: CardType[] = [];
 
     for (let i = 0; i < 7; i++) {
-      if (deck.length === 0) {
-        throw new Error('Insufficient cards in deck');
-      }
+      if (deck.length === 0) throw new Error('Insufficient cards in deck');
       userHand.push(deck.shift()!);
       opponentHand.push(deck.shift()!);
     }
 
     let cuttingCard = deck.pop();
-    if (!cuttingCard) {
-      throw new Error('No cutting card available');
-    }
+    if (!cuttingCard) throw new Error('No cutting card available');
     
-    // Ensure cutting card isn't 7
     if (cuttingCard.v === 7 && deck.length > 0) {
       const swapIndex = deck.findIndex((c) => c.v !== 7);
       if (swapIndex !== -1) {
@@ -593,9 +545,7 @@ export async function initializeDeck({
       }
     }
 
-    // ==========================================
-    // 6. UPDATE LAST STARTED GAME
-    // ==========================================
+    // --- DB UPDATE ---
     try {
       if (startingPlayer === userIdStr) {
         userDoc.lastStartedGame = Date.now();
@@ -606,24 +556,21 @@ export async function initializeDeck({
       }
     } catch (err) {
       console.warn('⚠️ Failed to update lastStartedGame:', err);
-      // Non-fatal - continue with game creation
     }
 
     // ==========================================
-    // 7. TOURNAMENT PROCESSING
+    // 7. TOURNAMENT PROCESSING & SCORE EXTRACTION
     // ==========================================
     let tournament;
     let userCurrentTournamentProgress = null;
     let isTournamentContinuation = false;
+    let tournamentScore: TournamentScore | null = null; // ✅ Initialize Score Object
 
     if (tournamentId) {
       tournament = await Tournament.findById(tournamentId);
-      if (!tournament) {
-        throw new Error(`Tournament ${tournamentId} not found`);
-      }
+      if (!tournament) throw new Error(`Tournament ${tournamentId} not found`);
     }
 
-    // Tournament Wallet Deduction Logic
     if (gameType === 'TOURNAMENT' && tournamentId) {
       const [userTournaments, opponentTournaments] = await Promise.all([
         getUserTournaments(userDoc, User),
@@ -635,9 +582,26 @@ export async function initializeDeck({
 
       if (userCurrentTournamentProgress) {
         isTournamentContinuation = !shouldDeductTournamentStake(userCurrentTournamentProgress);
+        
+        // ✅ CALCULATE TOURNAMENT SCORE PROGRESS
+        const currentLevel = userCurrentTournamentProgress.currentLevel || 1;
+        // Find the specific level data to get wins/losses
+        const levelData = userCurrentTournamentProgress.levels?.find((l: any) => l.level === currentLevel);
+        
+        tournamentScore = {
+          currentLevel: currentLevel,
+          // 'levels' in Tournament model is typically the total count (e.g., 10)
+          totalLevels: tournament?.levels || 1, 
+          matchFormat: tournament?.matchFormat || 3,
+          // Extract existing scores or initialize 0-0 for new level
+          scores: levelData?.scores || {
+            [userIdStr]: 0,
+            [opponentIdStr]: 0
+          }
+        };
       }
 
-      // ✅ CRITICAL: Track wallet changes for potential rollback
+      // Wallet Deductions
       const userChange = await processPlayerTournamentStake(
         userDoc, 
         userCurrentTournamentProgress, 
@@ -659,9 +623,7 @@ export async function initializeDeck({
       if (opponentChange) walletChanges.push(opponentChange);
     }
 
-    // ==========================================
-    // 8. TOURNAMENT MATCH RESULT (NON-TOURNAMENT GAMES)
-    // ==========================================
+    // --- NON-TOURNAMENT MATCHING ---
     let tournamentMatchResult: TournamentMatchResult | null = null;
     if (gameType !== 'TOURNAMENT') {
       const [userTournaments, opponentTournaments] = await Promise.all([
@@ -718,6 +680,7 @@ export async function initializeDeck({
       tournamentId,
       isTournamentContinuation,
       matchFormat: tournament?.matchFormat,
+      tournamentScore, // ✅ Injected here
       cuttingCard,
       deck,
       ready: new Set(),
@@ -733,9 +696,6 @@ export async function initializeDeck({
       tournamentMatch: tournamentMatchResult,
     };
 
-    // ==========================================
-    // 10. UPDATE CLIENT STATE
-    // ==========================================
     updateClientGameState(
       userIdStr,
       opponentIdStr,
@@ -752,22 +712,17 @@ export async function initializeDeck({
   } catch (error) {
     console.error(`[INIT_DECK] 💥 Game initialization failed:`, error);
     
-    // ==========================================
-    // ROLLBACK MECHANISM
-    // ==========================================
     if (walletChanges.length > 0) {
       console.log(`[INIT_DECK] 🔄 Initiating rollback for ${walletChanges.length} wallet changes`);
       await rollbackWalletChanges(walletChanges);
     }
     
-    // Cleanup any client state that might have been set
     const userIdStr = safeId(user?._id);
     const opponentIdStr = safeId(opponent?._id);
     if (userIdStr && opponentIdStr) {
       cleanupClientGameState(userIdStr, opponentIdStr);
     }
     
-    // Re-throw the error for the caller to handle
     throw error;
   }
 }

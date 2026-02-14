@@ -12,6 +12,8 @@ import {
   withdrawalFailed,
 } from '@matatu/utils/transactionHooks';
 import { sendToClient, clients } from '@matatu/websocket/wsUtil';
+// ✅ Import DataScope and Handler
+import { handleNearbyPlayers, DataScope } from '@matatu/websocket/handlers/handleNearbyPlayers';
 
 // ==========================================
 // CONFIGURATION & HELPERS
@@ -29,27 +31,19 @@ const WITHDRAWAL_CHARGES = [
 
 /**
  * ✅ REVERSE FEE CALCULATOR
- * Since frontend sends TOTAL (Principal + Fee), we must work backwards
- * to find the Principal and ensure it matches the range.
  */
 const calculateWithdrawalBreakdown = (totalAmount) => {
-  // Iterate through all defined ranges
   for (const tier of WITHDRAWAL_CHARGES) {
-    // Hypothetical Principal if this tier applies
     const possiblePrincipal = totalAmount - tier.fee;
-
-    // Check if this Principal is valid for this tier
     if (possiblePrincipal >= tier.min && possiblePrincipal <= tier.max) {
       return {
         isValid: true,
-        principal: possiblePrincipal, // Amount to send to phone
-        fee: tier.fee,                // Amount kept by system
-        total: totalAmount            // Amount deducted from wallet
+        principal: possiblePrincipal, 
+        fee: tier.fee,                
+        total: totalAmount            
       };
     }
   }
-
-  // If no match found (e.g. amount is too low or falls in a gap)
   return { isValid: false, principal: 0, fee: 0, total: totalAmount };
 };
 
@@ -65,7 +59,7 @@ const getSafeErrorMessage = (error) => {
     'User not found',
     'Account blocked',
     'Amount too small',
-    'Invalid withdrawal amount', // New safe error
+    'Invalid withdrawal amount', 
     'Daily limit exceeded',
     'Payment provider rejected',
     'Transfer initiation failed'
@@ -101,7 +95,6 @@ export const processDeposit = async (req, res) => {
       req.db
     );
 
-    // Send "Processing" Notification
     await sendTransactionNotification(_id, {
         title: 'Deposit Initiated',
         message: 'Please check your phone to confirm the transaction.',
@@ -134,7 +127,7 @@ export const withdrawMoney = async (req, res) => {
   const { User, Transaction, Prize } = req.db;
 
   try {
-    const { _id, amount, phoneNumber } = req.body; // 'amount' is TOTAL (Principal + Fee)
+    const { _id, amount, phoneNumber } = req.body; 
 
     // 1. Fetch User & Validation
     const user = await User.findById(_id);
@@ -142,13 +135,10 @@ export const withdrawMoney = async (req, res) => {
     if (user.isBlocked) return res.status(403).send({ status: 403, error: 'Account blocked.' });
 
     // 2. BREAKDOWN & RANGE VALIDATION
-    // Calculate the principal (amount user receives) and fee from the total
     const { isValid, principal, fee, total } = calculateWithdrawalBreakdown(amount);
 
     if (!isValid) {
-      // It's invalid if the calculated principal is < 3000 OR falls in a fee gap
       const errMsg = `Invalid withdrawal amount. Minimum withdrawal is UGX 3000 (excluding charges).`;
-      
       await sendTransactionNotification(_id, {
           title: 'Withdrawal Failed',
           message: errMsg,
@@ -156,14 +146,12 @@ export const withdrawMoney = async (req, res) => {
           accountId: _id,
           data: { type: 'withdrawal_failed', reason: 'Invalid amount range' }
       });
-
       return res.status(422).send({ status: 422, error: errMsg });
     }
 
-    // 3. Wallet Balance Check - check against TOTAL amount (principal + fee)
+    // 3. Wallet Balance Check
     if (user.balance < total) {
       const errMsg = `Insufficient balance. Your balance is UGX ${user.balance}.`;
-      
       await sendTransactionNotification(_id, {
           title: 'Withdrawal Failed',
           message: errMsg,
@@ -171,18 +159,16 @@ export const withdrawMoney = async (req, res) => {
           accountId: _id,
           data: { type: 'withdrawal_failed', reason: 'Insufficient balance' }
       });
-
       return res.status(422).send({ status: 422, error: errMsg });
     }
 
-    // 4. Scam Detection - check against TOTAL amount
+    // 4. Scam Detection
     const lastTransactions = await Transaction.find({ userID: _id, type: 'SELL' })
       .sort({ createdAt: -1 }).limit(2);
 
     if (lastTransactions.length === 2) {
       if (lastTransactions[1].amount > lastTransactions[0].amount && lastTransactions[0].amount > total) {
         await User.findByIdAndUpdate(_id, { isBlocked: true });
-        
         await sendTransactionNotification(_id, {
             title: 'Account Blocked',
             message: 'Suspicious activity detected. Withdrawal failed.',
@@ -190,12 +176,11 @@ export const withdrawMoney = async (req, res) => {
             accountId: _id,
             data: { type: 'account_blocked' }
         });
-
         return res.status(403).send({ status: 403, error: 'Suspicious activity detected.' });
       }
     }
 
-    // 5. Daily Limit Check - check against TOTAL amount
+    // 5. Daily Limit Check
     const now = new Date();
     const startOfDay = new Date(now);
     startOfDay.setHours(0, 0, 0, 0);
@@ -219,7 +204,6 @@ export const withdrawMoney = async (req, res) => {
 
     if (total > remainingLimit) {
         const limitMsg = `Daily limit exceeded. Remaining: ${Math.max(0, remainingLimit)}.`;
-        
         await sendTransactionNotification(_id, {
             title: 'Withdrawal Failed',
             message: limitMsg,
@@ -227,7 +211,6 @@ export const withdrawMoney = async (req, res) => {
             accountId: _id,
             data: { type: 'limit_exceeded' }
         });
-        
         return res.status(422).send({ status: 422, error: limitMsg });
     }
 
@@ -235,15 +218,14 @@ export const withdrawMoney = async (req, res) => {
     const data = await sendPayment(
       _id,
       { 
-        amount: principal,      // ✅ Send ONLY the principal to user's phone (e.g., 3000)
-        fee,                    // ✅ Fee amount (e.g., 500)
-        totalDeduction: total,  // ✅ Total deducted from wallet (e.g., 3500)
+        amount: principal,      
+        fee,                    
+        totalDeduction: total,  
         phoneNumber 
       },
       req.db
     );
 
-    // Send "Processing" Notification with breakdown
     await sendTransactionNotification(_id, {
         title: 'Withdrawal Initiated',
         message: `Your withdrawal of UGX ${principal.toLocaleString()} (Charge: UGX ${fee.toLocaleString()}) is being processed.`,
@@ -291,7 +273,7 @@ export const handlePaymentWebhook = async (req, res) => {
     console.error('❌ Critical: req.db missing in webhook handler');
     return res.status(500).send('Database Context Error');
   }
-  const { User, Transaction } = req.db;
+  const { User, Transaction, Tournament, Prize, AppVersion, Theme } = req.db; // Extract all models for handleNearbyPlayers
   const { status, message, customer_reference, amount, provider } = req.body;
 
   try {
@@ -338,11 +320,35 @@ export const handlePaymentWebhook = async (req, res) => {
         };
       }
 
-      const client = clients.get(userID);
-      if (client) sendToClient(client, { ...fbMessage, amount: displayAmount });
+      // ✅ 1. SEND IDENTIFY UPDATE (BALANCE SCOPE)
+      try {
+        const userData = await handleNearbyPlayers(
+          userID, 
+          null, 
+          { User, Tournament, Prize, AppVersion, Theme }, 
+          DataScope.BALANCE
+        );
+
+        const client = clients.get(userID);
+        if (client) {
+          sendToClient({
+            ws: client.ws,
+            message: {
+              type: WebSocketMessageType.IDENTIFY,
+              data: { user: userData } // Frontend expects data.user
+            }
+          });
+          console.log(`✅ Sent BALANCE update to user ${userID} after transaction.`);
+        }
+      } catch (err) {
+        console.error(`❌ Failed to send balance update after transaction:`, err);
+      }
+
+      // ✅ 2. SEND PUSH NOTIFICATION
       await sendTransactionNotification(userID, fbMessage);
 
     } else {
+      // FAILURE CASE
       let failureResult;
       let fbMessage;
 
@@ -370,10 +376,12 @@ export const handlePaymentWebhook = async (req, res) => {
         }
       };
 
-      const client = clients.get(userID);
-      if (client) sendToClient(client, { ...fbMessage, reason: message });
+      // ❌ DO NOT SEND SOCKET TO CLIENT ON FAILURE
+      // const client = clients.get(userID);
+      // if (client) sendToClient(client, { ...fbMessage, reason: message });
+      
       await sendTransactionNotification(userID, fbMessage);
-      console.log(`⚠️ Webhook Failure handled for user: ${userID}`);
+      console.log(`⚠️ Webhook Failure handled for user: ${userID} (No socket sent)`);
     }
 
     res.status(200).send('OK');

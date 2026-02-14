@@ -1,6 +1,11 @@
 // @ts-nocheck
 import { Request, Response } from 'express';
 import { Model } from 'mongoose';
+import { WebSocketMessageType } from '../types/messageTypes';
+import { sendToClient } from '@matatu/websocket/wsUtil';
+// ✅ Import DataScope and Handler
+import { handleNearbyPlayers, DataScope } from '@matatu/websocket/handlers/handleNearbyPlayers';
+import { clients } from '@matatu/websocket/state';
 
 // Extend Request type to include user
 interface AuthRequest extends Request {
@@ -11,14 +16,46 @@ interface AuthRequest extends Request {
   db?: {
     User: Model<any>;
     Theme: Model<any>;
+    Tournament: Model<any>; // Needed for handleNearbyPlayers
+    Prize: Model<any>;      // Needed for handleNearbyPlayers
+    AppVersion: Model<any>; // Needed for handleNearbyPlayers
   };
 }
 
 /**
+ * 🚀 HELPER: Send WebSocket Update with Theme Scope
+ */
+const sendThemeUpdate = async (userId: string, db: any) => {
+  try {
+    // 1. Fetch fresh data (Scoped to THEME: Balance + Themes)
+    const userData = await handleNearbyPlayers(
+      userId, 
+      null, 
+      db, 
+      DataScope.THEME
+    );
+
+    // 2. Find connected client
+    const client = clients.get(userId);
+    
+    // 3. Send IDENTIFY event
+    if (client) {
+      sendToClient({
+        ws: client.ws,
+        message: {
+          type: WebSocketMessageType.IDENTIFY,
+          data: { user: userData } // Frontend expects data.user
+        }
+      });
+      console.log(`✅ Sent THEME update to user ${userId}`);
+    }
+  } catch (err) {
+    console.error(`❌ Failed to send theme update socket to ${userId}:`, err);
+  }
+};
+
+/**
  * Purchase a theme
- * 1. Checks if theme exists in global Theme collection
- * 2. Checks if user already owns it in user.ownedThemeIds
- * 3. Deducts balance and adds to owned list
  */
 export const purchaseTheme = async (req: AuthRequest, res: Response) => {
   if (!req.db) {
@@ -61,6 +98,9 @@ export const purchaseTheme = async (req: AuthRequest, res: Response) => {
 
     await user.save();
 
+    // 🟢 TRIGGER SOCKET UPDATE
+    await sendThemeUpdate(_id, req.db);
+
     return res.status(200).json({
       success: true,
       message: 'Theme purchased and activated successfully',
@@ -76,8 +116,6 @@ export const purchaseTheme = async (req: AuthRequest, res: Response) => {
 
 /**
  * Switch active theme
- * 1. Verifies the user owns the theme
- * 2. Updates user.activeThemeId
  */
 export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
   if (!req.db) {
@@ -112,6 +150,9 @@ export const switchActiveTheme = async (req: AuthRequest, res: Response) => {
     // Update active theme
     user.activeThemeId = themeId;
     await user.save();
+
+    // 🟢 TRIGGER SOCKET UPDATE
+    await sendThemeUpdate(_id, req.db);
 
     return res.status(200).json({
       success: true,
