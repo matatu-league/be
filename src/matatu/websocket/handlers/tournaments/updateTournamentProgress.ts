@@ -383,7 +383,8 @@ export const handleTournamentContinuation = async (
   loserUser,
   tournamentData,
   gameType,
-  db?, 
+  rules,
+  db
 ) => {
   // ✅ FIX: Validate input parameters
   if (!gameState || !winnerUser || !loserUser || !tournamentData) {
@@ -466,6 +467,7 @@ export const handleTournamentContinuation = async (
     timeout: expiryTimeout,
     isContinuation: true,
     skipBalanceCheck: true,
+    rules: rules,
   };
 
   pendingRequests.set(requestId, gameRequest);
@@ -504,6 +506,7 @@ export const handleTournamentContinuation = async (
             tournamentId: String(tournamentData._id),
             gameType: gameType as 'NORMAL' | 'TOURNAMENT',
             skipBalanceCheck: true,
+            rules: rules,
           },
         });
         console.log(`✅ AI game request sent for tournament continuation`);

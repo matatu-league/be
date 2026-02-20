@@ -2,22 +2,23 @@
 import { Model } from 'mongoose';
 import { handleNearbyPlayers } from '../../matatu/websocket/handlers/handleNearbyPlayers';
 import { clients } from '../../matatu/websocket/state';
+import { sendPushNotification } from '@common/firebase/notifications';
+import { sendMessage } from '@common/services/sms';
+// import { sendMessage } from '../utils/sms'; 
+// import { sendPushNotification } from '../services/notification'; 
 
 // ----------------------------------------------------------------------
 // STATISTIC CONTROLLERS
 // ----------------------------------------------------------------------
 
 /**
- * NEW: Detailed User Statistics Aggregator
- * Covers: Total, Inactive (5 days), Top 20 Points, Top 10 Balance, 
- * Top 5 Winrate/Balance, and Time-based acquisition stats.
+ * Detailed User Statistics Aggregator
  */
 export const getDetailedSystemStats = async (req, res) => {
   try {
     const { User } = req.db;
     const now = new Date();
 
-    // 1. Define Time Boundaries
     const fiveDaysAgo = new Date(now);
     fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
 
@@ -28,16 +29,13 @@ export const getDetailedSystemStats = async (req, res) => {
     startOf7Days.setDate(startOf7Days.getDate() - 7);
 
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    
     const startOfYear = new Date(now.getFullYear(), 0, 1);
 
-    // Dynamic range for the daily graph (default 7 days)
     const graphDays = parseInt(req.query.days) || 7;
     const graphStartDate = new Date(now);
     graphStartDate.setDate(graphStartDate.getDate() - graphDays);
     graphStartDate.setHours(0, 0, 0, 0);
 
-    // 2. Execute Queries in Parallel for Performance
     const [
       totalUsers,
       inactiveUsersCount,
@@ -50,53 +48,29 @@ export const getDetailedSystemStats = async (req, res) => {
       eliteUsers,
       dailySignupsRaw
     ] = await Promise.all([
-      // A. Total Users
       User.countDocuments({}),
-
-      // B. Inactive Users (Not accessed/played in 5 days)
-      // Assuming 'lastPlayed' or 'updatedAt' tracks access. Using lastPlayed as primary metric.
       User.countDocuments({ lastPlayed: { $lt: fiveDaysAgo } }),
-
-      // F. New Users Per Period
       User.countDocuments({ createdAt: { $gte: startOfToday } }),
       User.countDocuments({ createdAt: { $gte: startOf7Days } }),
       User.countDocuments({ createdAt: { $gte: startOfMonth } }),
       User.countDocuments({ createdAt: { $gte: startOfYear } }),
-
-      // C. Top 20 Users with Highest Points
-      User.find({})
-        .sort({ points: -1 })
-        .limit(20)
-        .select('username points avatar accountId'),
-
-      // D. Top 10 Users with Largest Balances
-      User.find({})
-        .sort({ balance: -1 })
-        .limit(10)
-        .select('username balance avatar accountId'),
-
-      // E. Top 5 Users with High Winrate AND Big Balances
-      // Logic: Must have played at least 20 games to be considered "high winrate" statistically,
-      // then sort by WinRate primarily, Balance secondarily.
-      User.find({ gamesPlayed: { $gte: 20 } })
-        .sort({ winRate: -1, balance: -1 })
-        .limit(5)
-        .select('username winRate balance gamesPlayed avatar accountId'),
-
-      // G. Daily Signup Graph Data
+      User.find({}).sort({ points: -1 }).limit(20).select('username points avatar accountId'),
+      User.find({}).sort({ balance: -1 }).limit(10).select('username balance avatar accountId'),
+      User.find({ gamesPlayed: { $gte: 20 } }).sort({ winRate: -1, balance: -1 }).limit(5).select('username winRate balance gamesPlayed avatar accountId'),
       User.aggregate([
         { $match: { createdAt: { $gte: graphStartDate } } },
         {
           $group: {
             _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-            count: { $sum: 1 }
+            count: { $sum: 1 },
+            active: { $sum: { $cond: [{ $gt: ['$gamesPlayed', 5] }, 1, 0] } },
+            inactive: { $sum: { $cond: [{ $lte: ['$gamesPlayed', 5] }, 1, 0] } }
           }
         },
         { $sort: { _id: 1 } }
       ])
     ]);
 
-    // 3. Process Graph Data (Fill missing dates)
     const dailyAcquisition = [];
     const currentGraphDate = new Date(graphStartDate);
     const endGraphDate = new Date();
@@ -107,18 +81,19 @@ export const getDetailedSystemStats = async (req, res) => {
       const found = dailySignupsRaw.find(d => d._id === dateStr);
       dailyAcquisition.push({
         date: dateStr,
-        count: found ? found.count : 0
+        count: found ? found.count : 0,
+        active: found ? found.active : 0,
+        inactive: found ? found.inactive : 0
       });
       currentGraphDate.setDate(currentGraphDate.getDate() + 1);
     }
 
-    // 4. Construct Response
     res.json({
       success: true,
       timestamp: now,
       overview: {
         totalUsers,
-        inactiveUsers: inactiveUsersCount, // Users inactive > 5 days
+        inactiveUsers: inactiveUsersCount,
         activeRatio: totalUsers > 0 ? ((totalUsers - inactiveUsersCount) / totalUsers).toFixed(2) : 0
       },
       acquisition: {
@@ -132,7 +107,7 @@ export const getDetailedSystemStats = async (req, res) => {
       leaderboards: {
         highestPoints: topPointsUsers,
         largestBalances: topBalanceUsers,
-        elitePlayers: eliteUsers // High WR + Balance
+        elitePlayers: eliteUsers
       }
     });
 
@@ -146,7 +121,6 @@ export const getNewUsersPerDay = async (req, res) => {
   try {
     const { User } = req.db; 
     const days = parseInt(req.query.days) || 7;
-
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
     startDate.setHours(0, 0, 0, 0);
@@ -157,15 +131,7 @@ export const getNewUsersPerDay = async (req, res) => {
         $group: {
           _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
           count: { $sum: 1 },
-          users: {
-            $push: {
-              username: '$username',
-              email: '$email',
-              accountId: '$accountId',
-              avatar: '$avatar',
-              _id: '$_id',
-            },
-          },
+          users: { $push: { username: '$username', email: '$email', accountId: '$accountId', avatar: '$avatar', _id: '$_id' } },
         },
       },
       { $sort: { _id: 1 } },
@@ -180,24 +146,16 @@ export const getNewUsersPerDay = async (req, res) => {
     while (currentDate <= today) {
       const dateStr = currentDate.toISOString().split('T')[0];
       const dayData = newUsersData.find((d) => d.date === dateStr);
-
       result.push({
         date: dateStr,
         count: dayData ? dayData.count : 0,
         users: dayData ? dayData.users : [],
       });
-
       currentDate.setDate(currentDate.getDate() + 1);
     }
 
     const totalNewUsers = result.reduce((sum, day) => sum + day.count, 0);
-
-    res.json({
-      success: true,
-      period: `Last ${days} days`,
-      totalNewUsers,
-      data: result,
-    });
+    res.json({ success: true, period: `Last ${days} days`, totalNewUsers, data: result });
   } catch (err) {
     console.error('❌ Error fetching new users per day:', err);
     res.status(500).json({ message: 'Error fetching stats', error: err.message });
@@ -207,7 +165,6 @@ export const getNewUsersPerDay = async (req, res) => {
 export const getTotalUsersStats = async (req, res) => {
   try {
     const { User } = req.db; 
-
     const totalUsers = await User.countDocuments();
     const activeUsers = await User.countDocuments({ points: { $gt: 0 } });
     const aiUsers = await User.countDocuments({ isAI: true });
@@ -227,34 +184,15 @@ export const getTotalUsersStats = async (req, res) => {
     monthAgo.setHours(0, 0, 0, 0);
     const usersThisMonth = await User.countDocuments({ createdAt: { $gte: monthAgo } });
 
-    const usersWithoutAvatar = await User.countDocuments({
-      $or: [{ avatar: { $exists: false } }, { avatar: null }],
-    });
+    const usersWithoutAvatar = await User.countDocuments({ $or: [{ avatar: { $exists: false } }, { avatar: null }] });
 
     const balanceStats = await User.aggregate([
-      {
-        $group: {
-          _id: null,
-          avgBalance: { $avg: '$balance' },
-          totalBalance: { $sum: '$balance' },
-          maxBalance: { $max: '$balance' },
-          minBalance: { $min: '$balance' },
-        },
-      },
+      { $group: { _id: null, avgBalance: { $avg: '$balance' }, totalBalance: { $sum: '$balance' }, maxBalance: { $max: '$balance' }, minBalance: { $min: '$balance' } } },
     ]);
 
     res.json({
       success: true,
-      stats: {
-        total: totalUsers,
-        real: realUsers,
-        ai: aiUsers,
-        active: activeUsers,
-        withoutAvatar: usersWithoutAvatar,
-        newToday: usersToday,
-        newThisWeek: usersThisWeek,
-        newThisMonth: usersThisMonth,
-      },
+      stats: { total: totalUsers, real: realUsers, ai: aiUsers, active: activeUsers, withoutAvatar: usersWithoutAvatar, newToday: usersToday, newThisWeek: usersThisWeek, newThisMonth: usersThisMonth },
       balance: balanceStats[0] || { avgBalance: 0, totalBalance: 0, maxBalance: 0, minBalance: 0 },
     });
   } catch (err) {
@@ -277,28 +215,11 @@ export const getUsersWithoutAvatar = async (req, res) => {
       ],
     };
 
-    const users = await User.find(filter)
-      .select('phoneNumber username')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
-
+    const users = await User.find(filter).select('phoneNumber username').sort({ createdAt: -1 }).skip(skip).limit(limit).lean();
     const totalUsers = await User.countDocuments(filter);
     const totalPages = Math.ceil(totalUsers / limit);
 
-    res.json({
-      success: true,
-      pagination: {
-        currentPage: page,
-        totalPages,
-        totalUsers,
-        usersPerPage: limit,
-        hasNextPage: page < totalPages,
-        hasPrevPage: page > 1,
-      },
-      data: users,
-    });
+    res.json({ success: true, pagination: { currentPage: page, totalPages, totalUsers, usersPerPage: limit, hasNextPage: page < totalPages, hasPrevPage: page > 1 }, data: users });
   } catch (err) {
     console.error('❌ Error fetching users:', err);
     res.status(500).json({ message: 'Error fetching users', error: err.message });
@@ -322,23 +243,9 @@ export const getUsersByBalance = async (req, res) => {
     const totalUsers = await User.countDocuments();
     const totalPages = Math.ceil(totalUsers / limit);
 
-    const usersWithRank = users.map((user, index) => ({
-      ...user,
-      rank: skip + index + 1,
-    }));
+    const usersWithRank = users.map((user, index) => ({ ...user, rank: skip + index + 1 }));
 
-    res.json({
-      success: true,
-      pagination: {
-        currentPage: page,
-        totalPages,
-        totalUsers,
-        usersPerPage: limit,
-        hasNextPage: page < totalPages,
-        hasPrevPage: page > 1,
-      },
-      data: usersWithRank,
-    });
+    res.json({ success: true, pagination: { currentPage: page, totalPages, totalUsers, usersPerPage: limit, hasNextPage: page < totalPages, hasPrevPage: page > 1 }, data: usersWithRank });
   } catch (err) {
     console.error('❌ Error fetching users by balance:', err);
     res.status(500).json({ message: 'Error fetching users', error: err.message });
@@ -346,7 +253,225 @@ export const getUsersByBalance = async (req, res) => {
 };
 
 // ----------------------------------------------------------------------
-// HELPER FUNCTIONS 
+// ADMIN ACTIONS: BLOCKING, BONUSES, MESSAGING
+// ----------------------------------------------------------------------
+
+export const toggleBlockUser = async (req, res) => {
+  try {
+    const { User } = req.db;
+    const { userId, isBlocked, reason } = req.body;
+
+    if (!userId) return res.status(400).json({ message: 'User ID is required' });
+
+    const update = { isBlocked: !!isBlocked, blockReason: isBlocked ? (reason || 'Admin action') : '' };
+    const user = await User.findByIdAndUpdate(userId, update, { new: true }).select('username isBlocked blockReason');
+
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    res.json({ success: true, message: `User ${user.username} is now ${isBlocked ? 'BLOCKED' : 'ACTIVE'}`, user });
+  } catch (error) {
+    console.error('❌ Error toggling block status:', error);
+    res.status(500).json({ message: 'Action failed', error: error.message });
+  }
+};
+
+/**
+ * Send Active Bonus to Selected Users
+ * Includes Push Notification & SMS with specific templates
+ */
+export const sendBonusToUsers = async (req, res) => {
+  try {
+    const { User } = req.db;
+    const { userIds, amount, expiryHours = 24, reason } = req.body;
+
+    if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
+      return res.status(400).json({ message: 'List of userIds is required' });
+    }
+    if (!amount || amount <= 0) {
+      return res.status(400).json({ message: 'Valid bonus amount is required' });
+    }
+
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + expiryHours);
+
+    // 1. Update DB for all users
+    const bonusData = {
+      activeBonus: {
+        amount,
+        expiresAt,
+        status: 'pending',
+        sentAt: new Date(),
+        reason: reason || 'Admin Bonus'
+      }
+    };
+
+    const result = await User.updateMany(
+      { _id: { $in: userIds } },
+      { $set: bonusData }
+    );
+
+    // 2. Fetch User Details for Notifications
+    const users = await User.find({ _id: { $in: userIds } }).select('phoneNumber username deviceId');
+    const phoneNumbers = users.map(u => u.phoneNumber).filter(p => p && p.length > 5);
+    const validUserIds = users.map(u => u._id.toString());
+
+    // 3. Send SMS (Crafted Template)
+    if (phoneNumbers.length > 0) {
+      const smsMessage = `🎁 Matatu Live: You received UGX ${amount.toLocaleString()} bonus cash! Valid for ${expiryHours}h. Log in now to claim & play!`;
+      sendMessage({ to: phoneNumbers, message: smsMessage }).catch(e => console.error("Bonus SMS failed:", e));
+    }
+
+    // 4. Send Push Notification (Crafted Template)
+    if (validUserIds.length > 0) {
+      const pushTitle = "💰 Cash Bonus Received!";
+      const pushBody = `You got UGX ${amount.toLocaleString()} free cash! ⏳ Expires in ${expiryHours}h. Tap to claim now.`;
+      
+      sendPushNotification({
+        userIds: validUserIds,
+        type: 'BONUS_RECEIVED',
+        title: pushTitle,
+        body: pushBody,
+        data: { amount, type: 'bonus' }
+      }).catch(e => console.error("Bonus Push failed:", e));
+    }
+
+    res.json({
+      success: true,
+      message: `Bonus sent to ${result.modifiedCount} users`,
+      details: result,
+      notifications: {
+        smsCount: phoneNumbers.length,
+        pushCount: validUserIds.length
+      }
+    });
+  } catch (error) {
+    console.error('❌ Error sending bonus:', error);
+    res.status(500).json({ message: 'Failed to send bonus', error: error.message });
+  }
+};
+
+export const sendMessageToUsers = async (req, res) => {
+  try {
+    const { User } = req.db;
+    const { userIds, message } = req.body;
+
+    if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
+      return res.status(400).json({ message: 'User IDs required' });
+    }
+    if (!message) return res.status(400).json({ message: 'Message content required' });
+
+    const users = await User.find({ _id: { $in: userIds }, phoneNumber: { $exists: true, $ne: null } }).select('phoneNumber');
+    const phoneNumbers = users.map(u => u.phoneNumber).filter(p => p && p.length > 5);
+
+    if (phoneNumbers.length === 0) return res.json({ success: false, message: 'No valid phone numbers found' });
+
+    // Use Real SMS Service
+    const result = await sendMessage({ to: phoneNumbers, message });
+    
+    res.json({ success: true, message: `SMS queued for ${phoneNumbers.length} users`, providerResult: result });
+  } catch (error) {
+    console.error('❌ Error sending SMS:', error);
+    res.status(500).json({ message: 'Failed to send SMS', error: error.message });
+  }
+};
+
+export const sendSmsToInactiveUsers = async (req, res) => {
+  try {
+    const { User } = req.db;
+    const { days, message } = req.body;
+
+    if (!days || isNaN(days)) return res.status(400).json({ message: 'Valid days parameter required' });
+    if (!message) return res.status(400).json({ message: 'Message content required' });
+
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - Number(days));
+
+    const users = await User.find({ lastPlayed: { $lt: cutoffDate }, phoneNumber: { $exists: true, $ne: null }, isBlocked: false, isAI: false }).select('phoneNumber');
+    const phoneNumbers = users.map(u => u.phoneNumber).filter(p => p && p.length > 5);
+
+    if (phoneNumbers.length === 0) return res.json({ success: false, message: 'No inactive users found' });
+
+    // Use Real SMS Service
+    const result = await sendMessage({ to: phoneNumbers, message });
+    
+    res.json({ success: true, targetCount: phoneNumbers.length, message: `SMS queued for ${phoneNumbers.length} inactive users`, providerResult: result });
+  } catch (error) {
+    console.error('❌ Error sending inactive SMS:', error);
+    res.status(500).json({ message: 'Failed to send SMS', error: error.message });
+  }
+};
+
+export const getAllTransactions = async (req, res) => {
+  try {
+    const { Transaction } = req.db;
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 20;
+    const userId = req.query.userId;
+    const query: any = {};
+    if (userId) query.userId = userId;
+    const skip = (page - 1) * limit;
+    const [transactions, total] = await Promise.all([
+      Transaction.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      Transaction.countDocuments(query)
+    ]);
+    res.json({ success: true, data: transactions, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
+  } catch (error) {
+    res.status(500).json({ message: 'Error', error: error.message });
+  }
+};
+
+export const getUsersList = async (req, res) => {
+  try {
+    const { User } = req.db;
+    const { page = 1, limit = 20, sort = 'createdAt', order = 'desc', search = '', isAI, isBlocked, minBalance, maxBalance, minGames, minInactiveDays } = req.query;
+    const query: any = {};
+    if (search) {
+      const searchRegex = new RegExp(search, 'i');
+      const orClauses = [{ username: searchRegex }, { email: searchRegex }, { phoneNumber: searchRegex }];
+      if (!isNaN(Number(search))) orClauses.push({ accountId: Number(search) });
+      query.$or = orClauses;
+    }
+    if (isAI !== undefined) query.isAI = isAI === 'true';
+    if (isBlocked !== undefined) query.isBlocked = isBlocked === 'true';
+    if (minBalance !== undefined || maxBalance !== undefined) {
+      query.balance = {};
+      if (minBalance !== undefined) query.balance.$gte = Number(minBalance);
+      if (maxBalance !== undefined) query.balance.$lte = Number(maxBalance);
+    }
+    if (minGames !== undefined) query.gamesPlayed = { $gte: Number(minGames) };
+    if (minInactiveDays !== undefined) {
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - Number(minInactiveDays));
+      query.lastPlayed = { $lt: cutoffDate };
+    }
+    const sortOrder = order === 'asc' ? 1 : -1;
+    const skip = (Math.max(1, Number(page)) - 1) * Math.max(1, Number(limit));
+    const [users, total] = await Promise.all([
+      User.find(query).select('-deviceId -activeBonus -tournamentProgress').sort({ [sort]: sortOrder }).skip(skip).limit(Number(limit)).lean(),
+      User.countDocuments(query)
+    ]);
+    res.json({ success: true, meta: { total, page: Number(page), limit: Number(limit), totalPages: Math.ceil(total / Number(limit)) }, data: users });
+  } catch (error) {
+    res.status(500).json({ message: 'Error', error: error.message });
+  }
+};
+
+export const getDashboardStats = async (req, res) => {
+  try {
+    const { User } = req.db; 
+    const [totalStats, recentActivity, topUsers] = await Promise.all([
+      getTotalStatsData(User),
+      getRecentActivityData(7, User),
+      User.find().select('username balance points gamesPlayed gamesWon avatar').sort({ balance: -1 }).limit(10).lean(),
+    ]);
+    res.json({ success: true, totalStats, recentActivity, topUsers: topUsers.map((user, index) => ({ ...user, rank: index + 1 })) });
+  } catch (err) {
+    res.status(500).json({ message: 'Error', error: err.message });
+  }
+};
+
+// ----------------------------------------------------------------------
+// HELPER FUNCTIONS (Internal stats logic)
 // ----------------------------------------------------------------------
 
 async function getTotalStatsData(UserModel) {
@@ -418,40 +543,11 @@ async function getRecentActivityData(days, UserModel) {
   }));
 }
 
-export const getDashboardStats = async (req, res) => {
-  try {
-    const { User } = req.db; 
-
-    const [totalStats, recentActivity, topUsers] = await Promise.all([
-      getTotalStatsData(User),
-      getRecentActivityData(7, User),
-      User.find()
-        .select('username balance points gamesPlayed gamesWon avatar')
-        .sort({ balance: -1 })
-        .limit(10)
-        .lean(),
-    ]);
-
-    res.json({
-      success: true,
-      totalStats,
-      recentActivity,
-      topUsers: topUsers.map((user, index) => ({
-        ...user,
-        rank: index + 1,
-      })),
-    });
-  } catch (err) {
-    console.error('❌ Error fetching dashboard stats:', err);
-    res.status(500).json({ message: 'Error', error: err.message });
-  }
-};
-
 // ----------------------------------------------------------------------
 // TOURNAMENT HELPERS
 // ----------------------------------------------------------------------
 
-export const ensureTrialBattle = async (TournamentModel: Model<any>) => {
+export const ensureTrialBattle = async (TournamentModel) => {
   try {
     const existing = await TournamentModel.findOne({ name: 'TRIAL BATTLE', type: 'public' });
 
@@ -465,11 +561,9 @@ export const ensureTrialBattle = async (TournamentModel: Model<any>) => {
       type: 'public',
       userId: '6944525e50d05ed4a9bf9d8a', 
       allowedUsers: [],
-      // UPDATED: Use list of objects for levels instead of number + levelNames
       levels: [{ name: 'Stage 1', coins: 0, points: 0 }],
       matchFormat: 3, 
       status: 'active',
-      // stake will be auto-populated by the pre-save hook
     });
 
     return trialBattle;
@@ -479,7 +573,7 @@ export const ensureTrialBattle = async (TournamentModel: Model<any>) => {
   }
 };
 
-export const ensurePublicTournament = async (TournamentModel: Model<any>) => {
+export const ensurePublicTournament = async (TournamentModel) => {
   try {
     let publicTournament = await TournamentModel.findOne({
       status: 'active',
@@ -492,10 +586,8 @@ export const ensurePublicTournament = async (TournamentModel: Model<any>) => {
         name: 'Global Championship',
         type: 'public',
         status: 'active',
-        // UPDATED: Removed 'levels: 7' to let the Schema default (7 levels) kick in. 
-        // Providing 7 as a number would fail validation against the array type.
         matchFormat: 3,
-        amount: 5000, // Use virtual setter - this sets grandPrize.value to 2000 automatically
+        amount: 5000, 
       });
     }
     return publicTournament;
@@ -575,7 +667,6 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
   try {
     const cleanedUser = await cleanupInvalidTournamentProgress(user, UserModel, TournamentModel);
 
-    // UPDATED: levelNames field is gone from schema, removed from selection
     const userWithTournaments = await UserModel.findById(cleanedUser._id).populate(
       'tournamentProgress.tournamentId',
       'name type levels grandPrize status allowedUsers matchFormat stake',
@@ -589,8 +680,6 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
       .filter((progress) => progress.tournamentId)
       .map((progress) => {
         const tournament = progress.tournamentId;
-        
-        // UPDATED: Handle new levels array structure
         const levels = tournament.levels || [];
         const levelNames = levels.map((l: any) => l.name);
 
@@ -602,7 +691,6 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
           allowedUsers: tournament.allowedUsers || [],
           levels: progress.levels || [],
           levelNames: levelNames,
-          // UPDATED: Get length of levels array
           tournamentCount: levels.length, 
           matchFormat: tournament.matchFormat || 3,
           stake: tournament.stake,
@@ -621,7 +709,7 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
 };
 
 // ----------------------------------------------------------------------
-// USER ACTIONS (WITH MODEL INJECTION)
+// STANDARD USER ACTIONS (CRUD)
 // ----------------------------------------------------------------------
 
 export const createUser = async (req, res) => {
@@ -681,8 +769,7 @@ export const createUser = async (req, res) => {
   }
 };
 
-export const getUser = async (req: Request, res: Response) => {
-  // Allow 'device_login' as a placeholder to skip ID check and go straight to deviceId logic
+export const getUser = async (req, res) => {
   let id = req.params.id || req.user?._id;
    
   if (!req.db) {
@@ -694,15 +781,14 @@ export const getUser = async (req: Request, res: Response) => {
 
   try {
     const deviceId = req.headers['x-device-id'] as string || null;
-
     let userDoc = null;
 
-    // 1. Try finding by MongoDB _id if it looks valid
+    // 1. Try finding by MongoDB _id
     if (id && id.match(/^[0-9a-fA-F]{24}$/)) {
       userDoc = await User.findById(id);
     }
 
-    // 2. If user not found by ID (or ID wasn't provided), try Device ID
+    // 2. Fallback to Device ID
     if (!userDoc && deviceId) {
       userDoc = await User.findOne({ deviceId });
     }
@@ -711,7 +797,6 @@ export const getUser = async (req: Request, res: Response) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // Update ID for the nearby players handler
     id = userDoc._id.toString();
 
     // 3. Process Bonus
@@ -824,22 +909,16 @@ export const updateUser = async (req, res) => {
 
   try {
     const deviceId = req.headers['x-device-id'] || updateData.deviceId || null;
-
-    // --- NEW VALIDATION START: Check if user exists first ---
     const currentUser = await User.findById(id);
     if (!currentUser) return res.status(404).json({ message: 'User not found' });
 
     // --- SECURITY: PREVENT SENSITIVE FIELD UPDATES ---
-    // Users cannot update their own points, balance, or position/rank
     delete updateData.points;
     delete updateData.balance;
     delete updateData.position;
-    // ------------------------------------------------
 
     // --- VALIDATION: Username Restrictions ---
     if (updateData.username && updateData.username !== currentUser.username) {
-        
-        // 1. Time Restriction (24 Hours)
         const ONE_DAY_MS = 24 * 60 * 60 * 1000;
         const timeDiff = new Date() - new Date(currentUser.createdAt);
         
@@ -850,28 +929,20 @@ export const updateUser = async (req, res) => {
             });
         }
 
-        // 2. Blacklist / Sanitization
         const lowerUsername = updateData.username.toLowerCase();
-        
-        // Comprehensive list of English and Luganda abusive words
         const blacklistedWords = [
-            // English Common
             'fuck', 'shit', 'bitch', 'ass', 'dick', 'pussy', 'whore', 'cunt', 'nigger', 'bastard', 'sex', 'faggot',
-            // Luganda Common & Abusive
             'mbolo', 'kuma', 'matako', 'nyoko', 'malaya', 'musilu', 'mbwa', 'kasiru', 'fala', 'zonto', 
             'kibya', 'nguru', 'maana', 'jangu', 'senge', 'kiface', 'kike', 'musono', 'mizi'
         ];
 
-        const containsAbusiveWord = blacklistedWords.some(word => lowerUsername.includes(word));
-        
-        if (containsAbusiveWord) {
+        if (blacklistedWords.some(word => lowerUsername.includes(word))) {
             return res.status(400).json({ 
                 success: false, 
                 message: 'Username contains restricted or inappropriate language.' 
             });
         }
     }
-    // --- NEW VALIDATION END ---
 
     if (updateData.phoneNumber) {
       const existingUserWithPhone = await User.findOne({
@@ -901,12 +972,9 @@ export const updateUser = async (req, res) => {
       }
     }
 
-    // Ensure we don't accidentally update createdAt
     delete updateData.createdAt;
 
-    // Use findByIdAndUpdate now that validation is passed
     let user = await User.findByIdAndUpdate(id, updateData, { new: true });
-
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     res.json({ success: true, user });

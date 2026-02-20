@@ -10,6 +10,7 @@ import {
 } from '../websocket/types';
 import { ObjectId } from 'mongodb';
 import { clients } from '../websocket/state'; 
+import { isScriptedGame, initializeScriptedSetup } from './scriptedGame';
 
 // ✅ Define Interface for Injected Models
 interface GameModels {
@@ -37,6 +38,7 @@ export interface InitializeDeckParams {
   stake: GameStake;
   models: GameModels;
   skipWalletCharge?: boolean;
+  rules?: 'JOKERS' | 'CLASSIC';
 }
 
 export interface TournamentMatchResult {
@@ -464,6 +466,7 @@ export async function initializeDeck({
   gameType = 'NORMAL',
   models,
   skipWalletCharge = false,
+  rules = 'JOKERS', // Default to JOKERS
 }: InitializeDeckParams): Promise<GameInitializationResult> {
   
   const { User, Tournament, Theme } = models;
@@ -519,29 +522,61 @@ export async function initializeDeck({
       return uStart <= oStart ? safeId(u._id) : safeId(o._id);
     };
 
-    const startingPlayer = determineStarter(userDoc, opponentDoc);
+    let startingPlayer = determineStarter(userDoc, opponentDoc);
 
     // --- DECK ---
     let deck: CardType[] = SUITS.flatMap((s) => VALUES.map((v) => ({ v, s })));
-    deck.push(...JOKERS);
-    deck = shuffleArray([...deck]);
-
-    const userHand: CardType[] = [];
-    const opponentHand: CardType[] = [];
-
-    for (let i = 0; i < 7; i++) {
-      if (deck.length === 0) throw new Error('Insufficient cards in deck');
-      userHand.push(deck.shift()!);
-      opponentHand.push(deck.shift()!);
+    
+    // Only add Jokers if not in CLASSIC mode
+    if (rules === 'JOKERS') {
+      deck.push(...JOKERS);
     }
 
-    let cuttingCard = deck.pop();
-    if (!cuttingCard) throw new Error('No cutting card available');
-    
-    if (cuttingCard.v === 7 && deck.length > 0) {
-      const swapIndex = deck.findIndex((c) => c.v !== 7);
-      if (swapIndex !== -1) {
-        [deck[swapIndex], cuttingCard] = [cuttingCard, deck[swapIndex]];
+    // ✅ Initialize hand variables
+    let userHand: CardType[] = [];
+    let opponentHand: CardType[] = [];
+    let cuttingCard: CardType;
+
+    // ✅ CHECK FOR SCRIPTED GAME
+    const chargeAmount = stake.charge || 0;
+    const isScripted = isScriptedGame(stake.amount, chargeAmount);
+
+    if (isScripted && (userDoc.isAI || opponentDoc.isAI)) {
+      // Find who is human and who is AI
+      const humanIdStr = userDoc.isAI ? opponentIdStr : userIdStr;
+      const aiIdStr = userDoc.isAI ? userIdStr : opponentIdStr;
+      
+      const scriptedSetup = initializeScriptedSetup(deck, humanIdStr, aiIdStr);
+      
+      // Assign the stacked scripted hands
+      userHand = scriptedSetup.hands[userIdStr];
+      opponentHand = scriptedSetup.hands[opponentIdStr];
+      cuttingCard = scriptedSetup.cuttingCard;
+      deck = scriptedSetup.deck; // Replace deck with the ordered finalDeck
+      startingPlayer = scriptedSetup.currentTurn; // Force human to start first
+      
+      console.log(`[INIT_DECK] 🎭 Scripted Game Setup applied for Game VS ${aiIdStr}`);
+    } else {
+      // 🎲 Standard Random Initialization
+      deck = shuffleArray([...deck]);
+
+      for (let i = 0; i < 7; i++) {
+        if (deck.length === 0) throw new Error('Insufficient cards in deck');
+        userHand.push(deck.shift()!);
+        opponentHand.push(deck.shift()!);
+      }
+
+      const popped = deck.pop();
+      if (!popped) throw new Error('No cutting card available');
+      cuttingCard = popped;
+      
+      // Safety check for cutting card (no power cards to start)
+      // 7 is generally safe to start on
+      if (cuttingCard.v === 7 && deck.length > 0) {
+        const swapIndex = deck.findIndex((c) => c.v !== 7);
+        if (swapIndex !== -1) {
+          [deck[swapIndex], cuttingCard] = [cuttingCard, deck[swapIndex]];
+        }
       }
     }
 
@@ -692,6 +727,7 @@ export async function initializeDeck({
       activePenaltyCount: 0,
       isBattle,
       actions: [],
+      rules, // ✅ Added Rules
       activeTheme: gameActiveTheme,
       tournamentMatch: tournamentMatchResult,
     };
@@ -727,10 +763,10 @@ export async function initializeDeck({
   }
 }
 
-export const getPenaltyDrawCount = (cardValue?: number): number => {
+export const getPenaltyDrawCount = (cardValue?: number, rules: 'JOKERS' | 'CLASSIC' = 'JOKERS'): number => {
   switch (cardValue) {
     case 2: return 2;
-    case 3: return 3;
+    case 3: return rules === 'JOKERS' ? 3 : 0; // 3 is only a penalty in JOKERS mode
     case 50: return 5;
     default: return 0;
   }

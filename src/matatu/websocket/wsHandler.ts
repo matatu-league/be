@@ -202,6 +202,8 @@ const messageHandlers: Record<string, MessageHandler> = {
         return;
       }
       if (data.opponent.isAI) {
+        console.log('===============', data);
+        
         await handleAIGameRequest({ ws, data });
         return;
       }

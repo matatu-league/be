@@ -22,6 +22,7 @@ const playCard = (
 ): { isCuttingCard: boolean; remainingCards: number } => {
   if (newSuit) gameState.chosenSuit = newSuit;
 
+  // Cutting card logic (7s)
   const isCuttingCard =
     (card.v === 7 && card.s === gameState.cuttingCard.s) ||
     (card.v === 7 && card.s === 'S' && gameState.cuttingCard.s === 'B') ||
@@ -36,6 +37,7 @@ const playCard = (
   gameState.playedCards.push(card);
   gameState.currentCard = card;
 
+  // ✅ Pass rules to rule engine
   const nextAction = getNextAction({
     prevCard: prevCard,
     playedCard: card,
@@ -45,6 +47,7 @@ const playCard = (
     currentPenaltyCount:
       currentPenaltyCount || gameState.activePenaltyCount || 0,
     nextPlayerPenaltyCount: 0,
+    rules: gameState.rules || 'JOKERS',
   });
 
   if (!nextAction.allowSuitChoice && !newSuit) {

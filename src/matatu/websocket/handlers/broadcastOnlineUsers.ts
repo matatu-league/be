@@ -30,7 +30,8 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
       username: clientData.username,
       avatar: clientData.avatar,
       balance: clientData.balance,
-      stake: clientData.isAI ? { amount: 0 } : clientData.stake,
+      // ✅ FIX: Use actual client stake so Cipher keeps 500, Nova keeps 0
+      stake: clientData.stake,
       isAI: !!clientData.isAI,
       inGameWith: clientData.inGameWith, // ✅ Included in response
       myBattle: clientData.myBattle,
@@ -64,10 +65,10 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
       // ✅ FIX: Check BOTH inGameWith AND gameId to ensure they sink to bottom
       if (p.inGameWith || p.gameId) return 3;
 
-      // 2. Middle: Free/AI Players (Stake is 0)
+      // 2. Middle: Free Players (Stake is 0) - This will naturally capture Nova
       if ((p.stake?.amount || 0) === 0) return 2;
 
-      // 1. Top: Available Real Money Players
+      // 1. Top: Available Real Money Players - This will naturally capture Cipher (500)
       return 1;
     };
 
@@ -103,21 +104,32 @@ export const broadcastOnlineUsers = () => {
 };
 
 const performBroadcast = () => {
-  const publicUsers = getOptimizedUserList();
-
-  console.log('Broadcasting online users:', JSON.stringify(publicUsers, null, 2));
-  
-
-  const message = {
-    type: WebSocketMessageType.ONLINE_USERS,
-    data: publicUsers,
-  };
+  const allPublicUsers = getOptimizedUserList();
 
   for (const client of clients.values()) {
     if (client.isAI) continue;
 
     if (client.ws?.readyState === WebSocket.OPEN) {
       try {
+        // ✅ 1. Determine how many games the RECEIVING client has played
+        // Checking both 'gamesPlayed' and 'gamePlayed' for safety
+        console.log('Client data:', client);
+        
+        const gamesPlayedCount = client.gamesPlayed ?? client.gamePlayed ?? 0;
+
+        // ✅ 2. Create a personalized list: Show Cipher ONLY if gamesPlayed === 0
+        const personalizedUserList = allPublicUsers.filter((user) => {
+          if (user.username === 'Cipher') {
+            return gamesPlayedCount === 0;
+          }
+          return true;
+        });
+
+        const message = {
+          type: WebSocketMessageType.ONLINE_USERS,
+          data: personalizedUserList,
+        };
+
         sendToClient({
           ws: client.ws,
           message: message,

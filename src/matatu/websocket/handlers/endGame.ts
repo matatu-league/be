@@ -94,6 +94,7 @@ export interface GameRequest {
   broadcastId?: string;
   isContinuation?: boolean;
   skipBalanceCheck?: boolean;
+  rules?: any;
 }
 
 interface EndGameProps {
@@ -793,6 +794,7 @@ export const endGame = async ({
             loserUser,
             tournamentData,
             gameType,
+            gameState.rules, // Pass rules to continuation
             db, 
           );
         } catch (continuationError) {
@@ -869,8 +871,6 @@ export const endGame = async ({
   const allPlayers = Object.keys(gameState.players);
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;
   gameStates.delete(gameId); 
-
-  console.log('========= GAME OVER STATE =========', gameOverState);
 
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);

@@ -113,8 +113,8 @@ export const validateSuitSelection = (
 /**
  * Validates action card list structure according to skip card rules
  * - Skip cards (8 and 11) can be followed by any card, but cannot be the last card unless:
- *   1. Followed by a DRAW card, or
- *   2. It's the player's last card in hand
+ * 1. Followed by a DRAW card, or
+ * 2. It's the player's last card in hand
  * - Normal cards are final cards - no card can be played after a normal card
  * - DRAW cards can follow any card and are considered valid endings
  */
@@ -412,6 +412,7 @@ export const validateMove = (
         selectedSuit,
         currentPenaltyCount: gameState.activePenaltyCount,
         nextPlayerPenaltyCount: 0,
+        rules: gameState.rules || 'JOKERS', // ✅ Added rules support
       });
 
       // console.warn('Validation params:', {

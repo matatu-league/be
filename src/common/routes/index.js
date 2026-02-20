@@ -15,6 +15,7 @@ import GameSession from '../models/GameSession';
 import otpRoutes from './otp.routes';
 import fs from 'fs';
 import path from 'path';
+import blockedRoute from './blocked.route';
 
 const router = express.Router();
 
@@ -28,6 +29,7 @@ router.use('/themes', themes);
 router.use('/stats', userStats);
 router.use('/telegram', Telegram);
 router.use('/otp', otpRoutes);
+router.use('/blocked-names', blockedRoute); // New Blocked Names Route
 
 
 router.post('/test-notification', async (req, res) => {

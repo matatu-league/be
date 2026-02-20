@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { getNextAction, NextActionType } from '../../rules/rules';
+import { getNextAction, NextActionType, GameRules } from '../../rules/rules';
 
 interface Card {
   v: number;
@@ -19,6 +19,7 @@ interface GameState {
   activePenaltyCount: number;
   actions: Card[];
   status: string;
+  rules?: GameRules;
 }
 
 interface PlayerState {
@@ -64,6 +65,7 @@ export const canPlayCardWithGuidance = (
   const chosenSuit = selectedSuit || gameState.chosenSuit;
   const isPenaltyActive = !!gameState.activePenaltyCount;
   const currentPenaltyCount = gameState.activePenaltyCount;
+  const rules = gameState.rules || 'JOKERS';
 
   // Get the next action result from the rules engine
   const nextAction = getNextAction({
@@ -73,6 +75,7 @@ export const canPlayCardWithGuidance = (
     isPenaltyActive,
     currentPenaltyCount,
     nextPlayerPenaltyCount: 0,
+    rules: rules
   });
 
   // Base result structure
@@ -150,8 +153,10 @@ const calculateAceStrategicValue = (card: Card, gameState: GameState, playerId: 
 
   const isAceOfSpades = card.v === 15 && card.s === 'S';
   const isPenaltyActive = !!gameState.activePenaltyCount;
+  const rules = gameState.rules || 'JOKERS';
 
-  if (isAceOfSpades && isPenaltyActive) {
+  // Only consider Ace of Spades as penalty cleanser in JOKERS mode
+  if (isAceOfSpades && isPenaltyActive && rules === 'JOKERS') {
     // High value for neutralizing penalties
     value += gameState.activePenaltyCount * 5;
   }

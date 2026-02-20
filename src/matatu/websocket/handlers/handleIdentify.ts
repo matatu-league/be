@@ -137,6 +137,7 @@ export const handleIdentify = async ({
         _id: user.myBattle._id,
         stake: user.myBattle.stake,
         matchFormat: user.myBattle.matchFormat,
+        rules: user.myBattle.rules,
       };
     }
 
@@ -309,6 +310,9 @@ export const handleIdentify = async ({
       finalStake = matchedStake;
     }
 
+    console.log();
+    
+
     const playerData = {
       ws,
       _id: userId,
@@ -316,6 +320,7 @@ export const handleIdentify = async ({
       balance: user.balance,
       avatar: user.avatar,
       stake: finalStake,
+      gamesPlayed:  0,
       myBattle: myBattleForClient, // Add myBattle info
     };
 

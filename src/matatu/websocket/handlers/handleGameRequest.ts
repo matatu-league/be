@@ -90,7 +90,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
   const { User } = ws.db;
 
-  const { user, opponent, gameType, tournamentId, stake } = data;
+  // ✅ Extract rules from data (defaulting to JOKERS if missing)
+  const { user, opponent, gameType, tournamentId, stake, rules = 'JOKERS' } = data;
 
   // 2. Validation & ID Conversion
   if (!user || !user._id || !opponent || !opponent._id) {
@@ -235,6 +236,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           stake,
           tournamentId,
           gameType,
+          rules, // ✅ Store rules
           timestamp: Date.now(),
           timeout: expiryTimeout,
         };
@@ -270,6 +272,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
                 opponent: { ...opponent, _id: opponentId },
                 stake,
                 gameType,
+                rules, // ✅ Send rules to opponent
                 expiresAt: Date.now() + 10000,
                 pending: true,
               },
@@ -388,12 +391,15 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         ? String(request.tournamentId)
         : '';
 
+    // Check if matching request exists (A->B and B->A)
+    // ✅ MUST MATCH RULES TOO
     if (
       requestUserId === opponentId &&
       requestOpponentId === userId &&
       Number(request.stake.amount) === Number(stake.amount) &&
       request.gameType === gameType &&
-      requestTournamentId === currentTournamentId
+      requestTournamentId === currentTournamentId &&
+      (request.rules || 'JOKERS') === rules // ✅ Check rules match
     ) {
       existingRequest = { id: reqId, ...request };
       break;
@@ -500,6 +506,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       stake,
       tournamentId,
       gameType,
+      rules, // ✅ Store rules in pending request
       timestamp: Date.now(),
       timeout: expiryTimeout,
     });
@@ -517,6 +524,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           opponent: { ...opponent, _id: opponentId },
           stake,
           gameType,
+          rules, // ✅ Send rules to opponent client
           expiresAt: Date.now() + 10000,
         },
       }),
@@ -531,6 +539,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       gameType,
       senderUsername: user.username, // ✅ ADD: Sender's username
       senderId: userId,              // ✅ ADD: Sender's ID (optional)
+      rules, // ✅ Include rules in notification payload
     }, User);
   } else if (toPlayer && toPlayer.inGameWith) {
     console.log(`[GAME_REQUEST] 🔇 Not sending request to opponent ${opponentId} - already in game`);

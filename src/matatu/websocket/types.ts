@@ -200,6 +200,7 @@ export interface GameState {
   currentTimeoutId?: string | null;
   stake: GameStake;
   activePenaltyCount: number;
+  rules: 'JOKERS' | 'CLASSIC';
   gameType: 'NORMAL' | 'TOURNAMENT';
   actions: ActionCardType[];
   gameOverState?: GameOverState;

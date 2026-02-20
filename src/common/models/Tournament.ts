@@ -23,6 +23,12 @@ const tournamentSchema = new mongoose.Schema(
   {
     type: { type: String, enum: ['public', 'private'], default: 'public' },
     name: { type: String, default: 'Battle' },
+    rules: {
+      type: String,
+      enum: ['JOKERS', 'CLASSIC'],
+      default: 'JOKERS',
+      required: true,
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

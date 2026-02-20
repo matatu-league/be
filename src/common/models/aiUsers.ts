@@ -1,7 +1,10 @@
 // @ts-nocheck
-import { WebSocket } from 'ws';
 import { Model } from 'mongoose';
 import { DEFAULT_THEMES } from '../models/User';
+
+// ----------------------------------------------------------------------
+// AI CONFIGURATION
+// ----------------------------------------------------------------------
 
 // AI user configurations
 const AI_USERS_CONFIG = [
@@ -14,14 +17,28 @@ const AI_USERS_CONFIG = [
     balance: 1000,
     stakeAmount: 0, // 0 indicates a Trial/Free User
   },
+  {
+    accountId: 2, // Fixed: Changed from 1 to 2 to prevent duplicate DB entries
+    username: 'Cipher',
+    email: 'cipher@email.com',
+    avatar: 2,
+    phoneNumber: '+1234567894',
+    balance: 1000,
+    stakeAmount: 500, // Real stake simulation
+    stakeCharge: 0,   // Force zero charge
+  },
 ];
 
 const aiUsersInGame = new Set<string>();
+const activeAIClients = new Map<string, any>();
 let cachedPrizeLevels: any[] = [];
 let lastPrizeFetch = 0;
 const PRIZE_CACHE_DURATION = 5 * 60 * 1000;
 
-// --- PRIZE CACHE HELPERS ---
+// ----------------------------------------------------------------------
+// PRIZE CACHE HELPERS
+// ----------------------------------------------------------------------
+
 const fetchPrizeLevels = async (PrizeModel: Model<any>): Promise<any[]> => {
   const now = Date.now();
   if (cachedPrizeLevels.length > 0 && now - lastPrizeFetch < PRIZE_CACHE_DURATION) {
@@ -52,53 +69,50 @@ const getAIStake = async (stakeAmount: number, PrizeModel: Model<any>) => {
   return level ? { amount: level.amount, charge: level.charge, points: level.points } : { amount: stakeAmount, charge: 0, points: 0 };
 };
 
-const activeAIClients = new Map<string, any>();
+// ----------------------------------------------------------------------
+// TRIAL BATTLE HELPER
+// ----------------------------------------------------------------------
 
-// --- TRIAL BATTLE HELPER ---
 /**
  * Ensures a 'Trial Battle' tournament exists for the AI user.
- * It uses TournamentModel.create({ amount: 0 }) so the Schema hooks 
- * automatically set grandPrize and stake, just like the controller.
  */
 const ensureTrialBattle = async (
   userId: string, 
   TournamentModel: Model<any>
 ) => {
-  // Safety check to prevent crashing if Model isn't passed correctly
   if (!TournamentModel || typeof TournamentModel.findOne !== 'function') {
     console.error('❌ TournamentModel is missing or invalid in ensureTrialBattle');
     return null;
   }
 
   try {
-    // 1. Check if active/upcoming battle exists for Nova
     let battle = await TournamentModel.findOne({
       userId: userId,
       status: { $in: ['active', 'upcoming'] }
     });
 
-    // 2. If no battle exists, create it using the exact structure the Controller uses.
-    // We pass 'amount' so the Schema Virtuals handle the rest.
     if (!battle) {
       console.log('🤖 Creating default Trial Battle for Nova...');
       
       battle = await TournamentModel.create({
         userId: userId,
         type: 'public',
-        amount: 0,       // Schema Virtual will map this to grandPrize { value: 0 }
-        matchFormat: 3,  // Best of 3
+        amount: 0,       
+        matchFormat: 3,  
       });
     }
 
     return battle;
-
   } catch (error) {
     console.error('❌ Failed to ensure Trial Battle for AI:', error);
     return null;
   }
 };
 
-// --- REGISTER CLIENT ---
+// ----------------------------------------------------------------------
+// AI INITIALIZATION & REGISTRATION
+// ----------------------------------------------------------------------
+
 const registerAIClient = async (
   userData: any, 
   stakeAmount: number, 
@@ -111,7 +125,6 @@ const registerAIClient = async (
 
   const userIdStr = userData._id.toString();
   
-  // If already registered, return cached version
   if (activeAIClients.has(userIdStr)) {
       return activeAIClients.get(userIdStr);
   }
@@ -126,17 +139,22 @@ const registerAIClient = async (
   };
 
   const stake = await getAIStake(stakeAmount, PrizeModel);
+  
+  // Override charge if specified in config
+  if (aiConfig.stakeCharge !== undefined) {
+    stake.charge = aiConfig.stakeCharge;
+  }
 
-  // ✅ PRE-LOAD BATTLE FOR NOVA
+  // PRE-LOAD BATTLE FOR NOVA
   let myBattle = null;
   if (userData.username === 'Nova') {
     const rawBattle = await ensureTrialBattle(userIdStr, TournamentModel);
     if (rawBattle) {
-      // ✅ FILTER: Only return necessary props to avoid circular refs/serialization issues
       myBattle = {
         _id: rawBattle._id,
         stake: rawBattle.stake,
         matchFormat: rawBattle.matchFormat,
+        rules: rawBattle.rules,
       };
     }
   }
@@ -149,12 +167,11 @@ const registerAIClient = async (
     balance: userData.balance,
     stake: stake,
     isAI: true,
-    myBattle: myBattle, // ✅ Attach the Filtered Battle to State
+    myBattle: myBattle, 
   };
 
   activeAIClients.set(userIdStr, playerData);
   
-  // Register with Main Broadcaster
   if (typeof registerFn === 'function') {
     registerFn(playerData);
   }
@@ -162,31 +179,25 @@ const registerAIClient = async (
   return playerData;
 };
 
-// ... Utility Exports ...
 export const markAIInGame = (userId: string) => aiUsersInGame.add(userId);
 export const markAIOutOfGame = (userId: string) => aiUsersInGame.delete(userId);
 export const isAIInGame = (userId: string) => aiUsersInGame.has(userId);
 export const getAllAIClients = () => Array.from(activeAIClients.values());
 
-// --- MAIN INIT FUNCTION ---
-// ⚠️ IMPORTANT: Verify your call order in server.ts matches this exactly:
-// createAIUsers(User, Prize, Tournament, registerClient, broadcastOnlineUsers)
 export const createAIUsers = async (
   UserModel: Model<any>, 
   PrizeModel: Model<any>,
-  TournamentModel: Model<any>, // <--- Must be passed 3rd
+  TournamentModel: Model<any>, 
   registerFn: (player: any) => void,
   broadcastFn: () => Promise<void>
 ) => {
   try {
-    // Validation to help debug "TournamentModel.findOne is not a function"
     if (!TournamentModel || typeof TournamentModel.findOne !== 'function') {
        throw new Error('Invalid TournamentModel passed to createAIUsers. Check server.ts arguments order.');
     }
 
     await fetchPrizeLevels(PrizeModel);
 
-    // Ensure themes are set
     await UserModel.updateMany(
       { $or: [{ themes: { $exists: false } }, { themes: { $size: 0 } }] },
       { $set: { themes: DEFAULT_THEMES } },
@@ -217,7 +228,6 @@ export const createAIUsers = async (
       }
 
       if (userToRegister) {
-        // ✅ Pass TournamentModel to registration
         await registerAIClient(
             userToRegister, 
             config.stakeAmount, 
@@ -229,7 +239,6 @@ export const createAIUsers = async (
       }
     }
 
-    // Broadcast update after short delay to ensure sockets are ready
     setTimeout(async () => {
       try {
         if (typeof broadcastFn === 'function') {
@@ -241,11 +250,10 @@ export const createAIUsers = async (
       } catch (error) {
         console.error('❌ Error broadcasting AI clients:', error);
       }
-    }, 1000); // Increased delay slightly to 1s to ensure stability
+    }, 1000); 
 
     return createdUsers;
   } catch (error) {
     console.error('❌ Error creating/registering AI users:', error);
-    // Don't throw fatal error to keep server alive, just log it
   }
 };

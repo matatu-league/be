@@ -26,6 +26,7 @@ interface PendingRequest {
   timeout: NodeJS.Timeout | null;
   status: RequestStatus; // ✅ Track processing status
   processingBy?: string; // ✅ Track which handler is processing
+  rules?: 'JOKERS' | 'CLASSIC'; // ✅ Added rules to interface
 }
 
 /**
@@ -414,7 +415,8 @@ export const handleGameRequestAccepted = async ({
         gameType,
         tournamentId: request.tournamentId,
         models: ws.db,
-        skipWalletCharge: skipBalanceCheck 
+        skipWalletCharge: skipBalanceCheck,
+        rules: request.rules || 'JOKERS' // ✅ Pass rules from request to initialization
       });
       
       gameState = initResult.gameState;

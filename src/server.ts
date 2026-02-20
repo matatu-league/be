@@ -26,6 +26,7 @@ import '@common/models/VersionHistory';
 import '@common/models/Transaction';
 import '@common/models/Otp';
 import '@common/models/Theme';
+import '@common/models/BlockedName';
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -43,7 +44,7 @@ import { ensurePublicTournament, ensureTrialBattle } from '@common/controllers/u
 import { startHeartbeatCleanup } from '@matatu/websocket/heartbeatCleanup'; 
 import { populateGameStatesFromDB, cleanupOldGames } from '@common/models/GameSession';
 import { GameSessionSchema } from '@common/models/GameSession'; 
-import { startDailyBonusScheduler } from '@matatu/utils/dailyBonusCron';
+// import { startDailyBonusScheduler } from '@matatu/utils/dailyBonusCron';
 
 handleUncaughtException();
 dotenv.config();
@@ -65,6 +66,7 @@ const registerModels = (conn) => {
   const TransactionSchema = mongoose.model('Transaction').schema; 
   const OtpSchema = mongoose.model('Otp').schema; 
   const ThemeSchema = mongoose.model('Theme').schema; 
+  const BlockedNameSchema = mongoose.model('BlockedName').schema; 
 
   return {
     User: conn.model('User', UserSchema),
@@ -76,6 +78,7 @@ const registerModels = (conn) => {
     Transaction: conn.model('Transaction', TransactionSchema), 
     Otp: conn.model('Otp', OtpSchema),
     Theme: conn.model('Theme', ThemeSchema),
+    BlockedName: conn.model('BlockedName', BlockedNameSchema),
   };
 };
 
@@ -106,7 +109,7 @@ app.use(cors({
     else callback(new Error('Not allowed by CORS'));
   },
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-device-id'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-device-id', 'ngrok-skip-browser-warning'],
 }));
 
 app.use(express.json());

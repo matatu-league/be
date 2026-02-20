@@ -56,11 +56,12 @@ const checkAndClaimBonus = async (user) => {
   };
 };
 
-// Updated: Accepts UserModel
+// Updated: Accepts UserModel and BlockedNameModel
 const ensureUserExists = async (
   normalizedPhone,
   deviceId,
-  UserModel: Model<any>,
+  UserModel,
+  BlockedNameModel, // ✅ Passed model for blacklist checks
 ) => {
   let user = await UserModel.findOne({ phoneNumber: normalizedPhone });
 
@@ -77,17 +78,31 @@ const ensureUserExists = async (
       throw new Error('Validation Failed: Could not verify identity.');
     }
 
-    const realName = validationRes.customer_name;
+    const realName = validationRes.customer_name.trim();
 
     // 🛑 BLOCKED NAME CHECK 🛑
-    // Check if this validated name belongs to ANY user who is blocked
-    const blockedUserWithName = await UserModel.findOne({ names: realName, isBlocked: true });
+    // Use Case Insensitive Regex for strict full name matching
+    const nameRegex = new RegExp(`^${realName}$`, 'i');
+
+    // A. Check if this validated name belongs to ANY user who is blocked
+    const blockedUserWithName = await UserModel.findOne({ names: nameRegex, isBlocked: true });
+    
     if (blockedUserWithName) {
       throw new Error('Access Denied: This identity has been suspended.');
     }
 
+    // B. Check BlockedName Blacklist (Case Insensitive)
+    if (BlockedNameModel) {
+      const manualBlock = await BlockedNameModel.findOne({ name: nameRegex });
+      
+      if (manualBlock) {
+         throw new Error('Access Denied: This identity is explicitly blacklisted.');
+      }
+    }
+
     // 2. Check if this Real Name already exists in the system (Unique Constraint)
-    const existingNameUser = await UserModel.findOne({ names: realName });
+    const existingNameUser = await UserModel.findOne({ names: nameRegex });
+    
     if (existingNameUser) {
       throw new Error(
         `The name "${realName}" is already linked to another account.`,
@@ -174,7 +189,7 @@ router.post('/send', async (req, res) => {
     return res
       .status(500)
       .json({ success: false, message: 'DB Context Missing' });
-  const { User, Otp, Tournament, Prize, AppVersion, Theme } = req.db;
+  const { User, Otp, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db; // ✅ Added BlockedName
 
   try {
     const { phoneNumber, deviceId  } = req.body;
@@ -253,6 +268,7 @@ router.post('/send', async (req, res) => {
           normalizedPhone,
           deviceId,
           User,
+          BlockedName // ✅ Pass BlockedName
         );
 
         const bonusResult = await checkAndClaimBonus(user);
@@ -299,10 +315,13 @@ router.post('/send', async (req, res) => {
           });
         }
 
-        const realName = validationRes.customer_name;
+        const realName = validationRes.customer_name.trim();
         
-        // 🛑 Check for BLOCKED names here too just in case
-        const blockedUser = await User.findOne({ names: realName, isBlocked: true });
+        // 🛑 PRE-CHECK BLOCKED/BLACKLISTED 🛑
+        const nameRegex = new RegExp(`^${realName}$`, 'i');
+        
+        // 1. Check User DB
+        const blockedUser = await User.findOne({ names: nameRegex, isBlocked: true });
         if (blockedUser) {
              return res.status(403).json({
                 success: false,
@@ -310,13 +329,26 @@ router.post('/send', async (req, res) => {
              });
         }
 
-        const duplicateNameUser = await User.findOne({ names: realName });
+        // 2. Check Blacklist DB
+        if (BlockedName) {
+            const manualBlock = await BlockedName.findOne({ name: nameRegex });
+            if (manualBlock) {
+                 return res.status(403).json({
+                    success: false,
+                    message: 'Access Denied: This identity is blacklisted.',
+                 });
+            }
+        }
+
+        // 3. Duplicate Name Check
+        const duplicateNameUser = await User.findOne({ names: nameRegex });
         if (duplicateNameUser) {
           return res.status(400).json({
             success: false,
             message: `The name "${realName}" is already linked to another account.`,
           });
         }
+
       } catch (valErr) {
         console.error('Pre-OTP Validation Error:', valErr);
         return res.status(500).json({
@@ -363,6 +395,7 @@ router.post('/send', async (req, res) => {
           normalizedPhone,
           deviceId,
           User,
+          BlockedName // ✅ Pass BlockedName
         );
 
         // 2. Check Bonus
@@ -411,7 +444,7 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
     return res
       .status(500)
       .json({ success: false, message: 'DB Context Missing' });
-  const { User, Otp, Tournament, Prize, AppVersion, Theme } = req.db;
+  const { User, Otp, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db; // ✅ Added BlockedName
 
   try {
     const { phoneNumber, code,  deviceId } = req.body;
@@ -458,6 +491,7 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
         normalizedPhone,
         deviceId,
         User,
+        BlockedName // ✅ Pass BlockedName
       );
 
       const bonusResult = await checkAndClaimBonus(user);

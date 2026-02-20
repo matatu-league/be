@@ -2,6 +2,7 @@
 import {
   mobileMoneyPayment,
   sendPayment,
+  validatePhone, // ✅ Added validatePhone import
 } from '@matatu/utils/payments';
 import { WebSocketMessageType } from '../types/messageTypes';
 import { sendTransactionNotification } from '../firebase/notifications';
@@ -62,7 +63,12 @@ const getSafeErrorMessage = (error) => {
     'Invalid withdrawal amount', 
     'Daily limit exceeded',
     'Payment provider rejected',
-    'Transfer initiation failed'
+    'Transfer initiation failed',
+    'Phone number associated with blocked account',
+    'Identity verification failed',
+    'Identity Blocked',
+    'Identity Blacklisted',
+    'Account suspended due to security violation'
   ];
 
   const isSafe = safeErrorPatterns.some(pattern => msg.includes(pattern));
@@ -124,7 +130,7 @@ export const processDeposit = async (req, res) => {
 };
 
 export const withdrawMoney = async (req, res) => {
-  const { User, Transaction, Prize } = req.db;
+  const { User, Transaction, Prize, BlockedName } = req.db; // ✅ Ensure BlockedName is injected
 
   try {
     const { _id, amount, phoneNumber } = req.body; 
@@ -134,7 +140,94 @@ export const withdrawMoney = async (req, res) => {
     if (!user) return res.status(404).send({ status: 404, error: 'User not found' });
     if (user.isBlocked) return res.status(403).send({ status: 403, error: 'Account blocked.' });
 
-    // 2. BREAKDOWN & RANGE VALIDATION
+    // 2. CHECK: Phone Number Blocklist (Database Level)
+    const blockedUserWithPhone = await User.findOne({ phoneNumber: phoneNumber, isBlocked: true });
+    if (blockedUserWithPhone) {
+      const errMsg = 'This phone number is associated with a blocked account.';
+      await sendTransactionNotification(_id, {
+          title: 'Withdrawal Failed',
+          message: errMsg,
+          type: WebSocketMessageType.TRANSACTION_FAILED,
+          accountId: _id,
+          data: { type: 'withdrawal_failed', reason: 'Blocked Phone Number' }
+      });
+      return res.status(403).send({ status: 403, error: errMsg });
+    }
+
+    // 3. CHECK: Identity Verification & Name Blocking (Carrier Level)
+    let realName = '';
+    try {
+      const validationRes = await validatePhone(phoneNumber);
+      
+      // Handle both success formats or failure
+      if (!validationRes || (!validationRes.success && !validationRes.valid)) {
+         return res.status(422).send({ status: 422, error: 'Identity verification failed. Please check the number.' });
+      }
+
+      // Extract name (handle 'customer_name' or fallback to 'name')
+      realName = validationRes.customer_name || validationRes.name;
+
+      // Handle Test Network case if necessary
+      if (!realName && validationRes.network === 'Test Network') {
+         realName = 'Test User';
+      }
+
+      if (!realName) {
+         return res.status(422).send({ status: 422, error: 'Identity verification failed. Name not found.' });
+      }
+      
+      // ✅ Trim whitespace, but DO NOT SPLIT
+      realName = realName.trim();
+      
+      // ✅ STRICT REGEX: Matches whole name, Case-Insensitive
+      const nameRegex = new RegExp(`^${realName}$`, 'i');
+
+      // 🛑 A: Check if this name belongs to ANY blocked user in our User DB
+      const blockedUserByName = await User.findOne({ names: nameRegex, isBlocked: true });
+      if (blockedUserByName) {
+        const errMsg = 'Transaction rejected. Identity associated with a blocked account.';
+        await sendTransactionNotification(_id, {
+            title: 'Withdrawal Failed',
+            message: errMsg,
+            type: WebSocketMessageType.TRANSACTION_FAILED,
+            accountId: _id,
+            data: { type: 'withdrawal_failed', reason: 'Identity Blocked' }
+        });
+        return res.status(403).send({ status: 403, error: errMsg });
+      }
+
+      // 🛑 B: Check specific BlockedName model (Blacklist)
+      if (BlockedName) {
+         // Using the same Strict Regex - No Splitting
+         const manualBlock = await BlockedName.findOne({ name: nameRegex });
+         
+         if (manualBlock) {
+             console.warn(`🚨 SECURITY: Blocking User ${_id} due to blacklisted name match: ${realName}`);
+             
+             // ⚡️ INSTANTLY BLOCK THE USER
+             await User.findByIdAndUpdate(_id, { isBlocked: true });
+
+             const errMsg = 'Account suspended due to security violation.';
+             await sendTransactionNotification(_id, {
+                title: 'Account Suspended',
+                message: errMsg,
+                type: WebSocketMessageType.TRANSACTION_FAILED,
+                accountId: _id,
+                data: { type: 'account_blocked', reason: 'Identity Blacklisted' }
+             });
+             
+             // Return 403 Forbidden
+             return res.status(403).send({ status: 403, error: errMsg });
+         }
+      }
+
+    } catch (error) {
+      console.error('Identity Verification Error:', error.message);
+      // Decide if verification failure should block withdrawal (Secure default: Yes)
+      return res.status(422).send({ status: 422, error: 'Identity verification service unavailable.' });
+    }
+
+    // 4. BREAKDOWN & RANGE VALIDATION
     const { isValid, principal, fee, total } = calculateWithdrawalBreakdown(amount);
 
     if (!isValid) {
@@ -149,7 +242,7 @@ export const withdrawMoney = async (req, res) => {
       return res.status(422).send({ status: 422, error: errMsg });
     }
 
-    // 3. Wallet Balance Check
+    // 5. Wallet Balance Check
     if (user.balance < total) {
       const errMsg = `Insufficient balance. Your balance is UGX ${user.balance}.`;
       await sendTransactionNotification(_id, {
@@ -162,7 +255,7 @@ export const withdrawMoney = async (req, res) => {
       return res.status(422).send({ status: 422, error: errMsg });
     }
 
-    // 4. Scam Detection
+    // 6. Scam Detection
     const lastTransactions = await Transaction.find({ userID: _id, type: 'SELL' })
       .sort({ createdAt: -1 }).limit(2);
 
@@ -180,7 +273,7 @@ export const withdrawMoney = async (req, res) => {
       }
     }
 
-    // 5. Daily Limit Check
+    // 7. Daily Limit Check
     const now = new Date();
     const startOfDay = new Date(now);
     startOfDay.setHours(0, 0, 0, 0);
@@ -196,14 +289,22 @@ export const withdrawMoney = async (req, res) => {
       } catch (err) { console.error('Error fetching Prize config:', err.message); }
     }
 
+    // Aggregate by Phone Number (msisdn)
     const dailyStats = await Transaction.aggregate([
-      { $match: { userID: user._id, type: 'SELL', status: 'SUCCESS', createdAt: { $gte: startOfDay } } },
+      { 
+        $match: { 
+          msisdn: phoneNumber, 
+          type: 'SELL', 
+          status: 'SUCCESS', 
+          createdAt: { $gte: startOfDay } 
+        } 
+      },
       { $group: { _id: null, totalWithdrawn: { $sum: '$amount' } } },
     ]);
     const remainingLimit = effectiveDailyLimit - (dailyStats[0]?.totalWithdrawn || 0);
 
     if (total > remainingLimit) {
-        const limitMsg = `Daily limit exceeded. Remaining: ${Math.max(0, remainingLimit)}.`;
+        const limitMsg = `Daily limit exceeded for this phone number. Remaining: ${Math.max(0, remainingLimit)}.`;
         await sendTransactionNotification(_id, {
             title: 'Withdrawal Failed',
             message: limitMsg,
@@ -214,7 +315,7 @@ export const withdrawMoney = async (req, res) => {
         return res.status(422).send({ status: 422, error: limitMsg });
     }
 
-    // 6. Execute Payment
+    // 8. Execute Payment
     const data = await sendPayment(
       _id,
       { 
@@ -273,7 +374,7 @@ export const handlePaymentWebhook = async (req, res) => {
     console.error('❌ Critical: req.db missing in webhook handler');
     return res.status(500).send('Database Context Error');
   }
-  const { User, Transaction, Tournament, Prize, AppVersion, Theme } = req.db; // Extract all models for handleNearbyPlayers
+  const { User, Transaction, Tournament, Prize, AppVersion, Theme } = req.db; 
   const { status, message, customer_reference, amount, provider } = req.body;
 
   try {
@@ -335,7 +436,7 @@ export const handlePaymentWebhook = async (req, res) => {
             ws: client.ws,
             message: {
               type: WebSocketMessageType.IDENTIFY,
-              data: { user: userData } // Frontend expects data.user
+              data: { user: userData } 
             }
           });
           console.log(`✅ Sent BALANCE update to user ${userID} after transaction.`);
@@ -354,6 +455,14 @@ export const handlePaymentWebhook = async (req, res) => {
 
       if (transactionType === 'SELL') {
         failureResult = await withdrawalFailed({ transactionId: customer_reference, message, provider }, req.db);
+
+        // ✅ REFUND LOGIC: If withdrawal failed, we MUST put back the deducted balance
+        // We explicitly check if existing logic hasn't already processed it, then refund.
+        if (!failureResult.alreadyProcessed) {
+           console.log(`ℹ️ Refund triggered for failed withdrawal: ${customer_reference} | Amount: ${displayAmount}`);
+           await User.findByIdAndUpdate(userID, { $inc: { balance: displayAmount } });
+        }
+
       } else {
         failureResult = await depositFailed({ transactionId: customer_reference, message, provider }, req.db);
       }
@@ -375,13 +484,9 @@ export const handlePaymentWebhook = async (req, res) => {
            reason: message 
         }
       };
-
-      // ❌ DO NOT SEND SOCKET TO CLIENT ON FAILURE
-      // const client = clients.get(userID);
-      // if (client) sendToClient(client, { ...fbMessage, reason: message });
       
       await sendTransactionNotification(userID, fbMessage);
-      console.log(`⚠️ Webhook Failure handled for user: ${userID} (No socket sent)`);
+      console.log(`⚠️ Webhook Failure handled for user: ${userID}`);
     }
 
     res.status(200).send('OK');

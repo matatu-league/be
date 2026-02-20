@@ -265,6 +265,40 @@ export const handleNearbyPlayers = async (
       } catch (valErr) { console.error('⚠️ Name validation skipped:', valErr); }
     }
 
+    // ---------------------------------------------------------
+    // 🎁 AUTO-CLAIM BONUS LOGIC
+    // ---------------------------------------------------------
+    if (userWithTournament.activeBonus && userWithTournament.activeBonus.status === 'pending') {
+      const now = new Date();
+      const expiresAt = new Date(userWithTournament.activeBonus.expiresAt);
+
+      if (now < expiresAt) {
+        // Claim the bonus
+        const bonusAmount = userWithTournament.activeBonus.amount || 0;
+        
+        await User.findByIdAndUpdate(userId, {
+          $inc: { balance: bonusAmount },
+          $set: { 
+            'activeBonus.status': 'claimed',
+            'activeBonus.claimedAt': now
+          }
+        });
+
+        // Update local object to reflect changes immediately in response
+        userWithTournament.balance = (userWithTournament.balance || 0) + bonusAmount;
+        userWithTournament.activeBonus.status = 'claimed';
+        userWithTournament.activeBonus.claimedAt = now;
+      } else {
+        // Expire the bonus
+        await User.findByIdAndUpdate(userId, {
+          $set: { 'activeBonus.status': 'expired' }
+        });
+        
+        userWithTournament.activeBonus.status = 'expired';
+      }
+    }
+    // ---------------------------------------------------------
+
     // 4. Global Data
     const globalData = await getCachedGlobalData(Tournament, Prize, Theme, AppVersion);
     const { prizes: allPrizes, appVersion: latestAppVersion, themes: allThemes } = globalData;
@@ -427,9 +461,13 @@ export const handleNearbyPlayers = async (
                 _id: userWithTournament._id,
                 accountId: userWithTournament.accountId,
                 username: userWithTournament.username,
-                names: userWithTournament.customer_name || '',
+                names: userWithTournament.names || '',
                 avatar: userWithTournament.avatar,
                 phoneNumber: userWithTournament.phoneNumber,
+                winRate: userWithTournament.winRate,
+                gamesPlayed: userWithTournament.gamesPlayed,
+                gamesWon: userWithTournament.gamesWon,
+                gamesLost: userWithTournament.gamesLost,
                 points: roundPoints(userWithTournament.points || 0),
                 balance: userWithTournament.balance,
                 rank: nearby,
@@ -441,6 +479,10 @@ export const handleNearbyPlayers = async (
                 payments: getPayments(true),
                 prizes: allPrizes,
                 themes: getThemeData(),
+                isBlocked: userWithTournament.isBlocked,
+                createdAt: userWithTournament.createdAt,
+                // Include activeBonus status so frontend knows it was just claimed/expired
+                activeBonus: userWithTournament.activeBonus
             };
             break;
         }

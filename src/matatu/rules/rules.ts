@@ -1,5 +1,3 @@
-// src/rules.ts
-
 import {
   CardType as Card,
   MoveValidationParams,
@@ -23,6 +21,8 @@ const JOKER_SUITS = [Suit.Red, Suit.Black] as const;
 const RED_SUITS = [Suit.Hearts, Suit.Diamonds] as const;
 const BLACK_SUITS = [Suit.Spades, Suit.Clubs] as const;
 
+export type GameRules = 'JOKERS' | 'CLASSIC';
+
 // Enum
 enum NextActionType {
   INVALID_MOVE = 'INVALID_MOVE',
@@ -35,16 +35,25 @@ enum NextActionType {
 }
 
 // Utility Functions - worklet compatible
+const isClassic = (rules: GameRules) => rules === 'CLASSIC';
+
 const isJoker = (card: Card): boolean =>
   JOKER_SUITS.includes(card.s as Suit.Red | Suit.Black);
 
-const isPenaltyCard = (card: Card): boolean =>
-  PENALTY_VALUES.includes(card.v) || isJoker(card);
+const isPenaltyCard = (card: Card, rules: GameRules = 'JOKERS'): boolean => {
+  if (isClassic(rules)) {
+    // In classic, only 2 is a penalty card
+    return card.v === VALUES.TWO;
+  }
+  return PENALTY_VALUES.includes(card.v) || isJoker(card);
+};
 
 const isAce = (card: Card): boolean => card.v === VALUES.ACE;
 
-const isMasterCard = (card: Card): boolean =>
-  card.v === MASTER_CARD.v && card.s === MASTER_CARD.s;
+const isMasterCard = (card: Card, rules: GameRules = 'JOKERS'): boolean => {
+  if (isClassic(rules)) return false; // No master card in classic
+  return card.v === MASTER_CARD.v && card.s === MASTER_CARD.s;
+};
 
 const getCardPenaltyValue = (card: Card): number =>
   isJoker(card) ? JOKER_PENALTY : card.v;
@@ -69,16 +78,18 @@ const isBasicMatch = (
   card: Card,
   prevCard: Card,
   selectedSuit?: Suit | null,
+  rules: GameRules = 'JOKERS',
 ): boolean => {
   if (selectedSuit) {
     return (
-      card.s === selectedSuit || isValidJokerMove(card, prevCard, selectedSuit)
+      card.s === selectedSuit ||
+      (!isClassic(rules) && isValidJokerMove(card, prevCard, selectedSuit))
     );
   }
   return (
     card.v === prevCard.v ||
     card.s === prevCard.s ||
-    isValidJokerMove(card, prevCard, selectedSuit)
+    (!isClassic(rules) && isValidJokerMove(card, prevCard, selectedSuit))
   );
 };
 
@@ -86,23 +97,26 @@ const isBasicMatch = (
 const getCardEffect = (
   card: Card,
   isPenaltyActive = false,
+  rules: GameRules = 'JOKERS',
 ): Partial<NextActionResult> => {
-  if (isJoker(card)) {
+  // Jokers only exist in non-classic
+  if (!isClassic(rules) && isJoker(card)) {
     return {
       type: NextActionType.TRANSFER_PENALTY,
-      allowSuitChoice: false, // Fixed: Jokers don't trigger suit choice
+      allowSuitChoice: false,
       penaltyCards: JOKER_PENALTY,
       message: `Joker played - ${JOKER_PENALTY} cards penalty transferred`,
     };
   }
 
-  if (isMasterCard(card) && isPenaltyActive) {
+  if (isMasterCard(card, rules) && isPenaltyActive) {
     return {
       type: NextActionType.END_TURN,
       message: 'Master card cancels all penalties',
     };
   }
 
+  // Aces (including 15S in classic or when not active in Jokers)
   if (isAce(card) && !isPenaltyActive) {
     return {
       type: NextActionType.CHOOSE_SUIT,
@@ -111,7 +125,6 @@ const getCardEffect = (
     };
   }
 
-  // Direct conditional checks instead of object lookup for worklet compatibility
   if (card.v === VALUES.TWO) {
     return {
       type: NextActionType.TRANSFER_PENALTY,
@@ -120,7 +133,8 @@ const getCardEffect = (
     };
   }
 
-  if (card.v === VALUES.THREE) {
+  // 3 is only a penalty in non-classic rules
+  if (card.v === VALUES.THREE && !isClassic(rules)) {
     return {
       type: NextActionType.TRANSFER_PENALTY,
       penaltyCards: 3,
@@ -144,7 +158,7 @@ const getCardEffect = (
     };
   }
 
-  if (card.v === 50) {
+  if (card.v === 50 && !isClassic(rules)) {
     return {
       type: NextActionType.TRANSFER_PENALTY,
       penaltyCards: JOKER_PENALTY,
@@ -164,15 +178,24 @@ const calculatePenaltyAction = (
   prevCard: Card,
   currentPenalty: number,
   selectedSuit?: Suit | null,
+  rules: GameRules = 'JOKERS',
 ): Partial<NextActionResult> => {
   const referenceSuit = selectedSuit || prevCard.s;
   const prevPenalty = getCardPenaltyValue(prevCard);
   const playedPenalty = getCardPenaltyValue(playedCard);
 
-  const sameValue = isPenaltyCard(prevCard) && prevPenalty === playedPenalty;
-  const sameSuit = isPenaltyCard(prevCard) && referenceSuit === playedCard.s;
-  const prevStronger = isPenaltyCard(prevCard) && prevPenalty > playedPenalty;
-  const colorMatch = isValidJokerMove(playedCard, prevCard, selectedSuit);
+  // In Classic, since only 2s are penalties, value match is implicitly always true if we get here
+  // But we keep generic check for safety
+  const sameValue =
+    isPenaltyCard(prevCard, rules) && prevPenalty === playedPenalty;
+  const sameSuit =
+    isPenaltyCard(prevCard, rules) && referenceSuit === playedCard.s;
+  const prevStronger =
+    isPenaltyCard(prevCard, rules) && prevPenalty > playedPenalty;
+
+  // Color match only applies to Jokers
+  const colorMatch =
+    !isClassic(rules) && isValidJokerMove(playedCard, prevCard, selectedSuit);
 
   if (sameValue) {
     return {
@@ -225,7 +248,8 @@ const calculatePenaltyAction = (
     };
   }
 
-  const cardEffect = getCardEffect(playedCard);
+  // Pass rules to effect calculation
+  const cardEffect = getCardEffect(playedCard, true, rules);
   return {
     type: cardEffect.type!,
     nextPlayerPenaltyCount: currentPenalty,
@@ -235,7 +259,9 @@ const calculatePenaltyAction = (
 };
 
 // Main Validation Function - worklet ready
-const getNextAction = (params: MoveValidationParams): NextActionResult => {
+const getNextAction = (
+  params: MoveValidationParams & { rules?: GameRules },
+): NextActionResult => {
   const {
     prevCard,
     playedCard,
@@ -243,6 +269,7 @@ const getNextAction = (params: MoveValidationParams): NextActionResult => {
     selectedSuit = null,
     currentPenaltyCount = 0,
     nextPlayerPenaltyCount = 0,
+    rules = 'JOKERS',
   } = params;
 
   const createResult = (
@@ -265,8 +292,8 @@ const getNextAction = (params: MoveValidationParams): NextActionResult => {
   });
 
   // First move or after master card
-  if (!prevCard || (isMasterCard(prevCard) && !selectedSuit)) {
-    const effect = getCardEffect(playedCard, isPenaltyActive);
+  if (!prevCard || (isMasterCard(prevCard, rules) && !selectedSuit)) {
+    const effect = getCardEffect(playedCard, isPenaltyActive, rules);
     return createResult({
       nextPlayerPenaltyCount: effect.penaltyCards || 0,
       ...effect,
@@ -275,8 +302,8 @@ const getNextAction = (params: MoveValidationParams): NextActionResult => {
 
   // Basic move validation
   const isValidMove =
-    isBasicMatch(playedCard, prevCard, selectedSuit) ||
-    isMasterCard(playedCard) ||
+    isBasicMatch(playedCard, prevCard, selectedSuit, rules) ||
+    isMasterCard(playedCard, rules) ||
     (selectedSuit && playedCard.s === selectedSuit) ||
     isAce(playedCard);
 
@@ -288,17 +315,17 @@ const getNextAction = (params: MoveValidationParams): NextActionResult => {
 
   // Handle active penalties
   if (isPenaltyActive && currentPenaltyCount > 0) {
-    if (isMasterCard(playedCard)) {
+    if (isMasterCard(playedCard, rules)) {
       return createResult({
         nextPlayerPenaltyCount: 0,
         currentPenaltyCount: 0,
-        ...getCardEffect(playedCard, isPenaltyActive),
+        ...getCardEffect(playedCard, isPenaltyActive, rules),
       });
     }
 
     if (
-      isPenaltyCard(playedCard) &&
-      isBasicMatch(playedCard, prevCard, selectedSuit)
+      isPenaltyCard(playedCard, rules) &&
+      isBasicMatch(playedCard, prevCard, selectedSuit, rules)
     ) {
       return createResult(
         calculatePenaltyAction(
@@ -306,17 +333,19 @@ const getNextAction = (params: MoveValidationParams): NextActionResult => {
           prevCard,
           currentPenaltyCount,
           selectedSuit,
+          rules,
         ),
       );
     }
 
+    const penaltyCards = isClassic(rules) ? '2' : '2 or 3';
     return createInvalidResult(
-      `Must play a penalty card (2 or 3) or master card when penalty is active (${currentPenaltyCount} cards pending)`,
+      `Must play a penalty card (${penaltyCards}) or master card when penalty is active (${currentPenaltyCount} cards pending)`,
     );
   }
 
   // Regular play
-  const effect = getCardEffect(playedCard, isPenaltyActive);
+  const effect = getCardEffect(playedCard, isPenaltyActive, rules);
   return createResult({
     nextPlayerPenaltyCount: effect.penaltyCards || 0,
     currentPenaltyCount: 0,

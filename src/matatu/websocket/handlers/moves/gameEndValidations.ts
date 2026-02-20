@@ -3,13 +3,30 @@ import { endGame } from '../endGame';
 
 /**
  * Calculates the total value of cards in a player's hand for cutting card scenarios
+ * Adapts scoring based on active rules (CLASSIC vs JOKERS)
  */
-export const calculateHandValue = (cards: any[]): number => {
+export const calculateHandValue = (cards: any[], rules: 'JOKERS' | 'CLASSIC' = 'JOKERS'): number => {
   return cards.reduce((sum, card) => {
-    if (card.s === 'S' && card.v === 15) return sum + 60; // Ace of Spades
-    if (card.v === 2) return sum + 20; // Twos
-    if (card.v === 3) return sum + 30; // Threes
-    return sum + Number(card.v);
+    // Jokers are always 50 (if present)
+    if (['R', 'B'].includes(card.s)) return sum + 50;
+
+    if (rules === 'CLASSIC') {
+      // CLASSIC RULES:
+      // 2 is the only penalty/special card (20 points)
+      // 3 is a normal card (3 points)
+      // Ace of Spades is a normal Ace (15 points)
+      if (card.v === 2) return sum + 20;
+      return sum + Number(card.v);
+    } else {
+      // JOKERS RULES (Default):
+      // Ace of Spades is Master Card (60 points)
+      // 3 is Penalty Card (30 points)
+      // 2 is Penalty Card (20 points)
+      if (card.s === 'S' && card.v === 15) return sum + 60; // Ace of Spades
+      if (card.v === 2) return sum + 20; // Twos
+      if (card.v === 3) return sum + 30; // Threes
+      return sum + Number(card.v);
+    }
   }, 0);
 };
 
@@ -20,9 +37,10 @@ export const buildCardTotals = (
   gameState: GameState,
 ): Record<string, number> => {
   const cardTotals: Record<string, number> = {};
+  const rules = gameState.rules || 'JOKERS';
 
   Object.keys(gameState.players).forEach((playerId) => {
-    cardTotals[playerId] = calculateHandValue(gameState.players[playerId].hand);
+    cardTotals[playerId] = calculateHandValue(gameState.players[playerId].hand, rules);
   });
 
   return cardTotals;
@@ -40,14 +58,18 @@ export const determineWinnerByCardTotal = (
   cardTotals: Record<string, number>;
 } => {
   const allPlayers = Object.keys(gameState.players);
+  const rules = gameState.rules || 'JOKERS';
 
+  // Calculate totals for comparison
   const totals = allPlayers.map((id) => ({
     id,
-    total: calculateHandValue(gameState.players[id].hand),
+    total: calculateHandValue(gameState.players[id].hand, rules),
   }));
 
+  // Get summary for return
   const cardTotals = buildCardTotals(gameState);
 
+  // Assumption: 2 Player Game logic based on original snippet
   const [p1, p2] = totals;
 
   if (p1.total < p2.total) {

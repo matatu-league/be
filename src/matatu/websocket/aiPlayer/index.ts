@@ -135,9 +135,7 @@ export const handleAIGameRequest = async ({
 }: WsRequestProps): Promise<void> => {
   
   console.log(`[AI-DEBUG] 🚀 Received AI Game Request`, { 
-      gameType: data.gameType, 
-      tournamentId: data.tournamentId, 
-      userId: ws._id || data.user?._id 
+     data
   });
 
   // 1. VALIDATE DB CONTEXT
@@ -182,6 +180,7 @@ export const handleAIGameRequest = async ({
             stake: data.stake,
             tournamentId,
             gameType,
+            rules: data.rules,
             timestamp: Date.now(),
             timeout: null,
           };
@@ -195,6 +194,7 @@ export const handleAIGameRequest = async ({
               data: {
                 requestId,
                 tournamentId,
+                rules: data.rules,
                 currentGameId: existingGameId,
                 pending: true,
               },
@@ -265,6 +265,7 @@ export const handleAIGameRequest = async ({
       stake: { ...stake, amount: stake.amount },
       gameType,
       tournamentId,
+      rules: data.rules,
       models: { User, Tournament, Theme }
     };
 
@@ -296,10 +297,10 @@ export const handleAIGameRequest = async ({
     const { waitTimeout, ...cleanGameState } = gameState;
 
     // ✅ UPDATE: Random delay between 2000ms and 4000ms
-    const randomDelay = 1000 + Math.floor(Math.random() * 1000); 
+    const randomDelay = 500 + Math.floor(Math.random() * 500); 
 
     setTimeout(() => {
-      console.log(`[AI-DEBUG] 📤 Sending GAME_REQUEST_ACCEPTED to Client (Delay: ${randomDelay}ms)`);
+      console.log(`[AI-DEBUG] 📤 Sending GAME_REQUEST_ACCEPTED to Client (Delay: ${randomDelay}ms)`, cleanGameState);
       ws.send(
         JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
