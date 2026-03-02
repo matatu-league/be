@@ -22,6 +22,7 @@ import {
   getStakeCost,
   STAKE_LEVELS,
 } from '../../utils/stakeValidation';
+import { ObjectId } from 'mongodb'; // ✅ Added ObjectId import for generating random IDs
 
 const validStakes = [
   { amount: 0, charge: 0, points: 0, name: 'LOSER_PAY' },
@@ -310,19 +311,33 @@ export const handleIdentify = async ({
       finalStake = matchedStake;
     }
 
-    console.log();
-    
+    const gamesPlayed = user.gamesPlayed !== undefined ? user.gamesPlayed : 0;
 
-    const playerData = {
+    const playerData: any = {
       ws,
       _id: userId,
       username: user.username,
       balance: user.balance,
       avatar: user.avatar,
       stake: finalStake,
-      gamesPlayed:  0,
+      gamesPlayed: gamesPlayed, 
       myBattle: myBattleForClient, // Add myBattle info
     };
+
+    // ✅ NEW LOGIC: Put new users directly "inplay" to avoid selection
+    if (gamesPlayed === 0) {
+      const tutorialBotId = new ObjectId().toString();
+      const tutorialGameId = new ObjectId().toString();
+
+      // Flag them as busy in the player client payload
+      playerData.inGameWith = tutorialBotId;
+      playerData.gameId = tutorialGameId;
+
+      // Lock them in the global game map so they are entirely excluded from matchmaking
+      playerGameMap.set(userId, tutorialGameId);
+      
+      console.log(`[TUTORIAL_LOCK] 🔒 Locked new user ${userId} into pseudo-game ${tutorialGameId} to prevent matchmaking.`);
+    }
 
     await handleNewUser(
       ws,

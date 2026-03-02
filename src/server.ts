@@ -27,6 +27,7 @@ import '@common/models/Transaction';
 import '@common/models/Otp';
 import '@common/models/Theme';
 import '@common/models/BlockedName';
+import '@common/models/SmsLog'; // <--- Added SmsLog
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -44,6 +45,8 @@ import { ensurePublicTournament, ensureTrialBattle } from '@common/controllers/u
 import { startHeartbeatCleanup } from '@matatu/websocket/heartbeatCleanup'; 
 import { populateGameStatesFromDB, cleanupOldGames } from '@common/models/GameSession';
 import { GameSessionSchema } from '@common/models/GameSession'; 
+import { startSmsScheduler } from '@matatu/utils/smsScheduler';
+// import { startSmsScheduler } from '@common/utils/smsScheduler'; // <--- Added SMS Scheduler
 // import { startDailyBonusScheduler } from '@matatu/utils/dailyBonusCron';
 
 handleUncaughtException();
@@ -67,6 +70,7 @@ const registerModels = (conn) => {
   const OtpSchema = mongoose.model('Otp').schema; 
   const ThemeSchema = mongoose.model('Theme').schema; 
   const BlockedNameSchema = mongoose.model('BlockedName').schema; 
+  const SmsLogSchema = mongoose.model('SmsLog').schema; // <--- Added SmsLog
 
   return {
     User: conn.model('User', UserSchema),
@@ -79,6 +83,7 @@ const registerModels = (conn) => {
     Otp: conn.model('Otp', OtpSchema),
     Theme: conn.model('Theme', ThemeSchema),
     BlockedName: conn.model('BlockedName', BlockedNameSchema),
+    SmsLog: conn.model('SmsLog', SmsLogSchema),
   };
 };
 
@@ -189,6 +194,9 @@ Promise.all([
     if (!matatuCounter) await matatuModels.AccountCounter.create({ lastAccountId: 2000 });
 
     await cleanupOldGames(matatuModels.GameSession);
+
+    // <--- Start the inactive user re-engagement SMS job
+    // startSmsScheduler(matatuModels);
 
     // --- Whot Init ---
     const whotPrizeCount = await whotModels.Prize.countDocuments();

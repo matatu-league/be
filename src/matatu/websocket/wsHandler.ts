@@ -14,9 +14,12 @@ import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { handleMove } from './handlers/moves';
 import { handleTournamentRequest } from './handlers/tournaments';
 import { handlePongResponse } from './heartbeatCleanup';
-import { clients, gameStates } from './state'; // ✅ Added gameStates import
+import { clients, gameStates } from './state'; 
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { handleDisconnect } from './wsUtil';
+
+// 🟢 NEW: Import the support chat handlers
+import { handleSupportChatSend, handleSupportChatHistory } from './handlers/handleSupportChat';
 
 // Define ExtendedWebSocket
 export interface ExtendedWebSocket extends WebSocket {
@@ -145,8 +148,6 @@ const messageHandlers: Record<string, MessageHandler> = {
     }
   },
   [WebSocketMessageType.UPDATE_STAKE]: async ({ ws, data }) => {
-    console.log('====== UPDATE_STAKE  ======');
-
     try {
       await handleUpdateStake({ ws, data });
     } catch (e) {
@@ -202,8 +203,6 @@ const messageHandlers: Record<string, MessageHandler> = {
         return;
       }
       if (data.opponent.isAI) {
-        console.log('===============', data);
-        
         await handleAIGameRequest({ ws, data });
         return;
       }
@@ -212,18 +211,31 @@ const messageHandlers: Record<string, MessageHandler> = {
       sendErrorResponse(ws, 'Failed to process game request');
     }
   },
+  // 🟢 NEW: AI Chat Endpoints
+  e: async ({ ws, data }) => {
+    try {
+      await handleSupportChatSend({ ws, data });
+    } catch (e) {
+      sendErrorResponse(ws, 'Failed to process chat message');
+    }
+  },
+  SUPPORT_CHAT_HISTORY_REQUEST: async ({ ws }) => {
+    try {
+      await handleSupportChatHistory({ ws });
+    } catch (e) {
+      sendErrorResponse(ws, 'Failed to fetch chat history');
+    }
+  },
   HEARTBEAT: ({ ws }) => {
     markConnectionAlive(ws);
     sendHeartbeatAck(ws);
   },
-  // 🟢 UPDATED: Respond with PONG so client can calculate latency
   CLIENT_PING: ({ ws }) => {
     markConnectionAlive(ws);
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'CLIENT_PONG' }));
     }
   },
-  // 🟢 NEW: Relay Network Quality to Opponent
   NETWORK_QUALITY: ({ ws, data }) => {
     try {
       const { gameId, latency } = data;
@@ -234,9 +246,7 @@ const messageHandlers: Record<string, MessageHandler> = {
       const gameState = gameStates.get(gameId);
       if (!gameState) return;
 
-      // Broadcast to other players in this game
       Object.keys(gameState.players).forEach((playerId) => {
-        // Don't send back to self, and don't try to send to AI
         if (playerId !== senderId) {
           const opponent = gameState.players[playerId];
           if (opponent && !opponent.isAI) {
@@ -304,7 +314,6 @@ export const handleMatatuWS = async (
   try {
     ws.isAlive = true;
 
-    // 1. SETUP LISTENERS IMMEDIATELY (So socket stays open & interactive)
     ws.on('error', (error) => {
       console.warn(
         `❌ WebSocket error for user ${ws._id || 'unknown'}:`,
@@ -328,13 +337,11 @@ export const handleMatatuWS = async (
       }
     });
 
-    // ✅ NEW: Handle pong events from WebSocket protocol-level pings
     ws.on('pong', () => {
       markConnectionAlive(ws);
       if (ws._id) handlePongResponse(ws._id);
     });
 
-    // 2. ATTEMPT AUTO-IDENTIFICATION
     if (req) {
       try {
         const urlString = req.url || '';
@@ -347,7 +354,6 @@ export const handleMatatuWS = async (
 
         const { User } = ws.db;
 
-        // A. LOOKUP BY DEVICE ID IF NEEDED
         if (!_id) {
           if (deviceId) {
             const user = await User.findOne({ deviceId: deviceId })
@@ -359,7 +365,6 @@ export const handleMatatuWS = async (
                 `[WS] 🔍 Auto-Resolved User ${_id} from DeviceID ${deviceId}`,
               );
             } else {
-              // ⛔️ AUTH FAILED: Device not found
               console.log(
                 `[WS] ⚠️ DeviceID ${deviceId} not registered. Sending AUTH_REQUIRED.`,
               );
@@ -372,10 +377,9 @@ export const handleMatatuWS = async (
                   },
                 }),
               );
-              return; // Exit identification flow, but socket stays OPEN
+              return;
             }
           } else {
-            // ⛔️ AUTH FAILED: No credentials
             console.log(
               `[WS] ⚠️ No credentials provided. Sending AUTH_REQUIRED.`,
             );
@@ -392,17 +396,12 @@ export const handleMatatuWS = async (
           }
         }
 
-        // B. VALIDATE & ENFORCE SINGLE DEVICE PRINCIPLE
         if (_id && deviceId) {
-          // Fetch full user to check current device binding
           const user = await User.findById(_id);
 
           if (user) {
             const storedDevice = user.deviceId;
             
-            // 🔒 SINGLE DEVICE CHECK
-            // If the user already has a deviceId, and it doesn't match the incoming one...
-            // STRICTLY REJECT. Do NOT update.
             if (storedDevice && storedDevice !== deviceId) {
                 console.log(
                   `[WS] 🚫 DEVICE MISMATCH for user ${_id}. Stored: ${storedDevice}, Incoming: ${deviceId}`,
@@ -416,10 +415,9 @@ export const handleMatatuWS = async (
                     },
                   }),
                 );
-                return; // Stop processing, connection remains open but user is not identified/authenticated
+                return; 
             }
 
-            // Only bind if the stored device is empty (First time use)
             if (!storedDevice && deviceId && isValidDeviceId(deviceId)) {
                 console.log(`[WS] 📱 First Device Binding for user ${_id}: ${deviceId}`);
                 user.deviceId = deviceId;
@@ -428,7 +426,6 @@ export const handleMatatuWS = async (
           }
         }
 
-        // C. PERFORM IDENTIFICATION
         if (_id) {
           console.log(`[WS] 🚀 Auto-Identifying User: ${_id}`);
 
@@ -447,7 +444,6 @@ export const handleMatatuWS = async (
         }
       } catch (paramError) {
         console.error('[WS] Error handling connection params:', paramError);
-        // Even on error, we send a message, not close.
         ws.send(
           JSON.stringify({
             type: 'ERROR',

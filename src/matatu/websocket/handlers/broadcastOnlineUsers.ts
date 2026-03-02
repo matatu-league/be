@@ -130,6 +130,9 @@ const performBroadcast = () => {
           data: personalizedUserList,
         };
 
+        console.log('======', personalizedUserList);
+        
+
         sendToClient({
           ws: client.ws,
           message: message,

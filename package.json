@@ -50,6 +50,8 @@
     "prepare": "husky"
   },
   "dependencies": {
+    "@google/genai": "^1.43.0",
+    "africastalking": "^0.7.9",
     "axios": "^1.8.4",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
@@ -65,6 +67,7 @@
     "mongodb": "^7.0.0",
     "mongoose": "^8.0.3",
     "node-cron": "^3.0.3",
+    "openai": "^6.25.0",
     "pino": "^9.11.0",
     "puppeteer": "^24.27.0",
     "ws": "^8.15.1"

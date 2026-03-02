@@ -181,26 +181,42 @@ const sendPushNotification = async (
 // ═══════════════════════════════════════════════════════════
 
 const generateCongratsMessage = (player: Player): CongratsMessage | null => {
-  const { position, prize, username } = player;
-  const name = username || 'Champion';
+  const { position, prize } = player;
 
-  if (!prize || (prize.coins === 0 && prize.points === 0) || (!prize.coins && !prize.points)) {
+  const coins = prize?.coins || 0;
+  const points = prize?.points || 0;
+
+  // 1. Fallback for players who didn't win any coins or points
+  if (coins === 0 && points === 0) {
     return {
       title: '💪 Keep Pushing!',
-      body: `${name}, you finished #${position}. Keep practicing!`,
+      body: `You finished #${position}. Keep playing to win next time!`,
     };
   }
+
+  // 2. Dynamically build the reward string based on what they actually won
+  const rewards: string[] = [];
+  if (coins > 0) rewards.push(`${coins.toLocaleString()} coins`);
+  if (points > 0) rewards.push(`${points.toLocaleString()} points`);
+  const rewardString = rewards.join(' and ');
+
+  // 3. Determine the Title based on their exact position
+  let title = '🎊 Congratulations! 🎊';
+  if (position === 1) title = '🏆 CHAMPION! 🏆';
+
+  // 4. Determine the body message
+  let body = `Well played! You finished #${position} and won ${rewardString}!`;
+  
   if (position === 1) {
-    return {
-      title: '🏆 CHAMPION! 🏆',
-      body: `Congratulations ${name}! You won ${prize?.coins?.toLocaleString() || 0} coins!`,
-    };
+    body = `Incredible! You finished 1st and won the grand prize of ${rewardString}!`;
   }
+
   return {
-    title: '🎊 Congratulations! 🎊',
-    body: `Well played ${name}! You finished #${position}.`,
+    title,
+    body,
   };
 };
+
 
 // ═══════════════════════════════════════════════════════════
 // EXPORTED SERVICES

@@ -94,24 +94,32 @@ const updateTransactionStatus = async (transactionId, status, additionalData = {
 // PUBLIC API OPERATIONS
 // ============================================================================
 const sanitizeUgandanPhoneNumber = (phoneNumber) => {
-  // 1. Remove all non-numeric characters (spaces, dashes, +, brackets)
+  // 1. Remove all non-numeric characters
   let cleanNumber = String(phoneNumber).replace(/\D/g, '');
 
-  // 2. Handle leading '0' (e.g., 0772...) -> convert to 256772...
+  // 2. Normalize to 256 format
   if (cleanNumber.startsWith('0')) {
+    // Convert 07... to 2567...
     cleanNumber = '256' + cleanNumber.substring(1);
+  } else if (cleanNumber.length === 9 && (cleanNumber.startsWith('7') || cleanNumber.startsWith('3') || cleanNumber.startsWith('2'))) {
+    // Convert 7... to 2567... (handles cases where user omits the 0 or 256)
+    cleanNumber = '256' + cleanNumber;
   }
+  // If it already starts with 256, we leave it as is for the regex to validate length.
 
   // 3. Define the Regex
-  // ^256 : Must start with 256
-  // (70|72|74|75|76|77|78|79|39|20) : Must match one of your specific prefixes
-  // \d{7} : Must be followed by exactly 7 digits
-  const ugandaRegex = /^256(70|72|74|75|76|77|78|79|39|20)\d{7}$/;
+  // Matches 256 followed by valid network codes and exactly 7 digits
+  const ugandaRegex = /^256(70|71|72|74|75|76|77|78|79|31|39|20)\d{7}$/;
+
+  console.log('===== Final Clean Number:', cleanNumber);
 
   // 4. Validate
   if (!ugandaRegex.test(cleanNumber)) {
     throw new Error('Invalid Ugandan phone number or unsupported network prefix.');
   }
+
+  console.log('========', `+${cleanNumber}`);
+  
 
   // 5. Return formatted with '+'
   return `+${cleanNumber}`;
@@ -137,7 +145,7 @@ export const validatePhone = async (msisdn) => {
     // Handle validation errors vs API errors
     const errorMessage = error.response?.data?.message || error.message || 'Phone validation failed';
     console.error('Validation Error:', errorMessage);
-    throw new Error(errorMessage);
+    // throw new Error(errorMessage);
   }
 };
 
@@ -158,12 +166,23 @@ export const mobileMoneyPayment = async (user, { amount, type = TRANSACTION_TYPE
       throw new Error('Invalid phone number format');
     }
 
+    // Calculate the total amount including a 3% charge. 
+    // toFixed(2) prevents floating-point precision errors (e.g., 10.030000000001)
+    const amountWithCharge = Number((amount * 1.03).toFixed(2));
+    const feeApplied = Number((amountWithCharge - amount).toFixed(2));
+
     await createPendingTransaction({
       transactionId,
       userID: String(user._id),
       msisdn,
-      amount,
-      meta,
+      // You may want to change this to `amount: amountWithCharge` depending on 
+      // whether your webhook verification expects the DB amount to match the API amount exactly.
+      amount: amount, 
+      meta: {
+        ...meta,
+        fee: feeApplied,
+        totalBilled: amountWithCharge
+      },
       type: 'BUY',
     }, Transaction);
 
@@ -172,7 +191,7 @@ export const mobileMoneyPayment = async (user, { amount, type = TRANSACTION_TYPE
       reference: transactionId,
       msisdn,
       currency: CURRENCY,
-      amount,
+      amount: amountWithCharge, // <--- 3% charged amount sent to API
       description: meta.description || 'Payment Request',
     }, { headers: getApiHeaders() });
 

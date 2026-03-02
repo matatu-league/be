@@ -25,7 +25,7 @@ const tournamentSchema = new mongoose.Schema(
     name: { type: String, default: 'Battle' },
     rules: {
       type: String,
-      enum: ['JOKERS', 'CLASSIC'],
+      enum: ['JOKERS', 'CLASSIC', 'BOTH'], // ✅ UPDATED: Added 'BOTH' to the enum
       default: 'JOKERS',
       required: true,
     },

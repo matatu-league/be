@@ -299,7 +299,20 @@ const calculatePlayerRewards = (
   let grandPrizeAwarded = false;
 
   if (user.isAI) {
-    pointsChange = AI_POINTS_REWARD;
+    return {
+      balanceChange,
+      pointsChange: AI_POINTS_REWARD,
+      gamesPlayedInc,
+      gamesWonInc,
+      grandPrizeAwarded,
+    };
+  }
+
+  // 1. Handle No-Show First (No games played increments)
+  if (isNoShow) {
+    if (!isWinner && gameType !== GAME_TYPES.TOURNAMENT) {
+      balanceChange = -(amount + charge);
+    }
     return {
       balanceChange,
       pointsChange,
@@ -309,134 +322,49 @@ const calculatePlayerRewards = (
     };
   }
 
-  if (isWinner) {
-    if (isNoShow)
-      return {
-        balanceChange,
-        pointsChange,
-        gamesPlayedInc,
-        gamesWonInc,
-        grandPrizeAwarded,
-      };
+  // 2. Safely Assign Games Played/Won Stats for ALL valid matches
+  gamesPlayedInc = 1;
+  if (isWinner) gamesWonInc = 1;
 
-    if (zeroStake) {
-      if (gameType !== GAME_TYPES.TOURNAMENT) {
-        pointsChange = points;
-        gamesPlayedInc = 1;
-        gamesWonInc = 1;
-      }
-      return {
-        balanceChange,
-        pointsChange,
-        gamesPlayedInc,
-        gamesWonInc,
-        grandPrizeAwarded,
-      };
-    }
-
-    if (freeGame && gameType !== GAME_TYPES.TOURNAMENT) {
-      pointsChange = 6; 
-      gamesPlayedInc = 1;
-      gamesWonInc = 1;
-      balanceChange = -(amount + charge);
-      return {
-        balanceChange,
-        pointsChange,
-        gamesPlayedInc,
-        gamesWonInc,
-        grandPrizeAwarded,
-      };
-    }
-
-    if (gameType === GAME_TYPES.TOURNAMENT && tournamentPhase) {
-      switch (tournamentPhase) {
-        case TournamentPhase.TIMEOUT:
-          if (isTimeoutButContinues) {
-            pointsChange = 0; 
-            gamesPlayedInc = 1;
-            gamesWonInc = 1;
-          } else {
-            const timeoutPrizeAmount = Number(tournamentData?.grandPrize?.value || 0);
-            const timeoutMatchFormat = Number(tournamentData?.matchFormat || 1);
-            const timeoutDbPoints = Number(tournamentData?.grandPrize?.points || 0);
-            const timeoutConfigPoints = getTournamentPoints(timeoutPrizeAmount, timeoutMatchFormat);
-            pointsChange = timeoutDbPoints > 0 ? timeoutDbPoints : (timeoutConfigPoints > 0 ? timeoutConfigPoints : points);
-            gamesPlayedInc = 1;
-            gamesWonInc = 1;
-
-            if (tournamentData?.grandPrize?.value) {
-              const prizeValue = Number(tournamentData.grandPrize.value);
-              balanceChange = prizeValue - charge; 
-              grandPrizeAwarded = true;
-            }
-          }
-          break;
-
-        case TournamentPhase.ROUND_COMPLETE:
-        case TournamentPhase.LEVEL_COMPLETE:
-          pointsChange = 0;
-          gamesPlayedInc = 1;
-          gamesWonInc = 1;
-          break;
-
-        case TournamentPhase.TOURNAMENT_COMPLETE:
-          const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
-          const matchFormat = Number(tournamentData?.matchFormat || 1);
-          const dbPoints = Number(tournamentData?.grandPrize?.points || 0);
-          const configPoints = getTournamentPoints(prizeAmount, matchFormat);
-          pointsChange = dbPoints > 0 ? dbPoints : (configPoints > 0 ? configPoints : points);
-          gamesPlayedInc = 1;
-          gamesWonInc = 1;
+  // 3. Evaluate Match Outcomes and Rewards
+  if (gameType === GAME_TYPES.TOURNAMENT) {
+    // -----------------------------------------------------
+    // 🏆 TOURNAMENT LOGIC
+    // -----------------------------------------------------
+    if (isWinner) {
+      if (tournamentPhase === TournamentPhase.TIMEOUT) {
+        if (isTimeoutButContinues) {
+          pointsChange = 0; 
+        } else {
+          const timeoutPrizeAmount = Number(tournamentData?.grandPrize?.value || 0);
+          const timeoutMatchFormat = Number(tournamentData?.matchFormat || 1);
+          const timeoutDbPoints = Number(tournamentData?.grandPrize?.points || 0);
+          const timeoutConfigPoints = getTournamentPoints(timeoutPrizeAmount, timeoutMatchFormat);
+          pointsChange = timeoutDbPoints > 0 ? timeoutDbPoints : (timeoutConfigPoints > 0 ? timeoutConfigPoints : points);
 
           if (tournamentData?.grandPrize?.value) {
-            const prizeValue = Number(tournamentData.grandPrize.value);
-            balanceChange = prizeValue - charge; 
+            balanceChange = Number(tournamentData.grandPrize.value) - charge; 
             grandPrizeAwarded = true;
           }
-          break;
+        }
+      } else if (tournamentPhase === TournamentPhase.ROUND_COMPLETE || tournamentPhase === TournamentPhase.LEVEL_COMPLETE) {
+        pointsChange = 0; // Wait until tournament/match finishes completely
+      } else if (tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE) {
+        const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
+        const matchFormat = Number(tournamentData?.matchFormat || 1);
+        const dbPoints = Number(tournamentData?.grandPrize?.points || 0);
+        const configPoints = getTournamentPoints(prizeAmount, matchFormat);
+        pointsChange = dbPoints > 0 ? dbPoints : (configPoints > 0 ? configPoints : points);
+
+        if (tournamentData?.grandPrize?.value) {
+          balanceChange = Number(tournamentData.grandPrize.value) - charge; 
+          grandPrizeAwarded = true;
+        }
       }
     } else {
-      balanceChange = amount - charge;
-      pointsChange = points;
-      gamesPlayedInc = 1;
-      gamesWonInc = 1;
-    }
-  } else {
-    // LOSER LOGIC
-    if (zeroStake) {
-      if (gameType !== GAME_TYPES.TOURNAMENT) {
-        pointsChange = points;
-        gamesPlayedInc = 1;
-      }
-      return {
-        balanceChange,
-        pointsChange,
-        gamesPlayedInc,
-        gamesWonInc,
-        grandPrizeAwarded,
-      };
-    }
-    if (isNoShow) {
-      if (gameType !== GAME_TYPES.TOURNAMENT)
-        balanceChange = -(amount + charge);
-      return {
-        balanceChange,
-        pointsChange,
-        gamesPlayedInc,
-        gamesWonInc,
-        grandPrizeAwarded,
-      };
-    }
-
-    if (gameType === GAME_TYPES.TOURNAMENT) {
-      if (tournamentPhase === TournamentPhase.TIMEOUT) {
-        const timeoutPrizeAmount = Number(tournamentData?.grandPrize?.value || 0);
-        const timeoutMatchFormat = Number(tournamentData?.matchFormat || 1);
-        const timeoutDbPoints = Number(tournamentData?.grandPrize?.points || 0);
-        const timeoutConfigPoints = getTournamentPoints(timeoutPrizeAmount, timeoutMatchFormat);
-        pointsChange = timeoutDbPoints > 0 ? timeoutDbPoints : (timeoutConfigPoints > 0 ? timeoutConfigPoints : points);
-        gamesPlayedInc = 1;
-      } else if (
+      // Loser in Tournament
+      if (
+        tournamentPhase === TournamentPhase.TIMEOUT ||
         tournamentPhase === TournamentPhase.LEVEL_COMPLETE ||
         tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE
       ) {
@@ -445,19 +373,32 @@ const calculatePlayerRewards = (
         const completeDbPoints = Number(tournamentData?.grandPrize?.points || 0);
         const completeConfigPoints = getTournamentPoints(completePrizeAmount, completeMatchFormat);
         pointsChange = completeDbPoints > 0 ? completeDbPoints : (completeConfigPoints > 0 ? completeConfigPoints : points);
-        gamesPlayedInc = 1;
       } else if (tournamentPhase === TournamentPhase.ROUND_COMPLETE) {
         pointsChange = 0;
-        gamesPlayedInc = 1;
       }
-    } else {
-      balanceChange = -(amount + charge);
-      if (freeGame) {
-        pointsChange = 3; 
+    }
+  } else {
+    // -----------------------------------------------------
+    // 🎮 NORMAL GAME LOGIC
+    // -----------------------------------------------------
+    if (isWinner) {
+      if (zeroStake) {
+        pointsChange = points;
+      } else if (freeGame) {
+        pointsChange = 6; 
+        balanceChange = -(amount + charge);
       } else {
+        balanceChange = amount - charge;
         pointsChange = points;
       }
-      gamesPlayedInc = 1;
+    } else {
+      // Loser in Normal Game
+      if (zeroStake) {
+        pointsChange = points;
+      } else {
+        balanceChange = -(amount + charge);
+        pointsChange = freeGame ? 3 : points;
+      }
     }
   }
 

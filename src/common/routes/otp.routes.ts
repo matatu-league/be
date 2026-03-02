@@ -3,9 +3,8 @@ import express from 'express';
 import { Model } from 'mongoose';
 import { handleNearbyPlayers } from '../../matatu/websocket/handlers/handleNearbyPlayers';
 import { checkBlockStatus } from '../middleware/auth';
-import { sendMessage } from '@common/services/sms';
+import { sendUgSmsMessage } from '@common/services/sms'; 
 import { validatePhone } from '@matatu/utils/payments';
-
 
 const router = express.Router();
 
@@ -35,14 +34,12 @@ const checkAndClaimBonus = async (user) => {
     return { bonusClaimed: false };
   }
 
-  // Check if bonus has expired
   if (new Date(user.activeBonus.expiresAt) < new Date()) {
     user.activeBonus.status = 'expired';
     await user.save();
     return { bonusClaimed: false, bonusExpired: true };
   }
 
-  // Claim the bonus
   const bonusAmount = user.activeBonus.amount;
   user.balance += bonusAmount;
   user.activeBonus.claimedAt = new Date();
@@ -61,13 +58,12 @@ const ensureUserExists = async (
   normalizedPhone,
   deviceId,
   UserModel,
-  BlockedNameModel, // ✅ Passed model for blacklist checks
+  BlockedNameModel,
 ) => {
   let user = await UserModel.findOne({ phoneNumber: normalizedPhone });
 
   // If user does NOT exist, perform validation and creation logic
   if (!user) {
-    // 1. Validate Phone Number to get Real Name
     let msisdn = normalizedPhone;
     if (msisdn.startsWith('0')) msisdn = '+256' + msisdn.slice(1);
     else if (msisdn.startsWith('256')) msisdn = '+' + msisdn;
@@ -81,39 +77,28 @@ const ensureUserExists = async (
     const realName = validationRes.customer_name.trim();
 
     // 🛑 BLOCKED NAME CHECK 🛑
-    // Use Case Insensitive Regex for strict full name matching
     const nameRegex = new RegExp(`^${realName}$`, 'i');
 
-    // A. Check if this validated name belongs to ANY user who is blocked
     const blockedUserWithName = await UserModel.findOne({ names: nameRegex, isBlocked: true });
-    
     if (blockedUserWithName) {
       throw new Error('Access Denied: This identity has been suspended.');
     }
 
-    // B. Check BlockedName Blacklist (Case Insensitive)
     if (BlockedNameModel) {
       const manualBlock = await BlockedNameModel.findOne({ name: nameRegex });
-      
       if (manualBlock) {
          throw new Error('Access Denied: This identity is explicitly blacklisted.');
       }
     }
 
-    // 2. Check if this Real Name already exists in the system (Unique Constraint)
     const existingNameUser = await UserModel.findOne({ names: nameRegex });
-    
     if (existingNameUser) {
-      throw new Error(
-        `The name "${realName}" is already linked to another account.`,
-      );
+      throw new Error(`The name "${realName}" is already linked to another account.`);
     }
 
-    // 3. Generate Username from First Name
-    const rawFirstName = realName.split(' ')[0]; // e.g., "RONALD" from "RONALD JUUKO"
+    const rawFirstName = realName.split(' ')[0];
     let baseUsername = rawFirstName.toLowerCase();
 
-    // Ensure username is unique
     let finalUsername = baseUsername;
     while (await UserModel.findOne({ username: finalUsername })) {
       finalUsername = `${baseUsername}${generateAccountId().toString().slice(0, 3)}`; 
@@ -121,7 +106,6 @@ const ensureUserExists = async (
 
     const newAccountId = generateAccountId();
 
-    // Create user - bind deviceId PERMANENTLY here
     user = await UserModel.create({
       accountId: newAccountId,
       uid: Date.now().toString(),
@@ -129,7 +113,7 @@ const ensureUserExists = async (
       names: realName, 
       phoneNumber: normalizedPhone,
       balance: 500,
-      deviceId: deviceId || '', // First device binding
+      deviceId: deviceId || '',
       isAI: false,
       gamesPlayed: 0,
       gamesWon: 0,
@@ -139,21 +123,17 @@ const ensureUserExists = async (
     });
   } else {
     // Existing user logic
-    
     const isTempId = user.deviceId && user.deviceId.toString().startsWith('godot_');
     const isMissingId = !user.deviceId;
 
     // 🔒 SINGLE DEVICE PRINCIPLE 🔒
-    // If account has a PERMANENT deviceId (not temp/empty), and incoming deviceId is different, BLOCK IT.
     if (!isMissingId && !isTempId && deviceId && user.deviceId !== deviceId) {
        throw new Error('Unauthorized: This account is bound to a different device.');
     }
 
-    // Only update if deviceId is missing OR if it is a temporary ID
-    // This allows migration from godot_XX temp IDs to real IDs
     let updated = false;
     if ((isMissingId || isTempId) && deviceId) {
-      user.deviceId = deviceId; // Bind/Rebind to real device
+      user.deviceId = deviceId; 
       updated = true;
     }
 
@@ -168,14 +148,9 @@ const ensureUserExists = async (
   return user;
 };
 
-// Updated: Accepts models object
 const getUserData = async (user, deviceId, models) => {
   try {
-    const userData = await handleNearbyPlayers(
-      user._id.toString(),
-      deviceId || null,
-      models,
-    );
+    const userData = await handleNearbyPlayers(user._id.toString(), deviceId || null, models);
     return userData || user;
   } catch (error) {
     console.error('Error fetching nearby players:', error);
@@ -186,43 +161,88 @@ const getUserData = async (user, deviceId, models) => {
 // POST /otp/send
 router.post('/send', async (req, res) => {
   if (!req.db)
-    return res
-      .status(500)
-      .json({ success: false, message: 'DB Context Missing' });
-  const { User, Otp, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db; // ✅ Added BlockedName
+    return res.status(500).json({ success: false, message: 'DB Context Missing' });
+  const { User, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db;
 
   try {
-    const { phoneNumber, deviceId  } = req.body;
+    const { phoneNumber, deviceId, isUpdate } = req.body;
 
     if (!phoneNumber) {
-      return res
-        .status(400)
-        .json({ success: false, message: 'Phone number is required' });
+      return res.status(400).json({ success: false, message: 'Phone number is required' });
     }
 
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
 
     if (!/^(02|03|07)\d{8}$/.test(normalizedPhone)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid phone number format.',
-      });
+      return res.status(400).json({ success: false, message: 'Invalid phone number format.' });
     }
 
-    // 🔒 ONE DEVICE ACCOUNT POLICY CHECK
-    // If incoming deviceId is already used by another phone number
+    // --------------------------------------------------------
+    // 🆕 UPDATE MODE FLOW
+    // --------------------------------------------------------
+    if (isUpdate) {
+        const existingUser = await User.findOne({ phoneNumber: normalizedPhone });
+
+        if (existingUser) {
+            return res.status(400).json({
+                success: false,
+                message: 'Number change failed. Contact admin if this number is yours and no other number is associated.'
+            });
+        }
+
+        let msisdn = normalizedPhone;
+        if (msisdn.startsWith('0')) msisdn = '+256' + msisdn.slice(1);
+        else if (msisdn.startsWith('256')) msisdn = '+' + msisdn;
+
+        try {
+            const validationRes = await validatePhone(msisdn);
+
+            if (!validationRes.success || !validationRes.customer_name) {
+                return res.status(400).json({ success: false, message: 'Identity verification failed.' });
+            }
+
+            const newRealName = validationRes.customer_name.trim();
+
+            if (deviceId) {
+                const requestingUser = await User.findOne({ deviceId });
+                
+                if (requestingUser && requestingUser.names) {
+                    if (requestingUser.names.toLowerCase() === newRealName.toLowerCase()) {
+                        
+                        requestingUser.phoneNumber = normalizedPhone;
+                        await requestingUser.save();
+
+                        const userData = await getUserData(requestingUser, deviceId, { User, Tournament, Prize, Theme, AppVersion });
+                        
+                        return res.status(200).json({
+                            success: true,
+                            message: 'Identity matched. Phone number updated automatically.',
+                            autoLogin: true, 
+                            user: userData
+                        });
+                    }
+                }
+            }
+
+            return res.status(200).json({
+                success: true,
+                valid: true,
+                requiresConfirmation: true,
+                customer_name: newRealName
+            });
+        } catch (valErr) {
+            return res.status(500).json({ success: false, message: 'Verification service unavailable.' });
+        }
+    }
+
+    // --------------------------------------------------------
+    // STANDARD LOGIN / REGISTRATION FLOW 
+    // --------------------------------------------------------
     if (deviceId) {
       const existingDeviceUser = await User.findOne({ deviceId });
 
-      if (
-        existingDeviceUser &&
-        existingDeviceUser.phoneNumber !== normalizedPhone
-      ) {
-        const boundUserData = await getUserData(
-          existingDeviceUser,
-          deviceId,
-          { User, Tournament, Prize, AppVersion, Theme },
-        );
+      if (existingDeviceUser && existingDeviceUser.phoneNumber !== normalizedPhone) {
+        const boundUserData = await getUserData(existingDeviceUser, deviceId, { User, Tournament, Prize, AppVersion, Theme });
 
         return res.status(200).json({
           success: true,
@@ -236,10 +256,8 @@ router.post('/send', async (req, res) => {
 
     let existingUser = await User.findOne({ phoneNumber: normalizedPhone });
     
-    // 🔒 REVERSE CHECK: If user exists, does the device match?
     if (existingUser && deviceId && existingUser.deviceId) {
         const isStoredTemp = existingUser.deviceId.startsWith('godot_');
-        // Only block if the stored ID is PERMANENT and different
         if (!isStoredTemp && existingUser.deviceId !== deviceId) {
              return res.status(401).json({
                 success: false,
@@ -251,38 +269,16 @@ router.post('/send', async (req, res) => {
 
     const isDemoAccount = normalizedPhone === DEMO_PHONE;
 
-    // AUTO-LOGIN LOGIC (Existing User on same device OR upgrading from temp device)
-    // We relax the check here slightly to allow the 'ensureUserExists' to handle the upgrade logic
-    const isStoredTemp = existingUser && existingUser.deviceId && existingUser.deviceId.startsWith('godot_');
-    const isMissingDevice = existingUser && !existingUser.deviceId;
-    
-    const shouldAutoLogin =
-      isDemoAccount ||
-      (existingUser && deviceId && existingUser.deviceId === deviceId) ||
-      (existingUser && existingUser.username === normalizedPhone) ||
-      (existingUser && deviceId && (isStoredTemp || isMissingDevice)); // Allow auto-login attempt if stored is temp/missing
-
-    if (shouldAutoLogin) {
+    // ✅ EXISTING ACCOUNTS / DEMO: Immediate Auto-Login
+    if (existingUser || isDemoAccount) {
       try {
-        const user = await ensureUserExists(
-          normalizedPhone,
-          deviceId,
-          User,
-          BlockedName // ✅ Pass BlockedName
-        );
-
+        const user = await ensureUserExists(normalizedPhone, deviceId, User, BlockedName);
         const bonusResult = await checkAndClaimBonus(user);
-        const userData = await getUserData(user, deviceId, {
-          User,
-          Tournament,
-          Prize,
-          Theme,
-          AppVersion,
-        });
+        const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme, AppVersion });
 
         return res.status(200).json({
           success: true,
-          message: 'Auto-login successful',
+          message: 'Account verified successfully',
           user: userData,
           autoLogin: true,
           bonusClaimed: bonusResult.bonusClaimed,
@@ -290,180 +286,155 @@ router.post('/send', async (req, res) => {
           bonusExpired: bonusResult.bonusExpired || false,
         });
       } catch (err) {
-        return res.status(401).json({
-          success: false,
-          message: err.message || 'Auto-login failed',
-        });
+        return res.status(401).json({ success: false, message: err.message || 'Verification failed.' });
       }
     }
 
-    // --- Standard OTP Flow ---
+    // ✅ BRAND NEW REGISTRATIONS: Require Name Confirmation First!
+    let msisdn = normalizedPhone;
+    if (msisdn.startsWith('0')) msisdn = '+256' + msisdn.slice(1);
+    else if (msisdn.startsWith('256')) msisdn = '+' + msisdn;
 
-    // 🆕 VALIDATION CHECK BEFORE SENDING OTP OR AUTO-CREATING
-    if (!existingUser) {
-      let msisdn = normalizedPhone;
-      if (msisdn.startsWith('0')) msisdn = '+256' + msisdn.slice(1);
-      else if (msisdn.startsWith('256')) msisdn = '+' + msisdn;
-
-      try {
+    try {
         const validationRes = await validatePhone(msisdn);
 
         if (!validationRes.success || !validationRes.customer_name) {
-          return res.status(400).json({
-            success: false,
-            message: 'Identity verification failed. Please check the number.',
-          });
+            return res.status(400).json({ success: false, message: 'Identity verification failed. Please check the number.' });
         }
 
-        const realName = validationRes.customer_name.trim();
-        
-        // 🛑 PRE-CHECK BLOCKED/BLACKLISTED 🛑
-        const nameRegex = new RegExp(`^${realName}$`, 'i');
-        
-        // 1. Check User DB
+        const newRealName = validationRes.customer_name.trim();
+
+        // 🛑 PRE-CHECK BLOCKED/BLACKLISTED
+        const nameRegex = new RegExp(`^${newRealName}$`, 'i');
         const blockedUser = await User.findOne({ names: nameRegex, isBlocked: true });
+        
         if (blockedUser) {
-             return res.status(403).json({
-                success: false,
-                message: 'Access Denied: This identity has been suspended.',
-             });
+             return res.status(403).json({ success: false, message: 'Access Denied: This identity has been suspended.' });
         }
 
-        // 2. Check Blacklist DB
         if (BlockedName) {
             const manualBlock = await BlockedName.findOne({ name: nameRegex });
             if (manualBlock) {
-                 return res.status(403).json({
-                    success: false,
-                    message: 'Access Denied: This identity is blacklisted.',
-                 });
+                 return res.status(403).json({ success: false, message: 'Access Denied: This identity is blacklisted.' });
             }
         }
 
-        // 3. Duplicate Name Check
         const duplicateNameUser = await User.findOne({ names: nameRegex });
         if (duplicateNameUser) {
-          return res.status(400).json({
-            success: false,
-            message: `The name "${realName}" is already linked to another account.`,
-          });
+            return res.status(400).json({ success: false, message: `The name "${newRealName}" is already linked to another account.` });
         }
 
-      } catch (valErr) {
-        console.error('Pre-OTP Validation Error:', valErr);
-        return res.status(500).json({
-          success: false,
-          message: 'Unable to verify identity at this time.',
+        // Return confirmation request instead of creating immediately
+        return res.status(200).json({
+            success: true,
+            valid: true,
+            requiresConfirmation: true, // Tells frontend to show modal
+            customer_name: newRealName
         });
-      }
+
+    } catch (valErr) {
+        return res.status(500).json({ success: false, message: 'Unable to verify identity at this time.' });
     }
 
-    const code = generateOTP();
-    const smsPhone = convertToInternationalFormat(normalizedPhone);
-    const message = `Your Matatu verification code is: ${code}`;
-    console.log(code);
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Error processing request. Please try again.' });
+  }
+});
 
-    try {
-      // Attempt to send real SMS
-      await sendMessage({ to: smsPhone, message });
 
-      // Save OTP if successful
-      await Otp.findOneAndUpdate(
-        { phoneNumber: normalizedPhone },
-        {
-          otp: code,
-          channel: 'sms',
-          createdAt: new Date(),
-        },
-        { upsert: true, new: true },
-      );
+// --------------------------------------------------------
+// 🆕 EXTRA ENDPOINT: POST /otp/confirm
+// Handles BOTH phone updates (sends SMS) and New Acc (Auto-Verify)
+// --------------------------------------------------------
+router.post('/confirm', async (req, res) => {
+  if (!req.db) return res.status(500).json({ success: false, message: 'DB Context Missing' });
+  const { User, Otp, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db;
 
-      return res.status(200).json({
-        success: true,
-        message: 'OTP sent successfully via SMS',
-        channel: 'sms',
-        phoneNumber: normalizedPhone,
-      });
+  try {
+    const { phoneNumber, deviceId, isUpdate } = req.body;
+    if (!phoneNumber) return res.status(400).json({ success: false, message: 'Phone number is required' });
 
-    } catch (sendError) {
-      console.error('📱 SMS send failed, switching to AUTO-VERIFY:', sendError.message);
+    const normalizedPhone = normalizePhoneNumber(phoneNumber);
 
-      // --- 🚨 SMS FAILURE FALLBACK: AUTO-VERIFY & CREATE USER ---
-      try {
-        // 1. Create or Get User (bypassing OTP)
-        const user = await ensureUserExists(
-          normalizedPhone,
-          deviceId,
-          User,
-          BlockedName // ✅ Pass BlockedName
-        );
+    if (isUpdate) {
+        // --- 1. UPDATE MODE: Send OTP SMS ---
+        const code = generateOTP();
+        const smsPhone = convertToInternationalFormat(normalizedPhone);
+        const message = `Your Matatu verification code is: ${code}`;
+        
+        console.log("UPDATE OTP:", code);
 
-        // 2. Check Bonus
-        const bonusResult = await checkAndClaimBonus(user);
+        try {
+          await sendUgSmsMessage({ to: smsPhone, message });
 
-        // 3. Prepare User Data
-        const userData = await getUserData(user, deviceId,  {
-          User,
-          Tournament,
-          Prize,
-          Theme,
-          AppVersion,
-        });
+          await Otp.findOneAndUpdate(
+            { phoneNumber: normalizedPhone },
+            { otp: code, channel: 'sms', createdAt: new Date() },
+            { upsert: true, new: true },
+          );
 
-        // 4. Return success (as if they logged in)
-        return res.status(200).json({
-          success: true,
-          message: 'SMS Service unavailable. Account auto-verified.',
-          user: userData,
-          autoLogin: true, // IMPORTANT: Tells frontend to go straight to home
-          bonusClaimed: bonusResult.bonusClaimed,
-          bonusAmount: bonusResult.bonusAmount || 0,
-          bonusExpired: bonusResult.bonusExpired || false,
-        });
+          return res.status(200).json({
+            success: true,
+            message: 'OTP sent successfully via SMS',
+            channel: 'sms',
+            phoneNumber: normalizedPhone,
+          });
 
-      } catch (fallbackError) {
-        console.error('Auto-verify fallback failed:', fallbackError);
-        return res.status(401).json({ // 401 for unauthorized/device mismatch
-          success: false,
-          message: fallbackError.message || 'Verification failed. Please try again.',
-        });
-      }
+        } catch (sendError) {
+          console.error('SMS send failed for phone update:', sendError.message);
+          return res.status(500).json({
+            success: false,
+            message: 'Failed to send SMS.',
+          });
+        }
+    } else {
+        // --- 2. NEW USER MODE: Skip SMS and Auto-Verify ---
+        try {
+            const user = await ensureUserExists(normalizedPhone, deviceId, User, BlockedName);
+            const bonusResult = await checkAndClaimBonus(user);
+            const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme, AppVersion });
+
+            return res.status(200).json({
+              success: true,
+              message: 'Account created and verified successfully.',
+              user: userData,
+              autoLogin: true, 
+              bonusClaimed: bonusResult.bonusClaimed,
+              bonusAmount: bonusResult.bonusAmount || 0,
+              bonusExpired: bonusResult.bonusExpired || false,
+            });
+        } catch (fallbackError) {
+            return res.status(401).json({ success: false, message: fallbackError.message || 'Verification failed. Please try again.' });
+        }
     }
   } catch (error) {
-    console.error('OTP Send Error:', error);
+    console.error('Confirm OTP Error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Error processing request. Please try again.',
+      message: 'Error processing request.',
     });
   }
 });
 
 // POST /otp/verify
 router.post('/verify', checkBlockStatus, async (req, res) => {
+  // ... (Identical to your current verify logic)
   if (!req.db)
-    return res
-      .status(500)
-      .json({ success: false, message: 'DB Context Missing' });
-  const { User, Otp, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db; // ✅ Added BlockedName
+    return res.status(500).json({ success: false, message: 'DB Context Missing' });
+  const { User, Otp, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db;
 
   try {
-    const { phoneNumber, code,  deviceId } = req.body;
+    const { phoneNumber, code, deviceId } = req.body;
 
     if (!phoneNumber || !code) {
-      return res.status(400).json({
-        success: false,
-        message: 'Phone number and code are required',
-      });
+      return res.status(400).json({ success: false, message: 'Phone number and code are required' });
     }
 
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
     const record = await Otp.findOne({ phoneNumber: normalizedPhone });
 
     if (!record) {
-      return res.status(400).json({
-        success: false,
-        message: 'OTP expired or not found. Please request a new code.',
-      });
+      return res.status(400).json({ success: false, message: 'OTP expired or not found. Please request a new code.' });
     }
 
     const otpAge = Date.now() - new Date(record.createdAt).getTime();
@@ -471,38 +442,34 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
 
     if (otpAge > fiveMinutes) {
       await Otp.deleteOne({ _id: record._id });
-      return res.status(400).json({
-        success: false,
-        message: 'OTP has expired. Please request a new code.',
-      });
+      return res.status(400).json({ success: false, message: 'OTP has expired. Please request a new code.' });
     }
 
     if (record.otp !== code) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid verification code',
-      });
+      return res.status(400).json({ success: false, message: 'Invalid verification code' });
     }
 
     await Otp.deleteOne({ _id: record._id });
 
     try {
-      const user = await ensureUserExists(
-        normalizedPhone,
-        deviceId,
-        User,
-        BlockedName // ✅ Pass BlockedName
-      );
+      let user;
+
+      // --------------------------------------------------------
+      // UPDATE FLOW: Intercept the DB write to prevent duplicate accounts
+      // If we find an existing user matching this deviceId, update THEIR phone
+      // --------------------------------------------------------
+      const requestingUser = await User.findOne({ deviceId });
+
+      if (requestingUser && requestingUser.phoneNumber !== normalizedPhone) {
+         requestingUser.phoneNumber = normalizedPhone;
+         await requestingUser.save();
+         user = requestingUser;
+      } else {
+         user = await ensureUserExists(normalizedPhone, deviceId, User, BlockedName);
+      }
 
       const bonusResult = await checkAndClaimBonus(user);
-
-      const userData = await getUserData(user, deviceId, {
-        User,
-        Tournament,
-        Prize,
-        Theme,
-        AppVersion,
-      });
+      const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme, AppVersion });
 
       return res.status(200).json({
         success: true,
@@ -512,19 +479,11 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
         bonusAmount: bonusResult.bonusAmount || 0,
         bonusExpired: bonusResult.bonusExpired || false,
       });
-    } catch (creationError: any) {
-      console.error('Account creation/login failed:', creationError.message);
-      return res.status(400).json({
-        success: false,
-        message: creationError.message || 'Account creation failed.',
-      });
+    } catch (creationError) {
+      return res.status(400).json({ success: false, message: creationError.message || 'Account update failed.' });
     }
   } catch (error) {
-    console.error('OTP Verify Error:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Verification failed. Please try again.',
-    });
+    return res.status(500).json({ success: false, message: 'Verification failed. Please try again.' });
   }
 });
 

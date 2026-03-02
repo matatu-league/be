@@ -78,6 +78,9 @@ export const handleMove = async ({
     return;
   }
 
+  console.log('activePenaltyCount====', activePenaltyCount);
+  
+
   // 1. VALIDATION
   const validationResult = validateMove(
     gameState,
@@ -187,9 +190,6 @@ export const handleMove = async ({
   // 6. BROADCAST
   // We capture the state NOW. If status is RESHUFFLING, clients will see it.
   const { waitTimeout, ...cleanGameState } = gameState;
-
-  console.log(gameState);
-  
 
   // Check specifically if we are in a reshuffling state to notify the sender
   const isReshuffling = gameState.status === 'RESHUFFLING';

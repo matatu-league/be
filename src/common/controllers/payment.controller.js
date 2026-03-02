@@ -12,9 +12,10 @@ import {
   withdrawalApi,
   withdrawalFailed,
 } from '@matatu/utils/transactionHooks';
-import { sendToClient, clients } from '@matatu/websocket/wsUtil';
+import { sendToClient } from '@matatu/websocket/wsUtil';
 // ✅ Import DataScope and Handler
 import { handleNearbyPlayers, DataScope } from '@matatu/websocket/handlers/handleNearbyPlayers';
+import { clients } from '@matatu/websocket/state';
 
 // ==========================================
 // CONFIGURATION & HELPERS

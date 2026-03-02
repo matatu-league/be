@@ -8,9 +8,9 @@ import { validatePhone } from '@matatu/utils/payments';
 // -----------------------------------------------------------
 export enum DataScope {
   DEFAULT = 'default',           // Returns full object
-  TOURNAMENT = 'tournament',     // Returns tournaments, myBattle, rank, balance, position, points
-  BALANCE = 'balance',           // Returns rank, balance, points
-  THEME = 'theme'                // Returns balance, themes
+  TOURNAMENT = 'tournament',     // Returns tournaments, myBattle, payments + Base (balance, points, rank, position)
+  BALANCE = 'balance',           // Returns payments + Base
+  THEME = 'theme'                // Returns themes + Base
 }
 
 // Interface for the models we need to function correctly
@@ -382,7 +382,7 @@ export const handleNearbyPlayers = async (
     const getMyBattle = async () => {
         const currentId = userWithTournament._id;
         let myBattle = null;
-        const myBattleDoc = await Tournament.findOne({ userId: currentId }).sort({ createdAt: -1 }).select('grandPrize stake _id matchFormat levels type').lean();
+        const myBattleDoc = await Tournament.findOne({ userId: currentId }).sort({ createdAt: -1 }).select('grandPrize stake _id matchFormat levels type rules').lean();
         if (myBattleDoc) {
             myBattle = myBattleDoc;
             const progress = userWithTournament.tournamentProgress?.find((tp: any) => tp.tournamentId && tp.tournamentId._id.toString() === myBattle._id.toString());
@@ -410,35 +410,34 @@ export const handleNearbyPlayers = async (
     // 🚀 BUILD RESPONSE BASED ON SCOPE
     // ---------------------------------------------------------
     
-    // Base object
+    // 1. Always fetch ranks because rank/position are globally required
+    const { nearby, myPosition } = await getRanks();
+
+    // 2. Base object containing universally required fields
     let response: any = {
         _id: userWithTournament._id,
+        balance: userWithTournament.balance,
+        points: roundPoints(userWithTournament.points || 0),
+        rank: nearby,
+        position: myPosition,
     };
 
+    // 3. Append scope-specific fields
     switch (scope) {
         case DataScope.TOURNAMENT: {
-            const { nearby, myPosition } = await getRanks();
-            const myBattle = await getMyBattle(); // ✅ Fetched for tournament scope
-            
+            const myBattle = await getMyBattle();
             response = {
+                ...response,
                 tournaments: getUserTournaments(userWithTournament),
-                myBattle: myBattle || null, // ✅ Included
-                rank: nearby,
-                position: myPosition,
-                balance: userWithTournament.balance,
-                points: roundPoints(userWithTournament.points || 0),
+                myBattle: myBattle || null,
                 payments: getPayments(false), 
             };
             break;
         }
 
         case DataScope.BALANCE: {
-            const { nearby, myPosition } = await getRanks();
             response = {
-                rank: nearby,
-                position: myPosition,
-                balance: userWithTournament.balance,
-                points: roundPoints(userWithTournament.points || 0),
+                ...response,
                 payments: getPayments(false), 
             };
             break;
@@ -446,7 +445,7 @@ export const handleNearbyPlayers = async (
 
         case DataScope.THEME: {
             response = {
-                balance: userWithTournament.balance,
+                ...response,
                 themes: getThemeData(),
             };
             break;
@@ -454,11 +453,9 @@ export const handleNearbyPlayers = async (
 
         case DataScope.DEFAULT:
         default: {
-            const { nearby, myPosition } = await getRanks();
-            const myBattle = await getMyBattle(); // ✅ Reused helper
-            
+            const myBattle = await getMyBattle();
             response = {
-                _id: userWithTournament._id,
+                ...response,
                 accountId: userWithTournament.accountId,
                 username: userWithTournament.username,
                 names: userWithTournament.names || '',
@@ -468,10 +465,6 @@ export const handleNearbyPlayers = async (
                 gamesPlayed: userWithTournament.gamesPlayed,
                 gamesWon: userWithTournament.gamesWon,
                 gamesLost: userWithTournament.gamesLost,
-                points: roundPoints(userWithTournament.points || 0),
-                balance: userWithTournament.balance,
-                rank: nearby,
-                position: myPosition,
                 deviceId: userWithTournament.deviceId,
                 appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
                 tournaments: getUserTournaments(userWithTournament),
@@ -481,7 +474,6 @@ export const handleNearbyPlayers = async (
                 themes: getThemeData(),
                 isBlocked: userWithTournament.isBlocked,
                 createdAt: userWithTournament.createdAt,
-                // Include activeBonus status so frontend knows it was just claimed/expired
                 activeBonus: userWithTournament.activeBonus
             };
             break;

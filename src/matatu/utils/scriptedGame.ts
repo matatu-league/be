@@ -41,7 +41,7 @@ export const initializeScriptedSetup = (
   const humanHand = [
     pullCard(availableDeck, 2, Suit.Diamonds),
     pullCard(availableDeck, 15, Suit.Spades),
-    pullCard(availableDeck, 4, Suit.Hearts), // ✅ Replaced 3H with 4H
+    pullCard(availableDeck, 4, Suit.Clubs), // ✅ Replaced 3H with 4H
     pullCard(availableDeck, 15, Suit.Clubs),
     pullCard(availableDeck, 11, Suit.Clubs), // Jack
     pullCard(availableDeck, 8, Suit.Clubs),
