@@ -27,7 +27,7 @@ import '@common/models/Transaction';
 import '@common/models/Otp';
 import '@common/models/Theme';
 import '@common/models/BlockedName';
-import '@common/models/SmsLog'; // <--- Added SmsLog
+import '@common/models/SmsLog'; 
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -46,7 +46,6 @@ import { startHeartbeatCleanup } from '@matatu/websocket/heartbeatCleanup';
 import { populateGameStatesFromDB, cleanupOldGames } from '@common/models/GameSession';
 import { GameSessionSchema } from '@common/models/GameSession'; 
 import { startSmsScheduler } from '@matatu/utils/smsScheduler';
-// import { startSmsScheduler } from '@common/utils/smsScheduler'; // <--- Added SMS Scheduler
 // import { startDailyBonusScheduler } from '@matatu/utils/dailyBonusCron';
 
 handleUncaughtException();
@@ -70,7 +69,7 @@ const registerModels = (conn) => {
   const OtpSchema = mongoose.model('Otp').schema; 
   const ThemeSchema = mongoose.model('Theme').schema; 
   const BlockedNameSchema = mongoose.model('BlockedName').schema; 
-  const SmsLogSchema = mongoose.model('SmsLog').schema; // <--- Added SmsLog
+  const SmsLogSchema = mongoose.model('SmsLog').schema; 
 
   return {
     User: conn.model('User', UserSchema),
@@ -97,6 +96,7 @@ const setGameContext = (gameType) => (req, res, next) => {
   next();
 };
 
+// Define origins universally for both Express CORS and WebSockets
 const allowedOrigins = [
   /\.matatuleague\.com$/, 'https://matatuleague.com', /\.railway\.app$/,
   /\.onrender\.com$/, /\.ngrok-free\.app$/, /^http:\/\/localhost(:\d+)?$/,
@@ -131,10 +131,31 @@ const wssWhot = new WebSocketServer({ noServer: true });
 
 server.on('upgrade', (request, socket, head) => {
   try {
-    const parsedUrl = new URL(request.url || '', `http://${request.headers.host}`);
+    const origin = request.headers.origin;
+
+    // 1. Authenticate WS Origin exactly like standard CORS
+    if (origin) {
+      const isAllowed = allowedOrigins.some((allowed) => {
+        if (typeof allowed === 'string') return origin === allowed;
+        if (allowed instanceof RegExp) return allowed.test(origin);
+        return false;
+      });
+
+      if (!isAllowed) {
+        console.warn(`[WS Blocked] Origin not allowed: ${origin}`);
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+
+    // 2. Parse URL with a fallback host to protect against proxy host-stripping
+    const host = request.headers.host || 'api.matatuleague.com';
+    const parsedUrl = new URL(request.url || '', `http://${host}`);
     const pathname = parsedUrl.pathname;
     const cleanPath = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 
+    // 3. Route to proper WebSocket Server
     if (cleanPath === '/matatu/ws') {
       wssMatatu.handleUpgrade(request, socket, head, (ws) => {
         ws.db = matatuModels; 
@@ -155,6 +176,7 @@ server.on('upgrade', (request, socket, head) => {
       });
     }
   } catch (err) {
+    console.error('WebSocket upgrade failed:', err);
     socket.destroy();
   }
 });
@@ -176,7 +198,6 @@ Promise.all([
     const matatuPrizeCount = await matatuModels.Prize.countDocuments();
     if (matatuPrizeCount === 0) await matatuModels.Prize.create({});
     
-    // ✅ FIXED: Passed matatuModels.Tournament as 3rd Argument
     await createAIUsers(
       matatuModels.User, 
       matatuModels.Prize, 
@@ -186,8 +207,6 @@ Promise.all([
     );
 
     await ensurePublicTournament(matatuModels.Tournament); 
-    // You can remove ensureTrialBattle from here since createAIUsers now handles it internally for AI,
-    // but if you keep it for regular users, that's fine.
     await ensureTrialBattle(matatuModels.Tournament);
     
     const matatuCounter = await matatuModels.AccountCounter.findOne();
@@ -195,14 +214,10 @@ Promise.all([
 
     await cleanupOldGames(matatuModels.GameSession);
 
-    // <--- Start the inactive user re-engagement SMS job
-    // startSmsScheduler(matatuModels);
-
     // --- Whot Init ---
     const whotPrizeCount = await whotModels.Prize.countDocuments();
     if (whotPrizeCount === 0) await whotModels.Prize.create({});
     
-    // ✅ FIXED: Passed whotModels.Tournament as 3rd Argument
     await createAIUsers(
       whotModels.User, 
       whotModels.Prize, 
