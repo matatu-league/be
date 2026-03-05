@@ -46,7 +46,6 @@ import { startHeartbeatCleanup } from '@matatu/websocket/heartbeatCleanup';
 import { populateGameStatesFromDB, cleanupOldGames } from '@common/models/GameSession';
 import { GameSessionSchema } from '@common/models/GameSession'; 
 import { startSmsScheduler } from '@matatu/utils/smsScheduler';
-// import { startDailyBonusScheduler } from '@matatu/utils/dailyBonusCron';
 
 handleUncaughtException();
 dotenv.config();
@@ -90,16 +89,28 @@ const matatuModels = registerModels(matatuConn);
 const whotModels = registerModels(whotConn);
 
 // --- MIDDLEWARE ---
-const setGameContext = (gameType) => (req, res, next) => {
+// Set game context dynamically via HTTP Host or Path
+const setGameContext = (defaultGame) => (req, res, next) => {
+  const host = req.hostname || '';
+  let gameType = defaultGame;
+
+  if (host.includes('whot') || (process.env.WHOT_DOMAIN && host.includes(process.env.WHOT_DOMAIN))) {
+    gameType = 'whot';
+  } else if (host.includes('matatu') || (process.env.MATATU_DOMAIN && host.includes(process.env.MATATU_DOMAIN))) {
+    gameType = 'matatu';
+  }
+
   req.gameType = gameType;
-  req.db = (gameType === 'matatu') ? matatuModels : whotModels;
+  req.db = (gameType === 'whot') ? whotModels : matatuModels;
   next();
 };
 
 // Define origins universally for both Express CORS and WebSockets
 const allowedOrigins = [
-  /\.matatuleague\.com$/, 'https://matatuleague.com', /\.railway\.app$/,
-  /\.onrender\.com$/, /\.ngrok-free\.app$/, /^http:\/\/localhost(:\d+)?$/,
+  /\.matatuleague\.com$/, 'https://matatuleague.com', 
+  /\.whotleague\.com$/, 'https://whotleague.com', // Added Whot specific domains (adjust as needed)
+  /\.railway\.app$/, /\.onrender\.com$/, /\.ngrok-free\.app$/, 
+  /^http:\/\/localhost(:\d+)?$/,
 ];
 
 app.use(cors({
@@ -149,31 +160,35 @@ server.on('upgrade', (request, socket, head) => {
       }
     }
 
-    // 2. Parse URL with a fallback host to protect against proxy host-stripping
-    const host = request.headers.host || 'api.matatuleague.com';
-    const parsedUrl = new URL(request.url || '', `http://${host}`);
+    // 2. Identify the domain handling the request
+    const host = request.headers.host || '';
+    const parsedUrl = new URL(request.url || '', `http://${host || 'localhost'}`);
     const pathname = parsedUrl.pathname;
     const cleanPath = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 
-    // 3. Route to proper WebSocket Server
-    if (cleanPath === '/matatu/ws') {
-      wssMatatu.handleUpgrade(request, socket, head, (ws) => {
-        ws.db = matatuModels; 
-        ws.gameType = 'matatu';
-        wssMatatu.emit('connection', ws, request);
-      });
-    } else if (cleanPath === '/whot/ws') {
+    // 3. Let Domain manage its own socket
+    const isWhotDomain = host.includes('whot') || (process.env.WHOT_DOMAIN && host.includes(process.env.WHOT_DOMAIN));
+    const isMatatuDomain = host.includes('matatu') || (process.env.MATATU_DOMAIN && host.includes(process.env.MATATU_DOMAIN));
+
+    if (isWhotDomain || cleanPath === '/whot/ws') {
       wssWhot.handleUpgrade(request, socket, head, (ws) => {
         ws.db = whotModels;
         ws.gameType = 'whot';
         wssWhot.emit('connection', ws, request);
       });
-    } else {
+    } 
+    else if (isMatatuDomain || cleanPath === '/matatu/ws') {
       wssMatatu.handleUpgrade(request, socket, head, (ws) => {
         ws.db = matatuModels; 
         ws.gameType = 'matatu';
         wssMatatu.emit('connection', ws, request);
       });
+    } 
+    else {
+      // Strict management: Block upgrade if domain and path are both unrecognized
+      console.warn(`[WS Blocked] Unrecognized domain or path for socket routing: Host=${host}, Path=${cleanPath}`);
+      socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
+      socket.destroy();
     }
   } catch (err) {
     console.error('WebSocket upgrade failed:', err);
