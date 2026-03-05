@@ -254,18 +254,18 @@ router.post('/send', async (req, res) => {
       }
     }
 
-    let existingUser = await User.findOne({ phoneNumber: normalizedPhone });
+    // let existingUser = await User.findOne({ phoneNumber: normalizedPhone });
     
-    if (existingUser && deviceId && existingUser.deviceId) {
-        const isStoredTemp = existingUser.deviceId.startsWith('godot_');
-        if (!isStoredTemp && existingUser.deviceId !== deviceId) {
-             return res.status(401).json({
-                success: false,
-                message: 'Unauthorized: This account is bound to a different device.',
-                error: 'DEVICE_MISMATCH'
-            });
-        }
-    }
+    // if (existingUser && deviceId && existingUser.deviceId) {
+    //     const isStoredTemp = existingUser.deviceId.startsWith('godot_');
+    //     if (!isStoredTemp && existingUser.deviceId !== deviceId) {
+    //          return res.status(401).json({
+    //             success: false,
+    //             message: 'Unauthorized: This account is bound to a different device.',
+    //             error: 'DEVICE_MISMATCH'
+    //         });
+    //     }
+    // }
 
     const isDemoAccount = normalizedPhone === DEMO_PHONE;
 
