@@ -254,7 +254,7 @@ router.post('/send', async (req, res) => {
       }
     }
 
-    // let existingUser = await User.findOne({ phoneNumber: normalizedPhone });
+    let existingUser = await User.findOne({ phoneNumber: normalizedPhone });
     
     // if (existingUser && deviceId && existingUser.deviceId) {
     //     const isStoredTemp = existingUser.deviceId.startsWith('godot_');
@@ -337,6 +337,8 @@ router.post('/send', async (req, res) => {
     }
 
   } catch (error) {
+    console.log('===============', error);
+    
     return res.status(500).json({ success: false, message: 'Error processing request. Please try again.' });
   }
 });
