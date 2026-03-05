@@ -136,6 +136,16 @@ app.use('/matatu', setGameContext('matatu'), commonRouter);
 app.use('/whot', setGameContext('whot'), commonRouter);
 app.get('/', (req, res) => res.redirect('https://play.google.com/store/apps/details?id=com.matatu.nap'));
 
+// --- DEBUG ROUTE TO PROVE WHICH SERVER YOU ARE HITTING ---
+app.get('/ping', (req, res) => {
+  res.json({
+    status: 'success',
+    message: 'Server is reachable',
+    active_port: process.env.PORT || (process.cwd().includes('pro') ? 3001 : 3000),
+    requested_domain: req.hostname
+  });
+});
+
 // --- WEBSOCKETS ---
 const wssMatatu = new WebSocketServer({ noServer: true });
 const wssWhot = new WebSocketServer({ noServer: true });
@@ -252,9 +262,11 @@ Promise.all([
     // Heartbeat
     startHeartbeatCleanup(matatuModels.GameSession);
 
-    const PORT = process.env.PORT || 3000;
+    const isProServer = process.cwd().includes('pro');
+    const PORT = process.env.PORT || (isProServer ? 3001 : 3000);
+    
     server.listen(PORT, () => {
-      console.log(`🚀 Server running on port ${PORT}`);
+      console.log(`🚀 Server running on port ${PORT} (Pro Environment: ${isProServer})`);
     });
   } catch (err) {
     console.error('❌ Initialization error:', err);
