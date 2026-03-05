@@ -344,7 +344,7 @@ export const handleNearbyPlayers = async (
         points: roundPoints(playerAbove.points),
         position: aboveRank,
         active: false,
-      });
+    });
     }
 
     nearby.push({

@@ -127,9 +127,9 @@ const ensureUserExists = async (
     const isMissingId = !user.deviceId;
 
     // 🔒 SINGLE DEVICE PRINCIPLE 🔒
-    if (!isMissingId && !isTempId && deviceId && user.deviceId !== deviceId) {
-       throw new Error('Unauthorized: This account is bound to a different device.');
-    }
+    // if (!isMissingId && !isTempId && deviceId && user.deviceId !== deviceId) {
+    //    throw new Error('Unauthorized: This account is bound to a different device.');
+    // }
 
     let updated = false;
     if ((isMissingId || isTempId) && deviceId) {
