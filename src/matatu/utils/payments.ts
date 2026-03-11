@@ -305,7 +305,7 @@ export const mobileMoneyPayment = async (user, { amount, meta = {} }, models) =>
     const customer = await flwCreateCustomer({
       name: { first: firstName, last: lastName },
       phone: { country_code: "256", number: localPhoneNumber },
-      email: user.email || `${localPhoneNumber}@yourdomain.com`
+      email: user.email || `${user._id}@matatuleague.com`
     });
 
     const paymentMethod = await flwPaymentMethod({
@@ -319,7 +319,7 @@ export const mobileMoneyPayment = async (user, { amount, meta = {} }, models) =>
       payment_method_id: paymentMethod.id,
       customer_id: customer.id,
       reference: transactionId,
-      redirect_url: process.env.PAYMENT_CALLBACK_URL || "https://yourdomain.com/payment/callback",
+      redirect_url: process.env.PAYMENT_CALLBACK_URL,
       meta: { ...meta, fee, totalBilled: amountWithFee }
     });
 
@@ -427,13 +427,13 @@ export const verifyFlwTransaction = async (chargeId) => {
 export const depositApi = async ({ flwId, transactionId, provider }, models) => {
   const { User, Transaction } = models;
   const tx = await Transaction.findOne({ transactionId });
-  if (tx?.status === 'SUCCESS') return { alreadyProcessed: true };
 
   // Secure validation step using V4 Charge fetch
   if (flwId) {
+    
     try {
       const flwTx = await verifyFlwTransaction(flwId);
-      if (flwTx.status !== 'successful' || flwTx.amount < tx.amount) {
+      if (flwTx.status !== 'succeeded' || flwTx.amount < tx.amount) {
         await updateTxStatus(transactionId, 'FAILED', { failureReason: 'Verification Failed' }, Transaction);
         return { alreadyProcessed: false, failedVerification: true };
       }
@@ -460,7 +460,6 @@ export const depositFailed = async ({ transactionId, message, provider }, models
 export const withdrawalApi = async ({ transactionId, provider }, models) => {
   const { User, Transaction } = models;
   const tx = await Transaction.findOne({ transactionId });
-  if (tx?.status === 'SUCCESS') return { alreadyProcessed: true };
   await updateTxStatus(transactionId, 'SUCCESS', { provider, failureReason: null }, Transaction);
   const user = await User.findById(tx.userId);
   return { alreadyProcessed: false, newBalance: user?.balance ?? 0 };
