@@ -72,14 +72,14 @@ const getApiHeaders = () => {
 const createPendingTransaction = async (data, TransactionModel) => {
   return await TransactionModel.create({
     transactionId: data.transactionId,
-    userID: data.userID,
+    userId: data.userId,
     msisdn: data.msisdn,
     amount: data.amount,
     meta: data.meta || {},
     currency: CURRENCY,
     status: 'PENDING',
     type: data.type,
-    user: data.userID,
+    user: data.userId,
   });
 };
 
@@ -131,7 +131,7 @@ export const validatePhone = async (msisdn) => {
 export const mobileMoneyPayment = async (
   user,
   { amount, type = TRANSACTION_TYPES.DEPOSIT, meta = {} },
-  models: PaymentModels 
+  models: PaymentModels
 ) => {
   const { Transaction } = models;
   const transactionId = generateTransactionId();
@@ -154,7 +154,7 @@ export const mobileMoneyPayment = async (
     // Create pending transaction
     await createPendingTransaction({
       transactionId,
-      userID: user._id?.toString(),
+      userId: user._id?.toString(),
       msisdn,
       amount,
       meta,
@@ -203,7 +203,7 @@ export const mobileMoneyPayment = async (
  * System sends money to user's mobile money account
  */
 export const sendPayment = async (
-  userID,
+  userId,
   {
     amount,
     phoneNumber,
@@ -222,7 +222,7 @@ export const sendPayment = async (
 
   try {
     // Fetch user using injected model
-    const user = await User.findOne({ _id: userID });
+    const user = await User.findOne({ _id: userId });
     if (!user) {
       throw new Error('User not found');
     }
@@ -243,7 +243,7 @@ export const sendPayment = async (
     // Create pending transaction
     await createPendingTransaction({
       transactionId,
-      userID: user._id?.toString(),
+      userId: user._id?.toString(),
       msisdn,
       amount,
       meta: { ...meta, description },
@@ -266,7 +266,7 @@ export const sendPayment = async (
 
     // Deduct balance after successful payment using injected model
     await User.findOneAndUpdate(
-      { _id: userID },
+      { _id: userId },
       { $inc: { balance: -amount } },
       { new: true },
     );

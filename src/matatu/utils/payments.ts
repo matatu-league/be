@@ -3,11 +3,6 @@
  * payments.js — All payment logic
  * Flutterwave v4 (F4B) for deposits, withdrawals, refunds, customer management.
  * Relworx used ONLY for phone validation (carrier name lookup).
- * * FIXES APPLIED:
- * 1. Added the missing `flwCreateCharge` step after Payment Method creation.
- * 2. Replaced dummy customer data with dynamic User data.
- * 3. Integrated automatic Uganda Network detection (MTN vs AIRTEL).
- * 4. Migrated to /direct-transfers for V4 Mobile Money payouts (bypassing recipient creation).
  */
 
 import axios from 'axios';
@@ -16,11 +11,9 @@ import axios from 'axios';
 // CONSTANTS
 // ============================================================================
 
-// Relworx — phone validation only
 const RELWORX_API_KEY = process.env.RELWORX_API_KEY || 'a6d10c136873fd.e0jfX4fshl9u_YyDvkiiXA';
 const RELWORX_BASE_URL = 'https://payments.relworx.com/api/mobile-money';
 
-// Flutterwave v4 (F4B)
 const FLW_BASE_URL = 'https://f4bexperience.flutterwave.com';
 const FLW_TOKEN_URL = 'https://idp.flutterwave.com/realms/flutterwave/protocol/openid-connect/token';
 const FLW_CLIENT_ID = process.env.FLW_CLIENT_ID || 'b9b3acb6-9895-42a4-881e-b71e8c355d6e';
@@ -64,11 +57,10 @@ export const getFlwToken = async () => {
   });
 
   _flwToken = data.access_token;
-  _flwExpires = Date.now() + (data.expires_in - 60) * 1000; // refresh 60s before expiry
+  _flwExpires = Date.now() + (data.expires_in - 60) * 1000;
   return _flwToken;
 };
 
-// Pre-configured axios instance — auto-injects Bearer token + X-Trace-Id
 const flwClient = axios.create({ baseURL: FLW_BASE_URL });
 
 flwClient.interceptors.request.use(async (config) => {
@@ -79,18 +71,17 @@ flwClient.interceptors.request.use(async (config) => {
   return config;
 });
 
-// Normalise Flutterwave error responses
 flwClient.interceptors.response.use(
   (res) => res,
   (err) => {
     const data = err.response?.data;
     const message = data?.error?.message || data?.message || err.message;
-    const url = err.config?.url; // ADDED: Track exactly which endpoint failed
+    const url = err.config?.url;
 
-    console.error(`Flutterwave V4 API error [${url}]:`, data.error);
+    console.error(`Flutterwave V4 API error [${url}]:`, data?.error || message);
 
     const errorObj = new Error(message || 'Flutterwave request failed');
-    errorObj.flwData = data; // Attach raw error data for specialized handling
+    errorObj.flwData = data;
 
     return Promise.reject(errorObj);
   }
@@ -141,20 +132,19 @@ const generateId = (length = 32) => {
 
 const formatMsisdn = (phone) => {
   if (!phone) return null;
-  let p = String(phone).replace(/\s+/g, ''); // Remove spaces
-  if (p.startsWith('+2560')) return p.replace('+2560', '+256'); // Fix poorly formatted DB entries
+  let p = String(phone).replace(/\s+/g, '');
+  if (p.startsWith('+2560')) return p.replace('+2560', '+256');
   if (p.startsWith('+')) return p;
   if (p.startsWith('0')) return `+256${p.slice(1)}`;
-  if (p.length === 9) return `+256${p}`; // Handle standard 9-digit local numbers
+  if (p.length === 9) return `+256${p}`;
   return p;
 };
 
-// Automatic Network Resolver for Mobile Money Uganda
 const getUgandaNetwork = (phone) => {
   const n = String(phone).replace(/\D/g, '');
   if (/^(256)?(77|78|76|31|39)\d{7}$/.test(n)) return 'MTN';
   if (/^(256)?(75|70|74|20)\d{7}$/.test(n)) return 'AIRTEL';
-  return 'MTN'; // Safe fallback
+  return 'MTN';
 };
 
 export const calcWithdrawalBreakdown = (totalAmount) => {
@@ -192,14 +182,14 @@ export const getTransactionModel = (models) => {
 const createPendingTx = (data, Transaction) =>
   Transaction.create({
     transactionId: data.transactionId,
-    userID: String(data.userID),
+    userId: String(data.userId),
     msisdn: data.msisdn,
     amount: data.amount,
     meta: data.meta || {},
     currency: CURRENCY,
     status: 'PENDING',
     type: data.type,
-    user: String(data.userID),
+    user: String(data.userId),
   });
 
 const updateTxStatus = (transactionId, status, extra = {}, Transaction) =>
@@ -214,17 +204,13 @@ export const flwCreateCustomer = async (customerData) => {
     const response = await flwClient.post('/customers', customerData);
     return response.data.data;
   } catch (error) {
-    // Check if the error is exactly "CUSTOMER_ALREADY_EXISTS"
     if (error.flwData?.error?.type === 'CUSTOMER_ALREADY_EXISTS' || error.message.includes('already exists')) {
-      console.log(`Customer ${customerData.email} already exists. Fetching existing profile...`);
       try {
-        // Attempt to fetch existing customer by email
         const emailRes = await flwClient.get('/customers', { params: { email: customerData.email } });
         const customersByEmail = emailRes.data?.data || [];
         let existing = customersByEmail.find(c => c.email === customerData.email);
         if (existing) return existing;
 
-        // Fallback: attempt to fetch by phone number
         const phoneRes = await flwClient.get('/customers', { params: { phone: customerData.phone.number } });
         const customersByPhone = phoneRes.data?.data || [];
         existing = customersByPhone.find(c =>
@@ -237,8 +223,6 @@ export const flwCreateCustomer = async (customerData) => {
       }
       throw new Error('Customer already exists on Flutterwave but could not be retrieved.');
     }
-
-    // Re-throw if it's a different error
     throw error;
   }
 };
@@ -257,7 +241,6 @@ export const flwPaymentMethod = async ({ network, phone_number }) => {
   })).data.data;
 };
 
-// Execute the actual charge using the Payment Method
 export const flwCreateCharge = async (payload) => {
   return (await flwClient.post('/charges', payload)).data.data;
 };
@@ -278,10 +261,6 @@ export const flwRefund = async (chargeId, { amount, reason = 'requested_by_custo
 // DEPOSIT — Flutterwave v4 Mobile Money STK push
 // ============================================================================
 
-/**
- * Initiate a deposit via Flutterwave v4 F4B API.
- * Sequence: Customer -> Payment Method -> Charge
- */
 export const mobileMoneyPayment = async (user, { amount, meta = {} }, models) => {
   const transactionId = generateId();
   const Transaction = getTransactionModel(models);
@@ -291,15 +270,12 @@ export const mobileMoneyPayment = async (user, { amount, meta = {} }, models) =>
   const msisdn = formatMsisdn(user.phoneNumber);
   if (!msisdn) throw new Error('Invalid phone number format');
 
-  // Verify Identity with Relworx before proceeding
   const validation = await validatePhone(msisdn);
   if (!validation || (!validation.success && !validation.valid)) {
     throw new Error('Identity verification failed. Please check the number.');
   }
 
-  // Parse Real Name from Relworx (e.g. "RUMBIIHA SWAIBU")
   const localPhoneNumber = msisdn.replace('+256', '').replace(/^0+/, '');
-
   let firstName = user.firstName || "Customer";
   let lastName = user.lastName || localPhoneNumber;
 
@@ -310,9 +286,6 @@ export const mobileMoneyPayment = async (user, { amount, meta = {} }, models) =>
   }
 
   const network = getUgandaNetwork(msisdn);
-
-  // FIXED: Removed the 3% extra charge. 
-  // amountWithFee is now exactly the requested amount, and fee is 0.
   const amountWithFee = Number(amount);
   const fee = 0;
 
@@ -320,7 +293,7 @@ export const mobileMoneyPayment = async (user, { amount, meta = {} }, models) =>
     await createPendingTx(
       {
         transactionId,
-        userID: String(user._id),
+        userId: String(user._id),
         msisdn,
         amount,
         meta: { ...meta, fee, totalBilled: amountWithFee, customerName: validation.customer_name },
@@ -329,26 +302,17 @@ export const mobileMoneyPayment = async (user, { amount, meta = {} }, models) =>
       Transaction,
     );
 
-    // 1. Setup Customer using Relworx validated names
     const customer = await flwCreateCustomer({
-      name: {
-        first: firstName,
-        last: lastName
-      },
-      phone: {
-        country_code: "256",
-        number: localPhoneNumber
-      },
+      name: { first: firstName, last: lastName },
+      phone: { country_code: "256", number: localPhoneNumber },
       email: user.email || `${localPhoneNumber}@yourdomain.com`
     });
 
-    // 2. Create the Mobile Money Payment Method
     const paymentMethod = await flwPaymentMethod({
       network: network,
       phone_number: localPhoneNumber,
     });
 
-    // 3. Execute the Charge
     const charge = await flwCreateCharge({
       amount: amountWithFee,
       currency: CURRENCY,
@@ -371,22 +335,21 @@ export const mobileMoneyPayment = async (user, { amount, meta = {} }, models) =>
 // WITHDRAWAL — Flutterwave v4 Direct Payout (transfer)
 // ============================================================================
 
-export const sendPayment = async (userID, { amount, phoneNumber, description = 'Withdrawal', meta = {} }, models) => {
+export const sendPayment = async (userId, { amount, phoneNumber, description = 'Withdrawal', meta = {} }, models) => {
   const { User } = models || {};
   const transactionId = generateId();
   const Transaction = getTransactionModel(models);
 
   if (!User) throw new Error('User model not provided');
 
-  const user = await User.findOne({ _id: userID });
+  const user = await User.findOne({ _id: userId });
   if (!user) throw new Error('User not found');
   if ((user.balance || 0) < amount) throw new Error('Insufficient balance');
 
   const initialMsisdn = formatMsisdn(phoneNumber || user.phoneNumber);
   if (!initialMsisdn) throw new Error('Invalid phone number');
 
-  // Safely extract the 9-digit local phone number regardless of input format
-  let cleanDigits = String(initialMsisdn).replace(/\D/g, ''); // Remove all non-numeric characters (+, spaces, etc.)
+  let cleanDigits = String(initialMsisdn).replace(/\D/g, ''); 
   let localPhoneNumber = cleanDigits;
 
   if (cleanDigits.startsWith('256') && cleanDigits.length === 12) {
@@ -395,11 +358,9 @@ export const sendPayment = async (userID, { amount, phoneNumber, description = '
     localPhoneNumber = cleanDigits.substring(1);
   }
 
-  // Force strict 256 format for Flutterwave and the database
   const msisdn256 = `256${localPhoneNumber}`;
   const network = getUgandaNetwork(msisdn256);
 
-  // Safely parse user names avoiding undefined crashes
   let firstName = 'Customer';
   let lastName = 'Customer';
 
@@ -416,7 +377,7 @@ export const sendPayment = async (userID, { amount, phoneNumber, description = '
     await createPendingTx(
       {
         transactionId,
-        userID: String(user._id),
+        userId: String(user._id),
         msisdn: msisdn256,
         amount,
         meta: { ...meta, description },
@@ -425,7 +386,6 @@ export const sendPayment = async (userID, { amount, phoneNumber, description = '
       Transaction,
     );
 
-    // Execute the Transfer directly using /direct-transfers (V4 General Mobile Money Flow)
     const { data } = await flwClient.post('/direct-transfers', {
       action: 'instant',
       type: 'mobile_money',
@@ -439,20 +399,14 @@ export const sendPayment = async (userID, { amount, phoneNumber, description = '
           value: Number(amount)
         },
         recipient: {
-          name: {
-            first: firstName,
-            last: lastName
-          },
-          mobile_money: {
-            network: network, // usually 'MTN' or 'AIRTEL'
-            msisdn: msisdn256
-          }
+          name: { first: firstName, last: lastName },
+          mobile_money: { network: network, msisdn: msisdn256 }
         }
       }
     });
 
     // Deduct balance immediately — webhook refunds on failure
-    await User.findOneAndUpdate({ _id: userID }, { $inc: { balance: -amount } }, { new: true });
+    await User.findOneAndUpdate({ _id: userId }, { $inc: { balance: -amount } }, { new: true });
     await updateTxStatus(transactionId, 'PENDING', {}, Transaction);
 
     return { ...data.data, transactionId };
@@ -490,7 +444,8 @@ export const depositApi = async ({ flwId, transactionId, provider }, models) => 
   }
 
   await updateTxStatus(transactionId, 'SUCCESS', { provider, failureReason: null }, Transaction);
-  const updated = await User.findOneAndUpdate({ _id: tx.userID }, { $inc: { balance: tx.amount } }, { new: true });
+  // BALANCE IS UPDATED HERE FIRST
+  const updated = await User.findOneAndUpdate({ _id: tx.userId }, { $inc: { balance: tx.amount } }, { new: true });
   return { alreadyProcessed: false, newBalance: updated.balance };
 };
 
@@ -507,7 +462,7 @@ export const withdrawalApi = async ({ transactionId, provider }, models) => {
   const tx = await Transaction.findOne({ transactionId });
   if (tx?.status === 'SUCCESS') return { alreadyProcessed: true };
   await updateTxStatus(transactionId, 'SUCCESS', { provider, failureReason: null }, Transaction);
-  const user = await User.findById(tx.userID);
+  const user = await User.findById(tx.userId);
   return { alreadyProcessed: false, newBalance: user?.balance ?? 0 };
 };
 
@@ -517,8 +472,9 @@ export const withdrawalFailed = async ({ transactionId, message, provider }, mod
   if (tx?.status === 'FAILED') return { alreadyProcessed: true };
   await updateTxStatus(transactionId, 'FAILED', { failureReason: message, provider }, Transaction);
   if (tx?.amount) {
-    await User.findOneAndUpdate({ _id: tx.userID }, { $inc: { balance: tx.amount } });
-    console.log(`Refunded ${tx.amount} to user ${tx.userID} (failed withdrawal ${transactionId})`);
+    // FAILED WITHDRAWAL REFUND BALANCE IS UPDATED HERE FIRST
+    await User.findOneAndUpdate({ _id: tx.userId }, { $inc: { balance: tx.amount } });
+    console.log(`Refunded ${tx.amount} to user ${tx.userId} (failed withdrawal ${transactionId})`);
   }
   return { alreadyProcessed: false };
 };

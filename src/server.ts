@@ -128,7 +128,12 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'x-device-id', 'ngrok-skip-browser-warning'],
 }));
 
-app.use(express.json());
+app.use(express.json({
+  verify: (req, res, buf) => {
+    req.rawBody = buf.toString(); // <--- THIS IS THE MAGIC LINE
+  }
+}));
+
 app.use(express.static('public'));
 
 app.use('/api', setGameContext('matatu'), commonRouter);

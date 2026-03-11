@@ -155,9 +155,11 @@ const sendUserUpdate = async (userId: string, db: any, scope: DataScope) => {
     
     // 2. Find connected client
     const client = clients.get(String(userId));
-    
+
     // 3. Send IDENTIFY event
     if (client?.ws?.readyState === WebSocket.OPEN) {
+      console.log('===DONE==');
+      
       client.ws.send(JSON.stringify({
         type: WebSocketMessageType.IDENTIFY,
         data: { user: userData } 

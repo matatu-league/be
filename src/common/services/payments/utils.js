@@ -82,7 +82,7 @@ exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
 
       await createTransaction({
         phoneNumber, // Keep for record
-        userID: resolvedUserId, // Link to specific user ID
+        userId: resolvedUserId, // Link to specific user ID
         amount: Number(amount),
         transactionId,
         status: 'COMPLETE',
@@ -91,7 +91,6 @@ exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
       });
 
       if (user) {
-
         // Balance is updated using the resolved ID (or phone if ID missing)
         await updateBalance({
           phoneNumber: resolvedUserId || phoneNumber, // Prefer ID for wallet logic
@@ -128,7 +127,6 @@ exports.deposit = async ({ phoneNumber, amount, transactionId, userId }) => {
             paymentAmount + userBalance,
           )}\nDate: ${DateTime.now().toFormat('MMM d, yyyy HH:mm')}`;
         }
-
       } else {
         // Handle unallocated payments
         const transaction = await getTransactionsByPhoneNumber(transactionId);
@@ -153,9 +151,9 @@ exports.depositApi = async ({
       return;
     }
 
-    // 2. CRITICAL CHANGE: Use userID from the transaction to find the User
+    // 2. CRITICAL CHANGE: Use userId from the transaction to find the User
     // Do not use transaction.phoneNumber to find the user document
-    const userId = transaction.userID;
+    const userId = transaction.userId;
 
     if (!userId) {
       return;
@@ -205,18 +203,18 @@ exports.depositApi = async ({
       }
 
       // Send Push Notification
-        sendPushNotification({
-          notification: {
-            title: 'SUCCESS',
-            body: message,
-          },
-          data: {
-            status: 'COMPLETE',
-            subtitle: 'Deposit',
-            provider,
-            transactionId,
-          },
-        });
+      sendPushNotification({
+        notification: {
+          title: 'SUCCESS',
+          body: message,
+        },
+        data: {
+          status: 'COMPLETE',
+          subtitle: 'Deposit',
+          provider,
+          transactionId,
+        },
+      });
 
       // SMS sending removed
     } else {
@@ -234,8 +232,8 @@ exports.depositFailed = async ({ internal_reference, message, provider }) => {
       const transaction = await getTransactionById(internal_reference);
       if (!transaction) return null;
 
-      // Updated to use userID for lookup
-      const userId = transaction.userID;
+      // Updated to use userId for lookup
+      const userId = transaction.userId;
       if (!userId) return null;
 
       const user = await (await User.doc(userId).get()).data();

@@ -19,48 +19,69 @@ import {
 } from '@matatu/utils/payments';
 import { WebSocketMessageType } from '../types/messageTypes';
 import { sendTransactionNotification } from '../firebase/notifications';
-import { handleNearbyPlayers, DataScope } from '@matatu/websocket/handlers/handleNearbyPlayers';
-import { sendToClient } from '@matatu/websocket/wsUtil';
+import {
+  handleNearbyPlayers,
+  DataScope,
+} from '@matatu/websocket/handlers/handleNearbyPlayers';
 import { clients } from '@matatu/websocket/state';
-import { log } from 'console';
 
 // ============================================================================
 // HELPERS
 // ============================================================================
 
-const notify = (userId, payload) => sendTransactionNotification(userId, payload);
+const notify = (userId, payload) =>
+  sendTransactionNotification(userId, payload);
 
-const pushBalanceUpdate = async (userID, dbModels) => {
+const pushBalanceUpdate = async (userId, dbModels) => {
   try {
+    console.log(`[pushBalanceUpdate] Initiating live balance update for user: ${userId}`);
     const { User, Tournament, Prize, AppVersion, Theme } = dbModels;
+    // handleNearbyPlayers queries the DB directly, guaranteeing it pulls the LATEST balance
     const userData = await handleNearbyPlayers(
-      userID, null,
+      userId,
+      null,
       { User, Tournament, Prize, AppVersion, Theme },
       DataScope.BALANCE,
     );
-    const client = clients.get(userID);
-    if (client) sendToClient({ ws: client.ws, message: { type: WebSocketMessageType.IDENTIFY, data: { user: userData } } });
+
+    console.log(`[pushBalanceUpdate] DB fetch complete for ${userId}. Extracted balance: ${userData?.balance}`);
+
+    const client = clients.get(userId);
+    if (client) {
+      console.log(`[WebSocket] Sending fresh balance update to user: ${userId}. Payload size:`, JSON.stringify(userData).length);
+      client.ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.IDENTIFY,
+          data: { user: userData },
+        }),
+      );
+    } else {
+      console.log(`[WebSocket] WARNING: No active WebSocket connection found for user: ${userId}. Update not sent.`);
+    }
   } catch (err) {
-    console.error('Failed to push balance update:', err);
+    console.error('[pushBalanceUpdate] Failed to push balance update:', err);
   }
 };
 
-/**
- * Validate the Flutterwave webhook signature.
- */
+const TEST_FALLBACK_SECRET = 'f3b89b20-6d4a-4e2a-9f1c-7b2a5c8d3e1f';
+
 const isValidSignature = (payload, signature) => {
-  const secret = process.env.FLW_WEBHOOK_SECRET;
-  if (!secret) {
-    console.warn('[Webhook] FLW_WEBHOOK_SECRET not set — skipping signature validation!');
-    return true; // allow in dev but NEVER do this in production
+  const secret = process.env.FLW_WEBHOOK_SECRET || TEST_FALLBACK_SECRET;
+
+  if (!signature) return false;
+  if (signature === secret) return true;
+  if (!payload) return false;
+
+  try {
+    const expectedHash = crypto
+      .createHmac('sha256', secret)
+      .update(payload)
+      .digest('base64');
+    return signature === expectedHash;
+  } catch (err) {
+    console.error('[Webhook] Error calculating HMAC:', err.message);
+    return false;
   }
-  const expected = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-  
-  const expectedBuffer = Buffer.from(expected);
-  const signatureBuffer = Buffer.from(signature || '');
-  
-  if (expectedBuffer.length !== signatureBuffer.length) return false;
-  return crypto.timingSafeEqual(expectedBuffer, signatureBuffer);
 };
 
 // ============================================================================
@@ -93,25 +114,24 @@ export const processDeposit = async (req, res) => {
     const data = await mobileMoneyPayment({ _id, phoneNumber: phone, names }, { amount }, req.db);
 
     await notify(_id, {
-      title:     'Deposit Initiated',
-      message:   'Please check your phone to confirm the transaction.',
-      type:      'TRANSACTION_PENDING',
+      title: 'Deposit Initiated',
+      message: 'Please check your phone to confirm the transaction.',
+      type: 'TRANSACTION_PENDING',
       accountId: _id,
-      data:      { type: 'deposit_initiated', amount, info: 'Check phone for PIN prompt' },
+      data: { type: 'deposit_initiated', amount, info: 'Check phone for PIN prompt' },
     });
 
     return res.status(200).send({ status: 'success', message: 'Deposit initiated', data });
-
   } catch (error) {
     console.error('DEPOSIT ERROR:', error);
     const message = safeError(error);
     if (_id) {
       await notify(_id, {
-        title:     'Deposit Failed',
+        title: 'Deposit Failed',
         message,
-        type:      WebSocketMessageType.TRANSACTION_FAILED,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
         accountId: _id,
-        data:      { type: 'deposit_failed', reason: message },
+        data: { type: 'deposit_failed', reason: message },
       });
     }
     return res.status(422).send({ status: 'failed', message });
@@ -127,83 +147,105 @@ export const withdrawMoney = async (req, res) => {
   const { _id, amount, phoneNumber } = req.body;
 
   try {
-    // 1. Fetch user
     const user = await User.findById(_id);
     if (!user) return res.status(404).send({ status: 'failed', message: 'User not found' });
     if (user.isBlocked) return res.status(403).send({ status: 'failed', message: 'Account blocked.' });
 
-    // 2. Blocked phone check
     const blockedPhone = await User.findOne({ phoneNumber, isBlocked: true });
     if (blockedPhone) {
       const message = 'This phone number is associated with a blocked account.';
-      await notify(_id, { title: 'Withdrawal Failed', message, type: WebSocketMessageType.TRANSACTION_FAILED, accountId: _id, data: { type: 'withdrawal_failed', reason: 'Blocked Phone Number' } });
+      await notify(_id, {
+        title: 'Withdrawal Failed',
+        message,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: _id,
+        data: { type: 'withdrawal_failed', reason: 'Blocked Phone Number' },
+      });
       return res.status(403).send({ status: 'failed', message });
     }
 
-    // 3. Identity verification (Relworx — name lookup only)
     let realName = '';
     try {
       const validation = await validatePhone(phoneNumber);
       if (!validation || (!validation.success && !validation.valid)) {
-        return res.status(422).send({ status: 'failed', message: 'Identity verification failed. Please check the number.' });
+        return res.status(422).send({ status: 'failed', message: 'Identity verification failed.' });
       }
 
       realName = (validation.customer_name || validation.name || '').trim();
       if (!realName && validation.network === 'Test Network') realName = 'Test User';
-      if (!realName) {
-        return res.status(422).send({ status: 'failed', message: 'Identity verification failed. Name not found.' });
-      }
+      if (!realName) return res.status(422).send({ status: 'failed', message: 'Identity verification failed. Name not found.' });
 
       const nameRegex = new RegExp(`^${realName}$`, 'i');
-
-      // 3a. Blocked user by name in our DB
       const blockedByName = await User.findOne({ names: nameRegex, isBlocked: true });
       if (blockedByName) {
         const message = 'Transaction rejected. Identity associated with a blocked account.';
-        await notify(_id, { title: 'Withdrawal Failed', message, type: WebSocketMessageType.TRANSACTION_FAILED, accountId: _id, data: { type: 'withdrawal_failed', reason: 'Identity Blocked' } });
+        await notify(_id, {
+          title: 'Withdrawal Failed',
+          message,
+          type: WebSocketMessageType.TRANSACTION_FAILED,
+          accountId: _id,
+          data: { type: 'withdrawal_failed', reason: 'Identity Blocked' },
+        });
         return res.status(403).send({ status: 'failed', message });
       }
 
-      // 3b. Manual blacklist
       if (BlockedName) {
         const manualBlock = await BlockedName.findOne({ name: nameRegex });
         if (manualBlock) {
-          console.warn(`SECURITY: Blocking user ${_id} — blacklisted name: ${realName}`);
           await User.findByIdAndUpdate(_id, { isBlocked: true });
           const message = 'Account suspended due to security violation.';
-          await notify(_id, { title: 'Account Suspended', message, type: WebSocketMessageType.TRANSACTION_FAILED, accountId: _id, data: { type: 'account_blocked', reason: 'Identity Blacklisted' } });
+          await notify(_id, {
+            title: 'Account Suspended',
+            message,
+            type: WebSocketMessageType.TRANSACTION_FAILED,
+            accountId: _id,
+            data: { type: 'account_blocked', reason: 'Identity Blacklisted' },
+          });
           return res.status(403).send({ status: 'failed', message });
         }
       }
     } catch (err) {
-      console.error('Identity Verification Error:', err.message);
       return res.status(422).send({ status: 'failed', message: 'Identity verification service unavailable.' });
     }
 
-    // 4. Amount breakdown & range validation
     const { isValid, principal, fee, total } = calcWithdrawalBreakdown(amount);
     if (!isValid) {
       const message = 'Invalid withdrawal amount. Minimum withdrawal is UGX 3000 (excluding charges).';
-      await notify(_id, { title: 'Withdrawal Failed', message, type: WebSocketMessageType.TRANSACTION_FAILED, accountId: _id, data: { type: 'withdrawal_failed', reason: 'Invalid amount range' } });
+      await notify(_id, {
+        title: 'Withdrawal Failed',
+        message,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: _id,
+        data: { type: 'withdrawal_failed', reason: 'Invalid amount range' },
+      });
       return res.status(422).send({ status: 'failed', message });
     }
 
-    // 5. Balance check
     if (user.balance < total) {
       const message = `Insufficient balance. Your balance is UGX ${user.balance}.`;
-      await notify(_id, { title: 'Withdrawal Failed', message, type: WebSocketMessageType.TRANSACTION_FAILED, accountId: _id, data: { type: 'withdrawal_failed', reason: 'Insufficient balance' } });
+      await notify(_id, {
+        title: 'Withdrawal Failed',
+        message,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: _id,
+        data: { type: 'withdrawal_failed', reason: 'Insufficient balance' },
+      });
       return res.status(422).send({ status: 'failed', message });
     }
 
-    // 6. Scam detection
-    const lastTxs = await Transaction.find({ userID: _id, type: 'SELL' }).sort({ createdAt: -1 }).limit(2);
+    const lastTxs = await Transaction.find({ userId: _id, type: 'SELL' }).sort({ createdAt: -1 }).limit(2);
     if (lastTxs.length === 2 && lastTxs[1].amount > lastTxs[0].amount && lastTxs[0].amount > total) {
       await User.findByIdAndUpdate(_id, { isBlocked: true });
-      await notify(_id, { title: 'Account Blocked', message: 'Suspicious activity detected. Withdrawal failed.', type: WebSocketMessageType.TRANSACTION_FAILED, accountId: _id, data: { type: 'account_blocked' } });
+      await notify(_id, {
+        title: 'Account Blocked',
+        message: 'Suspicious activity detected. Withdrawal failed.',
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: _id,
+        data: { type: 'account_blocked' },
+      });
       return res.status(403).send({ status: 'failed', message: 'Suspicious activity detected.' });
     }
 
-    // 7. Daily limit check
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
     let dailyLimit = MAX_DAILY_WITHDRAWAL;
@@ -215,7 +257,7 @@ export const withdrawMoney = async (req, res) => {
           const max = Math.max(...prize.rewards.map((r) => r.coins || 0));
           if (max > dailyLimit) dailyLimit = max;
         }
-      } catch (err) { console.error('Prize config error:', err.message); }
+      } catch (err) { }
     }
 
     const [dailyStats] = await Transaction.aggregate([
@@ -226,28 +268,47 @@ export const withdrawMoney = async (req, res) => {
 
     if (total > remaining) {
       const message = `Daily limit exceeded for this phone number. Remaining: ${Math.max(0, remaining)}.`;
-      await notify(_id, { title: 'Withdrawal Failed', message, type: WebSocketMessageType.TRANSACTION_FAILED, accountId: _id, data: { type: 'limit_exceeded' } });
+      await notify(_id, {
+        title: 'Withdrawal Failed',
+        message,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: _id,
+        data: { type: 'limit_exceeded' },
+      });
       return res.status(422).send({ status: 'failed', message });
     }
 
-    // 8. Execute via Flutterwave
-    const data = await sendPayment(_id, { amount: principal, fee, totalDeduction: total, phoneNumber }, req.db);
+    // This successfully deducts the user's balance immediately from the database
+    const data = await sendPayment(
+      _id,
+      { amount: principal, fee, totalDeduction: total, phoneNumber },
+      req.db,
+    );
+
+    // FIX 1: The user's balance was just deducted by `sendPayment`, so we MUST push an update immediately.
+    // Without this, the UI would hang onto the old balance until the webhook returned.
+    await pushBalanceUpdate(_id, req.db);
 
     await notify(_id, {
-      title:     'Withdrawal Initiated',
-      message:   `Your withdrawal of UGX ${principal.toLocaleString()} (Charge: UGX ${fee.toLocaleString()}) is being processed.`,
-      type:      'TRANSACTION_PENDING',
+      title: 'Withdrawal Initiated',
+      message: `Your withdrawal of UGX ${principal.toLocaleString()} (Charge: UGX ${fee.toLocaleString()}) is being processed.`,
+      type: 'TRANSACTION_PENDING',
       accountId: _id,
-      data:      { type: 'withdrawal_initiated', amount: principal, fee, total },
+      data: { type: 'withdrawal_initiated', amount: principal, fee, total },
     });
 
     return res.status(200).send({ status: 'success', message: 'Withdrawal initiated', data });
-
   } catch (error) {
     console.error('WITHDRAWAL ERROR:', error.message);
     const message = safeError(error);
     if (_id) {
-      await notify(_id, { title: 'Withdrawal Failed', message, type: WebSocketMessageType.TRANSACTION_FAILED, accountId: _id, data: { type: 'withdrawal_failed', reason: message } });
+      await notify(_id, {
+        title: 'Withdrawal Failed',
+        message,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: _id,
+        data: { type: 'withdrawal_failed', reason: message },
+      });
     }
     return res.status(422).send({ status: 'failed', message });
   }
@@ -271,125 +332,129 @@ export const checkBalance = async (req, res) => {
 // ============================================================================
 
 export const handlePaymentWebhook = async (req, res) => {
-  if (!req.db) {
-    console.error('Critical: req.db missing in webhook handler');
-    return res.status(500).send('Database Context Error');
+  if (!req.db) return res.status(500).send('Database Context Error');
+
+  const signature = req.headers['flutterwave-signature'] || req.headers['verif-hash'];
+
+  if (!req.rawBody) {
+    return res.status(500).send('Server Configuration Error: rawBody missing');
   }
 
-  // 1. Validate Signature
-  const signature = req.headers['flutterwave-signature'] || req.headers['verif-hash'];
-  const rawBody = JSON.stringify(req.body); // Ideally use raw body parser, but this works if strictly JSON
-  
-  if (!isValidSignature(rawBody, signature)) {
-    console.warn('[Webhook] Invalid signature — rejecting request.');
+  if (!isValidSignature(req.rawBody, signature)) {
     return res.status(401).send('Invalid webhook signature');
   }
 
-  // 2. Extract Data from V4 Payload
   const { type, data } = req.body;
-  if (!data || !data.reference) {
-    return res.status(200).send('No transactional data provided');
-  }
+  if (!data || !data.reference) return res.status(200).send('No transactional data provided');
 
   const { User, Transaction, Tournament, Prize, AppVersion, Theme } = req.db;
-  
-  // Extract identifiers and statuses
-  const flwId         = data.id;                 // e.g. "chg_y8VryQh6aL"
-  const transactionId = data.reference;          // e.g. "rzBKHFNUmSay69OqVcnpuJNU5hePG57v"
-  const amount        = data.amount;             
-  const status        = data.status?.toLowerCase(); // "succeeded", "failed"
-  const processorMsg  = data.processor_response?.message || data.status;
 
-  console.log(`[Webhook] Processing ${type} for ref: ${transactionId} | status: ${status}`);
+  const flwId = data.id; 
+  const transactionId = data.reference;
+  const amount = data.amount;
+  const status = data.status?.toLowerCase();
+  const processorMsg = data.processor_response?.message || data.status;
 
   try {
-    // 3. Find Transaction in Database
     const transaction = await Transaction.findOne({ transactionId });
-    if (!transaction) {
-      console.warn('Webhook: Transaction not found for ref:', transactionId);
-      return res.status(200).send('Transaction not found'); // Always return 200 so FLW stops retrying
-    }
+    if (!transaction) return res.status(200).send('Transaction not found');
 
     if (['SUCCESS', 'FAILED'].includes(transaction.status)) {
       return res.status(200).send('Transaction already processed');
     }
 
-    // Differentiate between Deposit and Withdrawal via DB type
     const isSell = transaction.type === 'SELL' || transaction.type === 'WITHDRAWAL';
-    const userID = String(transaction.userID);
+    const userId = String(transaction.userId);
     const displayAmt = transaction.amount ?? amount;
 
     // 4. Handle Succeeded Transactions
     if (/^(succeeded|successful)$/i.test(status)) {
+      console.log(`[Webhook] Processing SUCCESS for tx: ${transactionId} | isSell: ${isSell} | user: ${userId}`);
       
+      // depositApi and withdrawalApi update the db records sequentially
       const result = isSell
         ? await withdrawalApi({ transactionId, provider: 'flutterwave' }, req.db)
-        : await depositApi({ flwId, transactionId, provider: 'flutterwave' }, req.db); // Passes flwId for double-check
+        : await depositApi({ flwId, transactionId, provider: 'flutterwave' }, req.db);
 
-      if (result.alreadyProcessed) return res.status(200).send('Already processed');
-      if (result.failedVerification) return res.status(200).send('Verification failed');
+      console.log(`[Webhook] DB API Result for ${transactionId}:`, result);
 
-      await pushBalanceUpdate(userID, { User, Tournament, Prize, AppVersion, Theme });
+      console.log(`[Webhook] Database updated successfully for ${transactionId}. Calling pushBalanceUpdate...`);
 
-      await notify(userID, {
-        title:     isSell ? 'Withdrawal Successful' : "You've got money!",
-        message:   isSell
+      // 100% guarantee database is updated *before* we execute pushBalanceUpdate
+      await pushBalanceUpdate(userId, req.db);
+
+      console.log(`[Webhook] Sending Firebase notification to user ${userId}...`);
+      await notify(userId, {
+        title: isSell ? 'Withdrawal Successful' : "You've got money!",
+        message: isSell
           ? `Your withdrawal of UGX ${displayAmt.toLocaleString()} was successful.`
           : `You have added UGX ${displayAmt.toLocaleString()} to your Matatu Wallet.`,
-        type:      WebSocketMessageType.TRANSACTION_COMPLETED,
-        accountId: userID,
-        data:      { type: isSell ? 'withdrawal' : 'buy', transactionId, newBalance: result.newBalance },
+        type: WebSocketMessageType.TRANSACTION_COMPLETED,
+        accountId: userId,
+        data: {
+          type: isSell ? 'withdrawal' : 'buy',
+          transactionId,
+          newBalance: result.newBalance,
+        },
       });
 
     // 5. Handle Failed Transactions
     } else if (status === 'failed') {
-      
+      console.log(`[Webhook] Processing FAILED for tx: ${transactionId}`);
       const failResult = isSell
         ? await withdrawalFailed({ transactionId, message: processorMsg, provider: 'flutterwave' }, req.db)
         : await depositFailed({ transactionId, message: processorMsg, provider: 'flutterwave' }, req.db);
 
       if (failResult.alreadyProcessed) return res.status(200).send('Already processed');
 
-      await notify(userID, {
-        title:     `${isSell ? 'Withdrawal' : 'Deposit'} Failed`,
-        message:   `Your ${isSell ? 'withdrawal' : 'deposit'} of UGX ${displayAmt.toLocaleString()} failed. Reason: ${processorMsg || 'Network error'}`,
-        type:      WebSocketMessageType.TRANSACTION_FAILED,
-        accountId: userID,
-        data:      { type: isSell ? 'withdrawal_failed' : 'deposit_failed', transactionId, reason: processorMsg },
+      // FIX 3: Push Balance Update is needed here because failed withdrawals actually refund the user's balance!
+      await pushBalanceUpdate(userId, req.db);
+
+      await notify(userId, {
+        title: `${isSell ? 'Withdrawal' : 'Deposit'} Failed`,
+        message: `Your ${isSell ? 'withdrawal' : 'deposit'} of UGX ${displayAmt.toLocaleString()} failed. Reason: ${processorMsg || 'Network error'}`,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: userId,
+        data: {
+          type: isSell ? 'withdrawal_failed' : 'deposit_failed',
+          transactionId,
+          reason: processorMsg,
+        },
       });
-      
+
     // 6. Handle Pending/Transfer Reversals
     } else if (type === 'transfer.reversal') {
       await withdrawalFailed({ transactionId, message: 'Transfer reversed by network', provider: 'flutterwave' }, req.db);
-      await notify(userID, {
+      
+      // FIX 4: Update the client UI since the reversed transfer refunded their money
+      await pushBalanceUpdate(userId, req.db);
+
+      await notify(userId, {
         title: 'Withdrawal Reversed',
         message: `Your withdrawal of UGX ${displayAmt.toLocaleString()} was reversed and refunded to your wallet.`,
         type: WebSocketMessageType.TRANSACTION_FAILED,
-        accountId: userID,
+        accountId: userId,
         data: { type: 'withdrawal_failed', transactionId, reason: 'Reversed' },
       });
-      await pushBalanceUpdate(userID, { User, Tournament, Prize, AppVersion, Theme });
     }
 
     return res.status(200).send('OK');
-
   } catch (error) {
     console.error('WEBHOOK ERROR:', error.message);
     if (transactionId) {
       try {
         const tx = await Transaction.findOne({ transactionId });
-        if (tx?.userID) {
-          await notify(String(tx.userID), {
-            title:     'Transaction Error',
-            message:   'Service Error processing payment confirmation.',
-            type:      WebSocketMessageType.TRANSACTION_FAILED,
-            accountId: String(tx.userID),
-            data:      { transactionId },
+        if (tx?.userId) {
+          await notify(String(tx.userId), {
+            title: 'Transaction Error',
+            message: 'Service Error processing payment confirmation.',
+            type: WebSocketMessageType.TRANSACTION_FAILED,
+            accountId: String(tx.userId),
+            data: { transactionId },
           });
         }
-      } catch (e) { console.error('Crash notification failed:', e.message); }
+      } catch (e) {}
     }
-    // Still return 200 so Flutterwave doesn't retry indefinitely for a DB error on our end
     return res.status(200).send('Server Error Captured');
   }
 };

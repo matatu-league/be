@@ -37,7 +37,7 @@ export const depositApi = async (
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
       return {
         ...transaction.toObject(),
-        userID: transaction.userID,
+        userId: transaction.userId,
         alreadyProcessed: true,
       };
     }
@@ -70,14 +70,14 @@ export const depositApi = async (
     if (!updatedTransaction) {
       return {
         ...transaction.toObject(),
-        userID: transaction.userID,
+        userId: transaction.userId,
         alreadyProcessed: true,
       };
     }
 
     // Regular deposit - update balance and points
     const user = await User.findOneAndUpdate(
-      { _id: transaction.userID },
+      { _id: transaction.userId },
       {
         $inc: {
           balance: amount,
@@ -92,7 +92,7 @@ export const depositApi = async (
     }
     return {
       ...updatedTransaction.toObject(),
-      userID: updatedTransaction.userID,
+      userId: updatedTransaction.userId,
       newBalance: user.balance,
       pointsEarned: points,
     };
@@ -127,7 +127,7 @@ export const depositFailed = async (
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
       return {
         ...transaction.toObject(),
-        userID: transaction.userID,
+        userId: transaction.userId,
         alreadyProcessed: true,
       };
     }
@@ -146,14 +146,14 @@ export const depositFailed = async (
     if (!updatedTransaction) {
       return {
         ...transaction.toObject(),
-        userID: transaction.userID,
+        userId: transaction.userId,
         alreadyProcessed: true,
       };
     }
 
     return {
       ...updatedTransaction.toObject(),
-      userID: updatedTransaction.userID,
+      userId: updatedTransaction.userId,
     };
   } catch (error) {
     console.error('Transaction failure update error:', error);
@@ -192,13 +192,13 @@ export const withdrawalApi = async (
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
       return {
         ...transaction.toObject(),
-        userID: transaction.userID,
+        userId: transaction.userId,
         alreadyProcessed: true,
       };
     }
 
     // Verify user has sufficient balance
-    const user = await User.findOne({ _id: transaction.userID });
+    const user = await User.findOne({ _id: transaction.userId });
 
     if (!user) {
       throw new Error('User not found');
@@ -228,7 +228,7 @@ export const withdrawalApi = async (
     if (!updatedTransaction) {
       return {
         ...transaction.toObject(),
-        userID: transaction.userID,
+        userId: transaction.userId,
         alreadyProcessed: true,
       };
     }
@@ -236,14 +236,14 @@ export const withdrawalApi = async (
     // Note: Balance deduction should happen at withdrawal request time, not here
     // Uncomment below if balance should be deducted at SUCCESS confirmation
     // const updatedUser = await User.findOneAndUpdate(
-    //   { _id: transaction.userID },
+    //   { _id: transaction.userId },
     //   { $inc: { balance: -amount } },
     //   { new: true },
     // );
 
     return {
       ...updatedTransaction.toObject(),
-      userID: updatedTransaction.userID,
+      userId: updatedTransaction.userId,
       // newBalance: updatedUser.balance,
     };
   } catch (error) {
@@ -288,7 +288,7 @@ export const withdrawalFailed = async (
     if (transaction.status === 'SUCCESS' || transaction.status === 'FAILED') {
       return {
         ...transaction.toObject(),
-        userID: transaction.userID,
+        userId: transaction.userId,
         alreadyProcessed: true,
       };
     }
@@ -307,21 +307,21 @@ export const withdrawalFailed = async (
     if (!updatedTransaction) {
       return {
         ...transaction.toObject(),
-        userID: transaction.userID,
+        userId: transaction.userId,
         alreadyProcessed: true,
       };
     }
     // Optional: Refund logic if balance was already deducted
     // if (transaction.balanceDeducted) {
     //   await User.findOneAndUpdate(
-    //     { _id: transaction.userID },
+    //     { _id: transaction.userId },
     //     { $inc: { balance: transaction.amount } }
     //   );
     // }
 
     return {
       ...updatedTransaction.toObject(),
-      userID: updatedTransaction.userID,
+      userId: updatedTransaction.userId,
     };
   } catch (error) {
     console.error('Withdrawal failure update error:', error);
