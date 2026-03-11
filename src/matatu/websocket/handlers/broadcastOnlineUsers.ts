@@ -113,7 +113,7 @@ const performBroadcast = () => {
       try {
         // ✅ 1. Determine how many games the RECEIVING client has played
         // Checking both 'gamesPlayed' and 'gamePlayed' for safety
-        console.log('Client data:', client);
+        // console.log('Client data:', client);
         
         const gamesPlayedCount = client.gamesPlayed ?? client.gamePlayed ?? 0;
 
@@ -130,7 +130,7 @@ const performBroadcast = () => {
           data: personalizedUserList,
         };
 
-        console.log('======', personalizedUserList);
+        // console.log('======', personalizedUserList);
         
 
         sendToClient({

@@ -4,7 +4,7 @@ const transactionSchema = new mongoose.Schema(
   {
     transactionId: { type: String, required: true, unique: true },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Normalized to ObjectId if possible
-    msisdn: { type: String, required: true, index: true }, // Added index for fast history lookups
+    msisdn: { type: String, required: true  }, // Added index for fast history lookups
     amount: { type: Number, required: true },
     currency: { type: String, default: 'UGX' },
     provider: { type: String },

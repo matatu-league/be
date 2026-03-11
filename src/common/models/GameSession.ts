@@ -12,7 +12,7 @@ interface GameSessionDoc extends Document {
 
 const GameSessionSchema = new Schema<GameSessionDoc>(
   {
-    gameId: { type: String, unique: true, index: true, required: true },
+    gameId: { type: String, unique: true, required: true },
     gameState: { type: String, required: true }, 
   },
   { timestamps: { createdAt: true, updatedAt: true } },

@@ -39,7 +39,6 @@ const tournamentSchema = new mongoose.Schema(
       type: String,
       unique: true,
       sparse: true,
-      index: true,
       uppercase: true,
     },
     // REFACTORED: Levels is now a list of objects
