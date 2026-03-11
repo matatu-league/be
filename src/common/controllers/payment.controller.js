@@ -86,6 +86,10 @@ export const processDeposit = async (req, res) => {
   try {
     const { _id, amount, phoneNumber } = req.body;
 
+    if (amount > 10000) {
+      return res.status(422).send({ status: 422, error: 'Maximum deposit amount is 10,000' });
+    }
+
     let targetPhoneNumber = phoneNumber;
     if (!targetPhoneNumber && _id) {
       const userDoc = await User.findById(_id);
