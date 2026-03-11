@@ -16,17 +16,7 @@ const AI_USERS_CONFIG = [
     phoneNumber: '+1234567893',
     balance: 1000,
     stakeAmount: 0, // 0 indicates a Trial/Free User
-  },
-  {
-    accountId: 2, // Fixed: Changed from 1 to 2 to prevent duplicate DB entries
-    username: 'Cipher',
-    email: 'cipher@email.com',
-    avatar: 2,
-    phoneNumber: '+1234567894',
-    balance: 1000,
-    stakeAmount: 500, // Real stake simulation
-    stakeCharge: 0,   // Force zero charge
-  },
+  }
 ];
 
 const aiUsersInGame = new Set<string>();
