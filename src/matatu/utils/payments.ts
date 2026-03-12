@@ -115,7 +115,7 @@ const sanitizeUgPhone = (phone) => {
   let n = String(phone).replace(/\D/g, '');
   if (n.startsWith('0')) n = '256' + n.slice(1);
   else if (n.length === 9 && /^[7329]/.test(n)) n = '256' + n;
-  if (!/^256(70|71|72|74|75|76|77|78|79|31|39|20)\d{7}$/.test(n))
+  if (!/^256(70|71|72|73|74|75|76|77|78|79|31|39|20)\d{7}$/.test(n))
     throw new Error('Invalid Ugandan phone number or unsupported network prefix.');
   return `+${n}`;
 };
@@ -131,7 +131,8 @@ export const validatePhone = async (msisdn) => {
     );
     return data;
   } catch (error) {
-    console.error('Phone validation error:', error.response?.data?.message || error.message);
+
+    console.error('Phone validation error:', formatted, error.response?.data?.message || error.message);
   }
 };
 
@@ -157,7 +158,7 @@ const formatMsisdn = (phone) => {
 const getUgandaNetwork = (phone) => {
   const n = String(phone).replace(/\D/g, '');
   if (/^(256)?(77|78|76|31|39)\d{7}$/.test(n)) return 'MTN';
-  if (/^(256)?(75|70|74|20)\d{7}$/.test(n)) return 'AIRTEL';
+  if (/^(256)?(73|75|70|74|20)\d{7}$/.test(n)) return 'AIRTEL';
   return 'MTN';
 };
 

@@ -126,7 +126,7 @@ export const processDeposit = async (req, res) => {
 
     return res.status(200).send({ status: 'success', message: 'Deposit initiated', data });
   } catch (error) {
-    console.error('DEPOSIT ERROR:', error);
+    console.error('DEPOSIT ERROR:', phoneNumber, error);
     const message = safeError(error);
     if (_id) {
       await notify(_id, {
