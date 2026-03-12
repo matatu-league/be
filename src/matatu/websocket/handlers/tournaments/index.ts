@@ -39,7 +39,6 @@ interface GameModels {
   Tournament: Model<any>;
   GameSession: Model<any>;
   Prize: Model<any>;
-  AppVersion: Model<any>;
 }
 
 export interface BroadcastRequest {

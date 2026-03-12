@@ -107,13 +107,6 @@ interface TransactionPayload {
   [key: string]: any;
 }
 
-interface AppUpdateParams {
-  version: string;
-  releaseNotes?: string;
-  isForced?: boolean;
-  platform?: 'ios' | 'android' | 'both';
-}
-
 interface BulkNotificationResult {
   totalUsers: number;
   sent: number;
@@ -374,27 +367,6 @@ const sendTransactionNotification = async (userId: string, payload: TransactionP
   }
 };
 
-const sendAppUpdateNotification = async ({ version, releaseNotes = 'Bug fixes.', isForced = false }: AppUpdateParams, UserModel: Model<any>): Promise<BulkNotificationResult> => {
-  const users = await UserModel.find({ isAI: { $ne: true } }).select('_id');
-  const userIds = users.map((u: any) => u._id.toString());
-  
-  if (userIds.length === 0) return { totalUsers: 0, sent: 0 };
-  
-  const BATCH_SIZE = 2000;
-  let sentCount = 0;
-  
-  for (let i = 0; i < userIds.length; i += BATCH_SIZE) {
-    const result = await sendPushNotification({
-      userIds: userIds.slice(i, i + BATCH_SIZE),
-      type: 'APP_UPDATE',
-      title: isForced ? '🚨 Update Required' : '🎉 New Version!',
-      body: `Version ${version} is available.`,
-      data: { version, isForced: isForced.toString() }
-    });
-    if (result.success) sentCount += BATCH_SIZE;
-  }
-  return { totalUsers: userIds.length, sent: sentCount };
-};
 
 const sendDailyBonusReminder = async (userIds: string[], messageType: 'morning' | 'afternoon' | 'evening'): Promise<NotificationResult> => {
   if (!userIds || userIds.length === 0) return { success: false, error: 'No users' };
@@ -441,6 +413,5 @@ export {
   sendGameLostTimeoutNotification,
   sendTransactionNotification,
   sendCongratulatoryNotifications,
-  sendAppUpdateNotification,
   sendDailyBonusReminder
 };

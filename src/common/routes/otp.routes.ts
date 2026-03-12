@@ -176,7 +176,7 @@ const getUserData = async (user, deviceId, models) => {
 router.post('/send', async (req, res) => {
   if (!req.db)
     return res.status(500).json({ success: false, message: 'DB Context Missing' });
-  const { User, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db;
+  const { User, Tournament, Prize, Theme, BlockedName } = req.db;
 
   try {
     const { phoneNumber, deviceId, isUpdate } = req.body;
@@ -225,7 +225,7 @@ router.post('/send', async (req, res) => {
                     requestingUser.phoneNumber = normalizedPhone;
                     await requestingUser.save();
 
-                    const userData = await getUserData(requestingUser, deviceId, { User, Tournament, Prize, Theme, AppVersion });
+                    const userData = await getUserData(requestingUser, deviceId, { User, Tournament, Prize, Theme  });
                     
                     return res.status(200).json({
                         success: true,
@@ -249,7 +249,7 @@ router.post('/send', async (req, res) => {
       const existingDeviceUser = await User.findOne({ deviceId });
 
       if (existingDeviceUser && existingDeviceUser.phoneNumber !== normalizedPhone) {
-        const boundUserData = await getUserData(existingDeviceUser, deviceId, { User, Tournament, Prize, AppVersion, Theme });
+        const boundUserData = await getUserData(existingDeviceUser, deviceId, { User, Tournament, Prize, Theme });
 
         return res.status(200).json({
           success: true,
@@ -269,7 +269,7 @@ router.post('/send', async (req, res) => {
       try {
         const user = await ensureUserExists(normalizedPhone, deviceId, User, BlockedName);
         const bonusResult = await checkAndClaimBonus(user);
-        const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme, AppVersion });
+        const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme });
 
         return res.status(200).json({
           success: true,
@@ -322,7 +322,7 @@ router.post('/send', async (req, res) => {
         // Auto-create and login directly instead of asking for confirmation
         const user = await ensureUserExists(normalizedPhone, deviceId, User, BlockedName);
         const bonusResult = await checkAndClaimBonus(user);
-        const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme, AppVersion });
+        const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme });
 
         return res.status(200).json({
           success: true,
@@ -352,7 +352,7 @@ router.post('/send', async (req, res) => {
 /*
 router.post('/confirm', async (req, res) => {
   if (!req.db) return res.status(500).json({ success: false, message: 'DB Context Missing' });
-  const { User, Otp, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db;
+  const { User, Otp, Tournament, Prize, Theme, BlockedName } = req.db;
 
   try {
     const { phoneNumber, deviceId, isUpdate } = req.body;
@@ -384,7 +384,7 @@ router.post('/confirm', async (req, res) => {
         try {
             const user = await ensureUserExists(normalizedPhone, deviceId, User, BlockedName);
             const bonusResult = await checkAndClaimBonus(user);
-            const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme, AppVersion });
+            const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme,  });
 
             return res.status(200).json({
               success: true,
@@ -413,7 +413,7 @@ router.post('/confirm', async (req, res) => {
 router.post('/verify', checkBlockStatus, async (req, res) => {
   if (!req.db)
     return res.status(500).json({ success: false, message: 'DB Context Missing' });
-  const { User, Otp, Tournament, Prize, AppVersion, Theme, BlockedName } = req.db;
+  const { User, Otp, Tournament, Prize, Theme, BlockedName } = req.db;
 
   try {
     const { phoneNumber, code, deviceId } = req.body;
@@ -461,7 +461,7 @@ router.post('/verify', checkBlockStatus, async (req, res) => {
       }
 
       const bonusResult = await checkAndClaimBonus(user);
-      const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme, AppVersion });
+      const userData = await getUserData(user, deviceId, { User, Tournament, Prize, Theme });
 
       return res.status(200).json({
         success: true,

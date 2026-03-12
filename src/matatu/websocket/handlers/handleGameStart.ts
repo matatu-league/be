@@ -1,9 +1,11 @@
+//@ts-ignore
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import { encryptJSON } from '../../utils';
 import { gameStates } from '../state';
 import { WsProps } from '../types';
 import { broadcastToGame } from '../wsUtil';
 import { createGameSession } from '@common/models/GameSession';
+import { isGcsTfliteModelOptions } from 'firebase-admin/lib/machine-learning/machine-learning-api-client';
 
 // 1. Import your createGameSession helper (adjust the path as needed)
 // import { createGameSession } from '../../db/gameSessions'; 

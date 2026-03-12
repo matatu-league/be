@@ -396,7 +396,7 @@ export const endGame = async ({
     return;
   }
 
-  const { User, Tournament, GameSession, Prize, AppVersion } = db;
+  const { User, Tournament, GameSession, Prize } = db;
 
   const pendingRequestId = gameState.pendingRequestId;
   gameState.actions = [];

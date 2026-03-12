@@ -337,7 +337,6 @@ export const handleMatatuWS = async (
 
         let _id = url.searchParams.get('_id');
         const deviceId = url.searchParams.get('deviceId');
-        const appVersion = url.searchParams.get('v');
         const country = url.searchParams.get('country') || 'UG';
 
         const { User } = ws.db;
@@ -413,7 +412,6 @@ export const handleMatatuWS = async (
             data: {
               _id,
               deviceId: deviceId || '',
-              appVersion: appVersion || '',
               country: country,
             },
           });

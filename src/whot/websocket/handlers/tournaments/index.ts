@@ -28,7 +28,6 @@ interface GameModels {
   Tournament: Model<any>;
   GameSession: Model<any>;
   Prize: Model<any>;
-  AppVersion: Model<any>;
 }
 
 interface BroadcastRequest {
@@ -610,8 +609,8 @@ async function sendTournamentRequestsToAll(
  */
 export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   if (!ws.db) return sendError(ws, "Internal Error: Database context missing");
-  const { User, Tournament, Prize, AppVersion, GameSession } = ws.db;
-  const models = { User, Tournament, Prize, AppVersion, GameSession };
+  const { User, Tournament, Prize, GameSession } = ws.db;
+  const models = { User, Tournament, Prize, GameSession };
 
   const { tournamentId, level, opponent } = data;
   const userId = ws._id;

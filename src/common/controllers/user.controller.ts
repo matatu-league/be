@@ -777,7 +777,7 @@ export const getUser = async (req, res) => {
     return res.status(500).json({ message: "Internal Server Error: DB Context missing" });
   }
 
-  const { User, Tournament, Prize, AppVersion, Theme } = req.db; 
+  const { User, Tournament, Prize, Theme } = req.db; 
 
   try {
     const deviceId = req.headers['x-device-id'] as string || null;
@@ -823,7 +823,7 @@ export const getUser = async (req, res) => {
     const user = await handleNearbyPlayers(
       id, 
       deviceId, 
-      { User, Tournament, Prize, AppVersion, Theme }
+      { User, Tournament, Prize, Theme }
     );
     
     if (!user) return res.status(404).json({ message: 'User not found after processing' });

@@ -35,12 +35,12 @@ const notify = (userId, payload) =>
 
 const pushBalanceUpdate = async (userId, dbModels) => {
   try {
-    const { User, Tournament, Prize, AppVersion, Theme } = dbModels;
+    const { User, Tournament, Prize, Theme } = dbModels;
     // handleNearbyPlayers queries the DB directly, guaranteeing it pulls the LATEST balance
     const userData = await handleNearbyPlayers(
       userId,
       null,
-      { User, Tournament, Prize, AppVersion, Theme },
+      { User, Tournament, Prize, Theme },
       DataScope.BALANCE,
     );
 
@@ -387,7 +387,7 @@ export const handlePaymentWebhook = async (req, res) => {
   }
 
   // 2. Locate Transaction
-  const { User, Transaction, Tournament, Prize, AppVersion, Theme } = req.db;
+  const { User, Transaction, Tournament, Prize, Theme } = req.db;
 
   try {
     const transaction = await Transaction.findOne({ transactionId });

@@ -18,7 +18,6 @@ interface AuthRequest extends Request {
     Theme: Model<any>;
     Tournament: Model<any>; // Needed for handleNearbyPlayers
     Prize: Model<any>;      // Needed for handleNearbyPlayers
-    AppVersion: Model<any>; // Needed for handleNearbyPlayers
   };
 }
 

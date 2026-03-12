@@ -19,7 +19,6 @@ interface GameModels {
   Tournament: Model<any>;
   Prize: Model<any>;
   Theme: Model<any>;
-  AppVersion?: Model<any>;
 }
 
 // -----------------------------------------------------------
@@ -27,7 +26,6 @@ interface GameModels {
 // -----------------------------------------------------------
 let globalCache = {
   prizes: null,
-  appVersion: null,
   publicTournamentId: null,
   themes: null,
   lastUpdated: 0,
@@ -38,8 +36,7 @@ const CACHE_TTL = 60 * 1000; // 1 minute
 async function getCachedGlobalData(
   Tournament: Model<any>,
   Prize: Model<any>,
-  Theme: Model<any>,
-  AppVersion?: Model<any>
+  Theme: Model<any>
 ) {
   const now = Date.now();
   
@@ -47,16 +44,14 @@ async function getCachedGlobalData(
     return globalCache;
   }
 
-  const [prizes, version, publicTourn, themes] = await Promise.all([
+  const [prizes, publicTourn, themes] = await Promise.all([
     Prize.find({}).lean(),
-    AppVersion ? AppVersion.findOne({ isActive: true }).sort({ createdAt: -1 }).lean() : null,
     Tournament.findOne({ name: 'Global Championship', type: 'public', status: 'active' }).lean(),
     Theme.find({}).lean()
   ]);
 
   globalCache = {
     prizes,
-    appVersion: version,
     publicTournamentId: publicTourn,
     themes,
     lastUpdated: now,
@@ -220,7 +215,7 @@ export const handleNearbyPlayers = async (
   models: GameModels,
   scope: DataScope = DataScope.DEFAULT
 ) => {
-  const { User, Tournament, Prize, AppVersion, Theme } = models;
+  const { User, Tournament, Prize, Theme } = models;
 
   try {
     const roundPoints = (p: number) => (p % 1 < 0.5 ? Math.floor(p) : Math.floor(p) + 1);
@@ -300,8 +295,8 @@ export const handleNearbyPlayers = async (
     // ---------------------------------------------------------
 
     // 4. Global Data
-    const globalData = await getCachedGlobalData(Tournament, Prize, Theme, AppVersion);
-    const { prizes: allPrizes, appVersion: latestAppVersion, themes: allThemes } = globalData;
+    const globalData = await getCachedGlobalData(Tournament, Prize, Theme);
+    const { prizes: allPrizes, themes: allThemes } = globalData;
 
     // ---------------------------------------------------------
     // 🧱 DATA CONSTRUCTION HELPERS
@@ -466,7 +461,6 @@ export const handleNearbyPlayers = async (
                 gamesWon: userWithTournament.gamesWon,
                 gamesLost: userWithTournament.gamesLost,
                 deviceId: userWithTournament.deviceId,
-                appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
                 tournaments: getUserTournaments(userWithTournament),
                 myBattle: myBattle || null,
                 payments: getPayments(true),

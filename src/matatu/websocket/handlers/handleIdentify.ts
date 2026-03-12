@@ -105,7 +105,7 @@ export const handleIdentify = async ({
     return;
   }
 
-  const { User, Tournament, Prize, AppVersion, Theme } = ws.db;
+  const { User, Tournament, Prize, Theme } = ws.db;
 
   try {
     // 1. Fetch User Data First (Required for all paths)
@@ -113,7 +113,7 @@ export const handleIdentify = async ({
     const user = await handleNearbyPlayers(
       _id,
       null,
-      { User, Tournament, Prize, AppVersion, Theme }
+      { User, Tournament, Prize, Theme }
     );
 
     if (!user) {
@@ -262,7 +262,7 @@ export const handleIdentify = async ({
       ws._id = _id;
 
       // ✅ Re-fetch user data with models to include in response
-      const userData = await handleNearbyPlayers(_id, null, { User, Tournament, Prize, AppVersion, Theme });
+      const userData = await handleNearbyPlayers(_id, null, { User, Tournament, Prize, Theme });
 
       const responseData = {
         user: userData,

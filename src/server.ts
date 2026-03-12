@@ -22,7 +22,6 @@ import '@common/models/User';
 import '@common/models/Prize';
 import '@common/models/Tournament';
 import '@common/models/AccountCounter';
-import '@common/models/VersionHistory';
 import '@common/models/Transaction';
 import '@common/models/Otp';
 import '@common/models/Theme';
@@ -64,7 +63,6 @@ const registerModels = (conn) => {
   const PrizeSchema = mongoose.model('Prize').schema;
   const TournamentSchema = mongoose.model('Tournament').schema;
   const AccountCounterSchema = mongoose.model('AccountCounter').schema;
-  const AppVersionSchema = mongoose.model('AppVersion').schema; 
   const TransactionSchema = mongoose.model('Transaction').schema; 
   const OtpSchema = mongoose.model('Otp').schema; 
   const ThemeSchema = mongoose.model('Theme').schema; 
@@ -78,7 +76,6 @@ const registerModels = (conn) => {
     Tournament: conn.model('Tournament', TournamentSchema),
     AccountCounter: conn.model('AccountCounter', AccountCounterSchema),
     GameSession: conn.model('GameSession', GameSessionSchema),
-    AppVersion: conn.model('AppVersion', AppVersionSchema), 
     Transaction: conn.model('Transaction', TransactionSchema), 
     Otp: conn.model('Otp', OtpSchema),
     Theme: conn.model('Theme', ThemeSchema),

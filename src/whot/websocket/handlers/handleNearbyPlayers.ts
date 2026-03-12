@@ -7,7 +7,6 @@ interface GameModels {
   User: Model<any>;
   Tournament: Model<any>;
   Prize: Model<any>;
-  AppVersion?: Model<any>;
 }
 
 // -----------------------------------------------------------
@@ -17,14 +16,13 @@ interface GameModels {
 // TTL: 60 seconds
 let globalCache = {
   prizes: null,
-  appVersion: null,
   publicTournamentId: null,
   lastUpdated: 0,
 };
 
 const CACHE_TTL = 60 * 1000; // 1 minute
 
-async function getCachedGlobalData(Tournament: Model<any>, Prize: Model<any>, AppVersion?: Model<any>) {
+async function getCachedGlobalData(Tournament: Model<any>, Prize: Model<any> {
   const now = Date.now();
   
   // If cache is fresh, return it
@@ -33,16 +31,14 @@ async function getCachedGlobalData(Tournament: Model<any>, Prize: Model<any>, Ap
   }
 
   // Otherwise, fetch in parallel
-  const [prizes, version, publicTourn] = await Promise.all([
+  const [prizes, publicTourn] = await Promise.all([
     Prize.find({}).lean(),
-    AppVersion ? AppVersion.findOne({ isActive: true }).sort({ createdAt: -1 }).lean() : null,
     Tournament.findOne({ type: 'public', status: 'active' }).select('_id').lean()
   ]);
 
   // Update cache
   globalCache = {
     prizes,
-    appVersion: version,
     publicTournamentId: publicTourn, // Store the whole doc or just ID if needed later
     lastUpdated: now,
   };
@@ -219,7 +215,7 @@ export const handleNearbyPlayers = async (
   deviceId: string | null = null,
   models: GameModels 
 ) => {
-  const { User, Tournament, Prize, AppVersion, Theme } = models;
+  const { User, Tournament, Prize,  Theme } = models;
 
   try {
     const roundPoints = (p: number) => (p % 1 < 0.5 ? Math.floor(p) : Math.floor(p) + 1);
@@ -308,7 +304,7 @@ export const handleNearbyPlayers = async (
       .lean();
 
     // E. Global Cache (Prizes, Version)
-    const cachePromise = getCachedGlobalData(Tournament, Prize, AppVersion, Theme);
+    const cachePromise = getCachedGlobalData(Tournament, Prize, Theme);
 
     // 🔥 EXECUTE ALL IN PARALLEL
     const [
@@ -316,7 +312,7 @@ export const handleNearbyPlayers = async (
       playerAbove,
       playerBelow,
       myBattleDoc,
-      { prizes: allPrizes, appVersion: latestAppVersion }
+      { prizes: allPrizes }
     ] = await Promise.all([
       rankQuery,
       aboveQuery,
@@ -439,7 +435,6 @@ export const handleNearbyPlayers = async (
       rank: nearby,
       position: myPosition,
       deviceId: userWithTournament.deviceId,
-      appVersion: latestAppVersion ? latestAppVersion.version : '1.0.0',
       tournaments,
       myBattle: myBattle || null,
       payments,
