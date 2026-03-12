@@ -35,10 +35,6 @@ import { resetWeeklyRankings } from '@matatu/websocket/handlers/rankingHandlers'
 import { registerClient as registerMatatu } from '@matatu/websocket/wsUtil';
 import { broadcastOnlineUsers as broadcastMatatu } from '@matatu/websocket/handlers/broadcastOnlineUsers';
 
-import { handleWhotWS } from '@whot/websocket/wsHandler';
-import { registerClient as registerWhot } from '@whot/websocket/wsUtil';
-import { broadcastOnlineUsers as broadcastWhot } from '@whot/websocket/handlers/broadcastOnlineUsers';
-
 // --- SHARED AI & SESSION UTILS ---
 import { createAIUsers } from '@common/models/aiUsers';
 import { ensurePublicTournament, ensureTrialBattle } from '@common/controllers/user.controller';
@@ -55,7 +51,6 @@ const server = createServer(app);
 
 // --- SETUP DATABASES ---
 const matatuConn = mongoose.createConnection(process.env.MATATU_DB_URI || 'mongodb://localhost:27017/matatu');
-const whotConn = mongoose.createConnection(process.env.WHOT_DB_URI || 'mongodb://localhost:27017/whot');
 
 // --- MODEL REGISTRATION ---
 const registerModels = (conn) => {
@@ -81,34 +76,22 @@ const registerModels = (conn) => {
     Theme: conn.model('Theme', ThemeSchema),
     BlockedName: conn.model('BlockedName', BlockedNameSchema),
     SmsLog: conn.model('SmsLog', SmsLogSchema),
-    GameSession: conn.model('GameSession', GameSessionSchema),
   };
 };
 
 const matatuModels = registerModels(matatuConn);
-const whotModels = registerModels(whotConn);
 
 // --- MIDDLEWARE ---
-// Set game context dynamically via HTTP Host or Path
-const setGameContext = (defaultGame) => (req, res, next) => {
-  const host = req.hostname || '';
-  let gameType = defaultGame;
-
-  if (host.includes('whot') || (process.env.WHOT_DOMAIN && host.includes(process.env.WHOT_DOMAIN))) {
-    gameType = 'whot';
-  } else if (host.includes('matatu') || (process.env.MATATU_DOMAIN && host.includes(process.env.MATATU_DOMAIN))) {
-    gameType = 'matatu';
-  }
-
-  req.gameType = gameType;
-  req.db = (gameType === 'whot') ? whotModels : matatuModels;
+// Set game context dynamically 
+const setGameContext = () => (req, res, next) => {
+  req.gameType = 'matatu';
+  req.db = matatuModels;
   next();
 };
 
 // Define origins universally for both Express CORS and WebSockets
 const allowedOrigins = [
   /\.matatuleague\.com$/, 'https://matatuleague.com', 
-  /\.whotleague\.com$/, 'https://whotleague.com', // Added Whot specific domains (adjust as needed)
   /\.railway\.app$/, /\.onrender\.com$/, /\.ngrok-free\.app$/, 
   /^http:\/\/localhost(:\d+)?$/,
 ];
@@ -136,9 +119,8 @@ app.use(express.json({
 
 app.use(express.static('public'));
 
-app.use('/api', setGameContext('matatu'), commonRouter);
-app.use('/matatu', setGameContext('matatu'), commonRouter);
-app.use('/whot', setGameContext('whot'), commonRouter);
+app.use('/api', setGameContext(), commonRouter);
+app.use('/matatu', setGameContext(), commonRouter);
 app.get('/', (req, res) => res.redirect('https://play.google.com/store/apps/details?id=com.matatu.nap'));
 
 // --- DEBUG ROUTE TO PROVE WHICH SERVER YOU ARE HITTING ---
@@ -153,7 +135,6 @@ app.get('/ping', (req, res) => {
 
 // --- WEBSOCKETS ---
 const wssMatatu = new WebSocketServer({ noServer: true });
-const wssWhot = new WebSocketServer({ noServer: true });
 
 server.on('upgrade', (request, socket, head) => {
   try {
@@ -182,17 +163,9 @@ server.on('upgrade', (request, socket, head) => {
     const cleanPath = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 
     // 3. Let Domain manage its own socket
-    const isWhotDomain = host.includes('whot') || (process.env.WHOT_DOMAIN && host.includes(process.env.WHOT_DOMAIN));
     const isMatatuDomain = host.includes('matatu') || (process.env.MATATU_DOMAIN && host.includes(process.env.MATATU_DOMAIN));
 
-    if (isWhotDomain || cleanPath === '/whot/ws') {
-      wssWhot.handleUpgrade(request, socket, head, (ws) => {
-        ws.db = whotModels;
-        ws.gameType = 'whot';
-        wssWhot.emit('connection', ws, request);
-      });
-    } 
-    else if (isMatatuDomain || cleanPath === '/matatu/ws') {
+    if (isMatatuDomain || cleanPath === '/matatu/ws' || cleanPath === '/api/ws' || cleanPath === '') {
       wssMatatu.handleUpgrade(request, socket, head, (ws) => {
         ws.db = matatuModels; 
         ws.gameType = 'matatu';
@@ -212,17 +185,15 @@ server.on('upgrade', (request, socket, head) => {
 });
 
 wssMatatu.on('connection', (ws, req) => handleMatatuWS(ws, req));
-wssWhot.on('connection', (ws, req) => handleWhotWS(ws, req));
 
 app.all('*', notFoundHandler);
 app.use(globalErrorHandler);
 
 // --- INITIALIZATION ---
 Promise.all([
-  new Promise(resolve => matatuConn.on('open', resolve)),
-  new Promise(resolve => whotConn.on('open', resolve))
+  new Promise(resolve => matatuConn.on('open', resolve))
 ]).then(async () => {
-  console.log('✅ Connected to BOTH Matatu and Whot Databases');
+  console.log('✅ Connected to Matatu Database');
   try {
     // --- Matatu Init ---
     const matatuPrizeCount = await matatuModels.Prize.countDocuments();
@@ -243,26 +214,6 @@ Promise.all([
     if (!matatuCounter) await matatuModels.AccountCounter.create({ lastAccountId: 2000 });
 
     await cleanupOldGames(matatuModels.GameSession);
-
-    // --- Whot Init ---
-    const whotPrizeCount = await whotModels.Prize.countDocuments();
-    if (whotPrizeCount === 0) await whotModels.Prize.create({});
-    
-    await createAIUsers(
-      whotModels.User, 
-      whotModels.Prize, 
-      whotModels.Tournament, 
-      registerWhot, 
-      broadcastWhot
-    );
-
-    await ensurePublicTournament(whotModels.Tournament);
-    await ensureTrialBattle(whotModels.Tournament);
-
-    const whotCounter = await whotModels.AccountCounter.findOne();
-    if (!whotCounter) await whotModels.AccountCounter.create({ lastAccountId: 2000 });
-
-    await cleanupOldGames(whotModels.GameSession);
 
     // Heartbeat
     startHeartbeatCleanup(matatuModels.GameSession);
