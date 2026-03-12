@@ -1,7 +1,8 @@
 // @ts-nocheck
 /**
  * paymentController.js — Deposit, Withdrawal, Balance Check & Webhook
- * Fully integrated with Flutterwave v4 Webhook Payloads and Signature Validation.
+ * Hybrid Integration: Flutterwave v4 (Deposits) + Relworx (Withdrawals/Payouts)
+ * Unified Webhook Manager for both providers.
  */
 
 import crypto from 'crypto';
@@ -59,9 +60,8 @@ const pushBalanceUpdate = async (userId, dbModels) => {
 
 const TEST_FALLBACK_SECRET = 'f3b89b20-6d4a-4e2a-9f1c-7b2a5c8d3e1f';
 
-const isValidSignature = (payload, signature) => {
+const isValidFlwSignature = (payload, signature) => {
   const secret = process.env.FLW_WEBHOOK_SECRET || TEST_FALLBACK_SECRET;
-
   if (!signature) return false;
   if (signature === secret) return true;
   if (!payload) return false;
@@ -73,9 +73,17 @@ const isValidSignature = (payload, signature) => {
       .digest('base64');
     return signature === expectedHash;
   } catch (err) {
-    console.error('[Webhook] Error calculating HMAC:', err.message);
+    console.error('[Webhook] Error calculating FLW HMAC:', err.message);
     return false;
   }
+};
+
+const isValidRelworxSignature = (req) => {
+  // Add Relworx specific HMAC validation if required by your account settings.
+  // For basic integrations, Relworx whitelists IPs and may pass custom headers.
+  const relworxSig = req.headers['x-relworx-signature'];
+  const genericSig = req.headers['x-signature'];
+  return !!(relworxSig || genericSig || req.body?.reference);
 };
 
 // ============================================================================
@@ -105,6 +113,7 @@ export const processDeposit = async (req, res) => {
       return res.status(422).send({ status: 'failed', message: 'Phone number is required' });
     }
 
+    // Flutterwave Deposit
     const data = await mobileMoneyPayment({ _id, phoneNumber: phone, names }, { amount }, req.db);
 
     await notify(_id, {
@@ -272,15 +281,14 @@ export const withdrawMoney = async (req, res) => {
       return res.status(422).send({ status: 'failed', message });
     }
 
-    // This successfully deducts the user's balance immediately from the database
+    // Relworx Send Payment (Synchronous refunds handled within sendPayment if API fails instantly)
     const data = await sendPayment(
       _id,
       { amount: principal, fee, totalDeduction: total, phoneNumber },
       req.db,
     );
 
-    // FIX 1: The user's balance was just deducted by `sendPayment`, so we MUST push an update immediately.
-    // Without this, the UI would hang onto the old balance until the webhook returned.
+    // Push successful deduction update immediately
     await pushBalanceUpdate(_id, req.db);
 
     await notify(_id, {
@@ -295,7 +303,11 @@ export const withdrawMoney = async (req, res) => {
   } catch (error) {
     console.error('WITHDRAWAL ERROR:', error.message);
     const message = safeError(error);
+    
+    // We also push a balance update here in case sendPayment failed synchronously 
+    // and restored the balance inside the utility.
     if (_id) {
+      await pushBalanceUpdate(_id, req.db);
       await notify(_id, {
         title: 'Withdrawal Failed',
         message,
@@ -314,6 +326,7 @@ export const withdrawMoney = async (req, res) => {
 
 export const checkBalance = async (req, res) => {
   try {
+    // Note: If you want true network checking, map this to an actual API balance endpoint.
     const data = await sendPayment(req.user._id, { amount: req.body.amount }, req.db);
     return res.status(200).send({ status: 'success', data });
   } catch (error) {
@@ -322,32 +335,59 @@ export const checkBalance = async (req, res) => {
 };
 
 // ============================================================================
-// WEBHOOK (FLUTTERWAVE V4)
+// UNIFIED WEBHOOK MANAGER (FLUTTERWAVE v4 & RELWORX)
 // ============================================================================
 
 export const handlePaymentWebhook = async (req, res) => {
   if (!req.db) return res.status(500).send('Database Context Error');
 
-  const signature = req.headers['flutterwave-signature'] || req.headers['verif-hash'];
+  const flwSignature = req.headers['flutterwave-signature'] || req.headers['verif-hash'];
+  const isRelworx = !flwSignature && isValidRelworxSignature(req);
 
-  if (!req.rawBody) {
-    return res.status(500).send('Server Configuration Error: rawBody missing');
+  if (!flwSignature && !isRelworx) {
+    return res.status(401).send('Invalid or missing webhook signature');
   }
 
-  if (!isValidSignature(req.rawBody, signature)) {
-    return res.status(401).send('Invalid webhook signature');
+  let provider = 'unknown';
+  let transactionId, amount, status, processorMsg, isSuccess, isFailed, isReversed, flwId;
+
+  // 1. Parser Engine: Identify Provider and Normalize Data
+  if (flwSignature) {
+    if (!isValidFlwSignature(req.rawBody, flwSignature)) {
+      return res.status(401).send('Invalid Flutterwave signature');
+    }
+    provider = 'flutterwave';
+    const { type, data } = req.body;
+    if (!data || !data.reference) return res.status(200).send('No transactional data');
+    
+    transactionId = data.reference;
+    amount = data.amount;
+    status = data.status?.toLowerCase();
+    processorMsg = data.processor_response?.message || data.status;
+    flwId = data.id;
+
+    isSuccess = /^(succeeded|successful)$/i.test(status);
+    isFailed = status === 'failed';
+    isReversed = type === 'transfer.reversal';
+
+  } else if (isRelworx) {
+    provider = 'relworx';
+    const data = req.body.data || req.body; 
+    if (!data || !data.reference) return res.status(200).send('No transactional data');
+    
+    transactionId = data.reference;
+    amount = data.amount;
+    status = data.status?.toLowerCase() || data.transaction_status?.toLowerCase();
+    processorMsg = data.message || data.status_message || status;
+
+    // Relworx specific status mappings
+    isSuccess = /^(successful|success|completed)$/i.test(status);
+    isFailed = /^(failed|cancelled|rejected)$/i.test(status);
+    isReversed = /^(reversed|refunded)$/i.test(status);
   }
 
-  const { type, data } = req.body;
-  if (!data || !data.reference) return res.status(200).send('No transactional data provided');
-
+  // 2. Locate Transaction
   const { User, Transaction, Tournament, Prize, AppVersion, Theme } = req.db;
-
-  const flwId = data.id; 
-  const transactionId = data.reference;
-  const amount = data.amount;
-  const status = data.status?.toLowerCase();
-  const processorMsg = data.processor_response?.message || data.status;
 
   try {
     const transaction = await Transaction.findOne({ transactionId });
@@ -361,14 +401,12 @@ export const handlePaymentWebhook = async (req, res) => {
     const userId = String(transaction.userId);
     const displayAmt = transaction.amount ?? amount;
 
-    // 4. Handle Succeeded Transactions
-    if (/^(succeeded|successful)$/i.test(status)) {
-      // depositApi and withdrawalApi update the db records sequentially
+    // 3. Handle Succeeded Transactions
+    if (isSuccess) {
       const result = isSell
-        ? await withdrawalApi({ transactionId, provider: 'flutterwave' }, req.db)
-        : await depositApi({ flwId, transactionId, provider: 'flutterwave' }, req.db);
+        ? await withdrawalApi({ transactionId, provider }, req.db)
+        : await depositApi({ flwId, transactionId, provider }, req.db);
 
-      // 100% guarantee database is updated *before* we execute pushBalanceUpdate
       await pushBalanceUpdate(userId, req.db);
 
       await notify(userId, {
@@ -385,15 +423,15 @@ export const handlePaymentWebhook = async (req, res) => {
         },
       });
 
-    // 5. Handle Failed Transactions
-    } else if (status === 'failed') {
+    // 4. Handle Failed Transactions (Triggers Asynchronous Refunds)
+    } else if (isFailed) {
       const failResult = isSell
-        ? await withdrawalFailed({ transactionId, message: processorMsg, provider: 'flutterwave' }, req.db)
-        : await depositFailed({ transactionId, message: processorMsg, provider: 'flutterwave' }, req.db);
+        ? await withdrawalFailed({ transactionId, message: processorMsg, provider }, req.db)
+        : await depositFailed({ transactionId, message: processorMsg, provider }, req.db);
 
       if (failResult.alreadyProcessed) return res.status(200).send('Already processed');
 
-      // FIX 3: Push Balance Update is needed here because failed withdrawals actually refund the user's balance!
+      // Update UI state to reflect refunded balance back to wallet
       await pushBalanceUpdate(userId, req.db);
 
       await notify(userId, {
@@ -408,11 +446,10 @@ export const handlePaymentWebhook = async (req, res) => {
         },
       });
 
-    // 6. Handle Pending/Transfer Reversals
-    } else if (type === 'transfer.reversal') {
-      await withdrawalFailed({ transactionId, message: 'Transfer reversed by network', provider: 'flutterwave' }, req.db);
+    // 5. Handle Transfer Reversals
+    } else if (isReversed) {
+      await withdrawalFailed({ transactionId, message: 'Transfer reversed by network', provider }, req.db);
       
-      // FIX 4: Update the client UI since the reversed transfer refunded their money
       await pushBalanceUpdate(userId, req.db);
 
       await notify(userId, {
@@ -426,7 +463,7 @@ export const handlePaymentWebhook = async (req, res) => {
 
     return res.status(200).send('OK');
   } catch (error) {
-    console.error('WEBHOOK ERROR:', error.message);
+    console.error(`WEBHOOK ERROR [${provider}]:`, error.message);
     if (transactionId) {
       try {
         const tx = await Transaction.findOne({ transactionId });
