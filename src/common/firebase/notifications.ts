@@ -232,7 +232,6 @@ const sendGameRequestNotification = async (
     // Check foreground status
     const client = clients.get(targetId);
     if (client && client.isForeground === true) {
-      console.log(`User ${targetId} is foreground. Skipping Game Request Push.`);
       return;
     }
 
@@ -354,7 +353,6 @@ const sendTransactionNotification = async (userId: string, payload: TransactionP
         
         // If user is actively using the app, don't send Push
         if (client.isForeground === true) {
-            console.log(`User ${targetId} is foreground. Skipping Transaction Push.`);
             return; 
         }
       } catch (wsError) {
@@ -363,9 +361,6 @@ const sendTransactionNotification = async (userId: string, payload: TransactionP
       }
     }
 
-    // 2. Send Push Notification (if WS failed or user is background)
-    console.log(`Sending Transaction Push to ${targetId}`);
-    
     await sendPushNotification({
       userIds: [targetId],
       type: payload.type,

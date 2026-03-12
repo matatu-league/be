@@ -37,13 +37,10 @@ router.post('/flutterwave', (req, res) => {
   const rawBody   = JSON.stringify(req.body); // works when body-parser is used with express.json()
 
   if (!isValidSignature(rawBody, signature)) {
-    console.warn('[Webhook] Invalid signature — rejecting request.');
     return res.status(401).json({ error: 'Invalid webhook signature' });
   }
 
   const { type, data, webhook_id, timestamp } = req.body;
-
-  console.log(`[Webhook] Event received: ${type} | ID: ${webhook_id} | ts: ${timestamp}`);
 
   switch (type) {
     case 'charge.completed':

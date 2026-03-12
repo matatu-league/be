@@ -34,7 +34,6 @@ const notify = (userId, payload) =>
 
 const pushBalanceUpdate = async (userId, dbModels) => {
   try {
-    console.log(`[pushBalanceUpdate] Initiating live balance update for user: ${userId}`);
     const { User, Tournament, Prize, AppVersion, Theme } = dbModels;
     // handleNearbyPlayers queries the DB directly, guaranteeing it pulls the LATEST balance
     const userData = await handleNearbyPlayers(
@@ -44,19 +43,14 @@ const pushBalanceUpdate = async (userId, dbModels) => {
       DataScope.BALANCE,
     );
 
-    console.log(`[pushBalanceUpdate] DB fetch complete for ${userId}. Extracted balance: ${userData?.balance}`);
-
     const client = clients.get(userId);
     if (client) {
-      console.log(`[WebSocket] Sending fresh balance update to user: ${userId}. Payload size:`, JSON.stringify(userData).length);
       client.ws.send(
         JSON.stringify({
           type: WebSocketMessageType.IDENTIFY,
           data: { user: userData },
         }),
       );
-    } else {
-      console.log(`[WebSocket] WARNING: No active WebSocket connection found for user: ${userId}. Update not sent.`);
     }
   } catch (err) {
     console.error('[pushBalanceUpdate] Failed to push balance update:', err);
@@ -369,21 +363,14 @@ export const handlePaymentWebhook = async (req, res) => {
 
     // 4. Handle Succeeded Transactions
     if (/^(succeeded|successful)$/i.test(status)) {
-      console.log(`[Webhook] Processing SUCCESS for tx: ${transactionId} | isSell: ${isSell} | user: ${userId}`);
-      
       // depositApi and withdrawalApi update the db records sequentially
       const result = isSell
         ? await withdrawalApi({ transactionId, provider: 'flutterwave' }, req.db)
         : await depositApi({ flwId, transactionId, provider: 'flutterwave' }, req.db);
 
-      console.log(`[Webhook] DB API Result for ${transactionId}:`, result);
-
-      console.log(`[Webhook] Database updated successfully for ${transactionId}. Calling pushBalanceUpdate...`);
-
       // 100% guarantee database is updated *before* we execute pushBalanceUpdate
       await pushBalanceUpdate(userId, req.db);
 
-      console.log(`[Webhook] Sending Firebase notification to user ${userId}...`);
       await notify(userId, {
         title: isSell ? 'Withdrawal Successful' : "You've got money!",
         message: isSell
@@ -400,7 +387,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
     // 5. Handle Failed Transactions
     } else if (status === 'failed') {
-      console.log(`[Webhook] Processing FAILED for tx: ${transactionId}`);
       const failResult = isSell
         ? await withdrawalFailed({ transactionId, message: processorMsg, provider: 'flutterwave' }, req.db)
         : await depositFailed({ transactionId, message: processorMsg, provider: 'flutterwave' }, req.db);

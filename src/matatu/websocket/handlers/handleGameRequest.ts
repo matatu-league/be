@@ -118,14 +118,12 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   
   // If the requesting player is already in a game, silently reject
   if (fromPlayer && fromPlayer.inGameWith) {
-    console.log(`[GAME_REQUEST] 🔇 Silent reject: User ${userId} already in game`);
     cleanupStaleRequests(userId);
     return; // Silent return - no message sent
   }
   
   // If the opponent is already in a game, silently reject
   if (toPlayer && toPlayer.inGameWith) {
-    console.log(`[GAME_REQUEST] 🔇 Silent reject: Opponent ${opponentId} already in game`);
     cleanupStaleRequests(opponentId);
     return; // Silent return - no message sent
   }
@@ -302,8 +300,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
             },
           }),
         );
-      } else {
-        console.log(`[GAME_REQUEST] 🔇 Silent reject: User ${userId} in active game`);
       }
       return;
     } else {
@@ -335,9 +331,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
               },
             }),
           );
-        } else {
-          console.log(`[GAME_REQUEST] 🔇 Silent reject: Opponent ${opponentId} in active game (tournament)`);
-        }
+        } 
         return;
       }
 
@@ -360,9 +354,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
             },
           }),
         );
-      } else {
-        console.log(`[GAME_REQUEST] 🔇 Silent reject: Opponent ${opponentId} in active game`);
-      }
+      } 
       return;
     } else {
       playerGameMap.delete(opponentId);
@@ -463,8 +455,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           tournamentId,
         }),
       );
-    } else {
-      console.log(`[GAME_REQUEST] 🔇 Silent reject: User ${userId} has pending request but is in game`);
     }
     return;
   }
@@ -483,8 +473,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           tournamentId,
         }),
       );
-    } else {
-      console.log(`[GAME_REQUEST] 🔇 Silent reject: Opponent ${opponentId} has pending request but user is in game`);
     }
     return;
   }
@@ -542,8 +530,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       rules, // ✅ Include rules in notification payload
     }, User);
   } else if (toPlayer && toPlayer.inGameWith) {
-    console.log(`[GAME_REQUEST] 🔇 Not sending request to opponent ${opponentId} - already in game`);
-    // Clean up the request we just created since it can't be delivered
     const request = pendingRequests.get(requestId);
     if (request && request.timeout) {
       clearTimeout(request.timeout);

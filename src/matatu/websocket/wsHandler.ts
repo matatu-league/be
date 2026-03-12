@@ -277,9 +277,6 @@ const processMessage = async (ws: ExtendedWebSocket, payload: any) => {
     if (handler) {
       await handler({ ws, data });
     } else {
-      console.warn(
-        `⚠️ Unknown message type: ${type} from user ${ws._id || 'unknown'}`,
-      );
       sendErrorResponse(ws, 'Unknown message type', type);
     }
   } catch (error) {
@@ -290,10 +287,6 @@ const processMessage = async (ws: ExtendedWebSocket, payload: any) => {
 
 const handleMessageError = (ws: ExtendedWebSocket, error: unknown) => {
   try {
-    console.warn(
-      `❌ Error handling message from user ${ws._id || 'unknown'}:`,
-      error,
-    );
     if (ws.readyState === WebSocket.OPEN) {
       const message =
         error instanceof Error ? error.message : 'An unknown error occurred.';
@@ -315,16 +308,11 @@ export const handleMatatuWS = async (
     ws.isAlive = true;
 
     ws.on('error', (error) => {
-      console.warn(
-        `❌ WebSocket error for user ${ws._id || 'unknown'}:`,
-        error,
-      );
       clearPongTimeout(ws);
       handleDisconnect(ws);
     });
 
     ws.on('close', (code, reason) => {
-      console.log(`[WS] Connection closed for ${ws._id || 'unknown'}: Code ${code}, Reason: ${reason}`);
       handleDisconnect(ws);
     });
 
@@ -361,13 +349,7 @@ export const handleMatatuWS = async (
               .lean();
             if (user) {
               _id = user._id.toString();
-              console.log(
-                `[WS] 🔍 Auto-Resolved User ${_id} from DeviceID ${deviceId}`,
-              );
             } else {
-              console.log(
-                `[WS] ⚠️ DeviceID ${deviceId} not registered. Sending AUTH_REQUIRED.`,
-              );
               ws.send(
                 JSON.stringify({
                   type: 'AUTH_REQUIRED',
@@ -419,7 +401,6 @@ export const handleMatatuWS = async (
             }
 
             if (!storedDevice && deviceId && isValidDeviceId(deviceId)) {
-                console.log(`[WS] 📱 First Device Binding for user ${_id}: ${deviceId}`);
                 user.deviceId = deviceId;
                 await user.save();
             }
@@ -427,8 +408,6 @@ export const handleMatatuWS = async (
         }
 
         if (_id) {
-          console.log(`[WS] 🚀 Auto-Identifying User: ${_id}`);
-
           await handleIdentify({
             ws,
             data: {

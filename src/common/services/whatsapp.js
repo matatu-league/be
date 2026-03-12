@@ -106,11 +106,9 @@ export const sendOTPSmart = async (phoneNumber, otpCode) => {
     const onWhatsApp = await isWhatsAppUser(phoneNumber);
     
     if (onWhatsApp) {
-      console.log(`${phoneNumber} is on WhatsApp, sending via WhatsApp...`);
       await sendWhatsAppOTP(phoneNumber, otpCode);
       return { success: true, channel: 'whatsapp' };
     } else {
-      console.log(`${phoneNumber} is NOT on WhatsApp, sending via SMS...`);
       await sendSMSOTP(phoneNumber, otpCode);
       return { success: true, channel: 'sms' };
     }

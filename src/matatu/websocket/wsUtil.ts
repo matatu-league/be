@@ -155,8 +155,6 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
     return;
   }
 
-  console.log(`🔴 Disconnection: ${_id}`);
-
   if (ws.pongTimeout) {
     clearTimeout(ws.pongTimeout);
     ws.pongTimeout = undefined;
@@ -186,7 +184,6 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
         // This ensures the FIRST disconnect time is preserved for dual disconnects
         if (!gameState.players[_id].disconnectedAt) {
           gameState.players[_id].disconnectedAt = Date.now();
-          console.log(`[DISCONNECT] ${_id} marked as disconnected at ${gameState.players[_id].disconnectedAt}`);
         }
       }
 
@@ -323,18 +320,12 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
       winnerId = sortedByDisconnect[1]._id; // Second to disconnect
       reason = 'DUAL_DISCONNECT_FIRST_LOST';
       
-      console.log(`[TIMEOUT] ⚠️ Dual disconnect detected:`);
-      console.log(`  - ${loserId.substring(0, 8)} disconnected at ${sortedByDisconnect[0].disconnectedAt} (LOSES)`);
-      console.log(`  - ${winnerId.substring(0, 8)} disconnected at ${sortedByDisconnect[1].disconnectedAt} (WINS)`);
-      
     } else if (actuallyDisconnected.length === 1) {
       // ✅ CASE 2: ONE PLAYER DISCONNECTED
       // The disconnected player loses
       loserId = actuallyDisconnected[0]._id;
       winnerId = playerIds.find((pid) => pid !== loserId)!;
       reason = 'OPPONENT_DISCONNECTED';
-      
-      console.log(`[TIMEOUT] 🔌 Single disconnect: ${loserId.substring(0, 8)} is offline, ${winnerId.substring(0, 8)} wins`);
       
     } else {
       // ✅ CASE 3: BOTH CONNECTED (or AI game)
@@ -343,12 +334,10 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
       winnerId = playerIds.find((pid) => pid !== loserId)!;
       reason = 'TIMEOUT';
       
-      console.log(`[TIMEOUT] ⏰ Turn timeout: ${loserId.substring(0, 8)} failed to play, ${winnerId.substring(0, 8)} wins`);
     }
 
     // Safety check
     if (!winnerId || !loserId) {
-      console.error(`❌ Could not determine winner/loser for game ${gameId}`);
       return;
     }
 
@@ -361,8 +350,6 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
         const { User } = db;
         // Pass User model to notification service
         sendGameLostTimeoutNotification({ _id: loserId, isAI }, stake, User);
-    } else {
-        console.error("⚠️ No DB context found in startTimeout - skipping DB-dependent tasks");
     }
 
     // Pass db models to endGame

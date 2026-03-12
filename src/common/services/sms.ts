@@ -44,13 +44,10 @@ export const sendMessage = async (sms: SmsPayload) => {
     
     if (isAllowed) {
       validRecipients.push(clean);
-    } else {
-      console.warn(`⚠️ Skipped ${clean}: Prefix not in ALLOWED_PREFIXES.`);
     }
   });
 
   if (validRecipients.length === 0) {
-    console.log('⚠️ No valid recipients matched the allowed prefixes. Skipping SMS.');
     return;
   }
 
@@ -69,25 +66,16 @@ export const sendMessage = async (sms: SmsPayload) => {
         headers: { 'Content-Type': 'application/json' }
       });
 
-      console.log(`📬 SMS Bridge Response for ${recipient}:`, JSON.stringify(response.data, null, 2));
-
       // 3. Strict check for the expected success payload (removed code !== 0 as bridge doesn't return it)
       if (!response.data || response.data.success !== true) {
         throw new Error(`Bridge returned an error for ${recipient}: ${JSON.stringify(response.data)}`);
       }
 
-      // Log warning if present, but don't fail the request since success is true
-      if (response.data.warning) {
-        console.warn(`⚠️ Custom SMS Bridge Warning for ${recipient}: ${response.data.warning}`);
-      }
-
-      console.log(`✅ Custom SMS Sent successfully to ${recipient}`);
       results.push({ to: recipient, data: response.data });
     }
 
     return results;
   } catch (error: any) {
-    console.error(`❌ Custom SMS Service Error: ${error.message}`);
 
     if (error.response) {
       console.error(`🚨 API Error Response Data:`, JSON.stringify(error.response.data, null, 2));

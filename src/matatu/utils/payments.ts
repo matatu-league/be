@@ -473,7 +473,6 @@ export const withdrawalFailed = async ({ transactionId, message, provider }, mod
   if (tx?.amount) {
     // FAILED WITHDRAWAL REFUND BALANCE IS UPDATED HERE FIRST
     await User.findOneAndUpdate({ _id: tx.userId }, { $inc: { balance: tx.amount } });
-    console.log(`Refunded ${tx.amount} to user ${tx.userId} (failed withdrawal ${transactionId})`);
   }
   return { alreadyProcessed: false };
 };

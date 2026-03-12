@@ -33,19 +33,15 @@ async function migratePrizes() {
     const prizeDoc = await Prize.findOne({});
 
     if (!prizeDoc) {
-      console.log('⚠️ No Prize document found. Creating a new one with defaults...');
       await Prize.create({ dailyLoginRewards: DEFAULT_DAILY_REWARDS });
-      console.log('✅ Created new Prize document.');
     } else {
       // 2. Update existing document if dailyLoginRewards is missing or empty
       if (!prizeDoc.dailyLoginRewards || prizeDoc.dailyLoginRewards.length === 0) {
-        console.log('🛠 Updating existing Prize document with Daily Rewards...');
-        
+ 
         await Prize.updateOne(
           { _id: prizeDoc._id },
           { $set: { dailyLoginRewards: DEFAULT_DAILY_REWARDS } }
         );
-        console.log('✅ Updated Prize document successfully.');
       } else {
         console.log('✅ Prize document already has daily rewards configured. No changes needed.');
       }

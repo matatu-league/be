@@ -336,7 +336,6 @@ export const handleIdentify = async ({
       // Lock them in the global game map so they are entirely excluded from matchmaking
       playerGameMap.set(userId, tutorialGameId);
       
-      console.log(`[TUTORIAL_LOCK] 🔒 Locked new user ${userId} into pseudo-game ${tutorialGameId} to prevent matchmaking.`);
     }
 
     await handleNewUser(

@@ -213,12 +213,10 @@ async function processPlayerTournamentStake(
   const playerId = safeId(playerDoc._id);
 
   if (skipWalletCharge) {
-    console.log(`💰 ${role} ${playerId}: Skipping wallet charge (Tournament Continuation)`);
     return null;
   }
 
   if (!shouldDeductTournamentStake(tournamentProgress)) {
-    console.log(`ℹ️ ${role} ${playerId}: Already has levels - No deduction`);
     return null;
   }
 
@@ -233,8 +231,6 @@ async function processPlayerTournamentStake(
   
   try {
     await playerDoc.save();
-    console.log(`💰 ${role} ${playerId}: Deducted ${totalDeduction} (First game of level) - Balance: ${previousBalance} → ${playerDoc.balance}`);
-    
     return {
       userId: playerId,
       amount: totalDeduction,
@@ -242,19 +238,16 @@ async function processPlayerTournamentStake(
     };
   } catch (err) {
     playerDoc.balance = previousBalance;
-    console.error(`❌ ${role} ${playerId}: Failed to save balance deduction`, err);
     throw new Error(`Failed to deduct tournament stake for ${role}`);
   }
 }
 
 async function rollbackWalletChanges(changes: WalletChange[]): Promise<void> {
-  console.log(`[ROLLBACK] 🔄 Rolling back ${changes.length} wallet changes`);
   
   const rollbackPromises = changes.map(async (change) => {
     try {
       change.userDoc.balance += change.amount;
       await change.userDoc.save();
-      console.log(`[ROLLBACK] ✅ Restored ${change.amount} to user ${change.userId}`);
     } catch (err) {
       console.error(`[ROLLBACK] ❌ Failed to rollback for user ${change.userId}:`, err);
     }
@@ -423,7 +416,6 @@ function updateClientGameState(
       userClient.inGameWith = opponentId;
       userClient.gameId = gameId;
       userClient.activeStake = stake;
-      console.log(`[CLIENT_STATE] 🔗 Linked ${userClient.username} to game ${gameId} vs ${opponentId}`);
     }
   }
 
@@ -433,7 +425,6 @@ function updateClientGameState(
       opponentClient.inGameWith = userId;
       opponentClient.gameId = gameId;
       opponentClient.activeStake = stake;
-      console.log(`[CLIENT_STATE] 🔗 Linked ${opponentClient.username} to game ${gameId} vs ${userId}`);
     }
   }
 }
@@ -554,8 +545,7 @@ export async function initializeDeck({
       cuttingCard = scriptedSetup.cuttingCard;
       deck = scriptedSetup.deck; // Replace deck with the ordered finalDeck
       startingPlayer = scriptedSetup.currentTurn; // Force human to start first
-      
-      console.log(`[INIT_DECK] 🎭 Scripted Game Setup applied for Game VS ${aiIdStr}`);
+
     } else {
       // 🎲 Standard Random Initialization
       deck = shuffleArray([...deck]);
@@ -741,15 +731,11 @@ export async function initializeDeck({
       opponentDoc.isAI || false
     );
 
-    console.log(`[INIT_DECK] ✅ Game ${gameId} initialized successfully`);
-    
     return { gameState, tournamentMatchResult };
 
   } catch (error) {
-    console.error(`[INIT_DECK] 💥 Game initialization failed:`, error);
-    
+
     if (walletChanges.length > 0) {
-      console.log(`[INIT_DECK] 🔄 Initiating rollback for ${walletChanges.length} wallet changes`);
       await rollbackWalletChanges(walletChanges);
     }
     

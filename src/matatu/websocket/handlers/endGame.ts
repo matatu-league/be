@@ -16,6 +16,11 @@ import { GameStake } from '../types';
 import { WebSocket } from 'ws';
 import { broadcastOnlineUsers } from './broadcastOnlineUsers';
 import { handleNearbyPlayers, DataScope } from './handleNearbyPlayers';
+import { updateGameSession } from '@common/models/GameSession';
+
+// 1. Import your GameSession helpers and Model
+// import { updateGameSession } from '../../db/gameSessions';
+
 
 const GAME_TYPES = {
   NORMAL: 'NORMAL',
@@ -158,13 +163,10 @@ const sendUserUpdate = async (userId: string, db: any, scope: DataScope) => {
 
     // 3. Send IDENTIFY event
     if (client?.ws?.readyState === WebSocket.OPEN) {
-      console.log('===DONE==');
-      
       client.ws.send(JSON.stringify({
         type: WebSocketMessageType.IDENTIFY,
         data: { user: userData } 
       }));
-      console.log(`✅ Sent ${scope} update to user ${userId}`);
     }
   } catch (err) {
     console.error(`❌ Failed to send user update to ${userId}:`, err);
@@ -181,14 +183,14 @@ const processTournamentProgress = async (
 ) => {
   const tournamentIdStr = String(tournament._id);
 
+
+
   const totalLevels = Array.isArray(tournament.levels) 
     ? tournament.levels.length 
     : (tournament.levels || 1);
 
   if (isTimeout) {
     if (totalLevels > 1) {
-      console.log(`[Tournament Timeout] Multi-level tournament - ending current match only, tournament continues`);
-      
       const tournamentResult = await updateTournamentProgress(
         gameState,
         winnerUser,
@@ -212,7 +214,6 @@ const processTournamentProgress = async (
         isTimeoutButContinues: true, 
       };
     } else {
-      console.log(`[Tournament Timeout] Single-level tournament - awarding grand prize to winner`);
       clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
       clearTournamentProgressInPlace(loserUser, tournamentIdStr);
 
@@ -262,8 +263,6 @@ const processTournamentProgress = async (
   const loserScore = Number(currentScores[lId]) || 0;
   
   const currentRound = winnerScore + loserScore; 
-
-  console.log(`[ProcessTournament] Phase: ${phase}, Winner: ${tournamentResult.matchWinner}, Completed: ${tournamentResult.tournamentCompleted}`);
 
   return {
     phase,
@@ -421,11 +420,9 @@ export const endGame = async ({
   additionalData = {},
   models, 
 }: EndGameProps): Promise<void> => {
-  console.log(`[EndGame Debug] Triggered for Game: ${gameId}. Reason: ${reason}`);
 
   const gameState = gameStates.get(gameId);
   if (!gameState) {
-    console.error(`[EndGame Debug] ❌ Game state missing for ${gameId}`);
     return;
   }
 
@@ -452,7 +449,7 @@ export const endGame = async ({
     return;
   }
 
-  const { User, Tournament } = db;
+  const { User, Tournament, GameSession } = db;
   const pendingRequestId = gameState.pendingRequestId;
   const { gameType, stake } = gameState;
   
@@ -574,8 +571,6 @@ export const endGame = async ({
         }
         
         broadcastOnlineUsers();
-    } else {
-        console.log(`[EndGame Debug] 🔒 Keeping players busy (Tournament Round Complete).`);
     }
 
     // ------------------------------------------------------------------
@@ -727,8 +722,6 @@ export const endGame = async ({
     if (isTournamentRoundContinue && tournamentData && loser?._id && winnerUser && loserUser) {
       if (pendingRequestId) pendingRequests.delete(pendingRequestId);
       
-      console.log(`[EndGame Debug] 🔄 Scheduling tournament continuation`);
-      
       setTimeout(async () => {
         try {
           await handleTournamentContinuation(
@@ -785,7 +778,7 @@ export const endGame = async ({
   }
 
   // ------------------------------------------------------------------
-  // 5. SEND GAME OVER PAYLOAD
+  // 5. SEND GAME OVER PAYLOAD AND UPDATE DATABASE SESSION
   // ------------------------------------------------------------------
   const gameOverState = {
     winner,
@@ -815,12 +808,18 @@ export const endGame = async ({
   const { waitTimeout, pendingRequestId: _, ...safeGameState } = gameState;
   gameStates.delete(gameId); 
 
+  // ✅ 6. Persist final game state to MongoDB GameSession before closing
+  const finalGameStateObj = { ...safeGameState, status: 'GAME_OVER', gameOverState };
+  updateGameSession(finalGameStateObj as any, GameSession).catch((err) =>
+    console.error(`[EndGame Debug] ❌ Failed to update GameSession on end:`, err)
+  );
+
   allPlayers.forEach((playerId) => {
     const client = clients.get(playerId);
     const payload = {
       type: WebSocketMessageType.GAME_OVER,
       data: {
-        gameState: { ...safeGameState, status: 'GAME_OVER', gameOverState },
+        gameState: finalGameStateObj,
       },
     };
     
@@ -828,20 +827,10 @@ export const endGame = async ({
       try {
         client.ws.send(JSON.stringify(payload));
       } catch (sendError) {
-        console.error(`❌ Failed to send GAME_OVER to ${playerId}:`, sendError);
-        missedGameResults.set(playerId, {
-          ...safeGameState,
-          status: 'GAME_OVER',
-          gameOverState,
-        });
+        missedGameResults.set(playerId, finalGameStateObj);
       }
     } else {
-      console.log(`📦 Storing missed game result for offline player: ${playerId}`);
-      missedGameResults.set(playerId, {
-        ...safeGameState,
-        status: 'GAME_OVER',
-        gameOverState,
-      });
+      missedGameResults.set(playerId, finalGameStateObj);
     }
   });
 };

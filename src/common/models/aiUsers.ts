@@ -82,8 +82,7 @@ const ensureTrialBattle = async (
     });
 
     if (!battle) {
-      console.log('🤖 Creating default Trial Battle for Nova...');
-      
+
       battle = await TournamentModel.create({
         userId: userId,
         type: 'public',
@@ -233,7 +232,6 @@ export const createAIUsers = async (
       try {
         if (typeof broadcastFn === 'function') {
           await broadcastFn(); 
-          console.log('📡 Broadcasted AI clients (including Nova Trial Battle)');
         } else {
           console.warn('⚠️ No broadcast function passed to createAIUsers');
         }

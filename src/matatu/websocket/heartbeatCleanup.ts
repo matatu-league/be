@@ -180,7 +180,6 @@ export const startHeartbeatCleanup = (GameSessionModel: Model<any>): void => {
           ws.pingFailures = (ws.pingFailures || 0) + 1;
 
           if (ws.pingFailures >= MAX_PING_FAILURES) {
-            console.log(`[HEARTBEAT] 💔 Disconnecting ${_id} after ${ws.pingFailures} failed pings.`);
             cleanupConnectionTimeouts(_id);
 
             try {
@@ -300,8 +299,6 @@ export const handleReconnection = (_id: string, gameId: string): void => {
 
     // ✅ FIX: Get accurate game state with verified opponent connection status
     const accurateGameState = getAccurateGameState(gameId);
-
-    console.log(`[RECONNECT] ✅ ${_id} successfully reconnected to game ${gameId} (was disconnected: ${wasDisconnected})`);
 
     // ✅ FIX: Only broadcast reconnection if player was actually disconnected
     // This prevents false "reconnected" messages when a player was never offline

@@ -65,13 +65,7 @@ async function createCharge({
   });
 
   const charge = response.data.data;
-  console.log(`[Payment] Charge created: ${charge.id} | status: ${charge.status}`);
 
-  // Handle next_action — Flutterwave may require additional steps
-  if (charge.next_action) {
-    console.log(`[Payment] Next action required: ${charge.next_action.type}`);
-    console.log('[Payment] Next action details:', JSON.stringify(charge.next_action, null, 2));
-  }
 
   return charge;
 }
@@ -99,7 +93,6 @@ async function getCharge(chargeId) {
 async function updateCharge(chargeId, updatePayload) {
   const response = await client.put(`/charges/${chargeId}`, updatePayload);
   const charge = response.data.data;
-  console.log(`[Payment] Charge updated: ${chargeId} | status: ${charge.status}`);
   return charge;
 }
 
@@ -119,7 +112,6 @@ async function refundCharge(chargeId, { amount, reason = 'requested_by_customer'
 
   const response = await client.post('/refunds', payload);
   const refund = response.data.data;
-  console.log(`[Payment] Refund initiated: ${refund.id} | status: ${refund.status}`);
   return refund;
 }
 

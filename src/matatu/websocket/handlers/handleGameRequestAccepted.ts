@@ -45,7 +45,6 @@ const claimRequest = (requestId: string, handlerId: string): boolean => {
   
   // Only claim if still pending
   if (request.status !== 'pending') {
-    console.log(`[CLAIM] ⏭️ Request ${requestId} already ${request.status} by ${request.processingBy}`);
     return false;
   }
   
@@ -59,7 +58,6 @@ const claimRequest = (requestId: string, handlerId: string): boolean => {
     request.timeout = null;
   }
   
-  console.log(`[CLAIM] ✅ Request ${requestId} claimed by ${handlerId}`);
   return true;
 };
 
@@ -77,7 +75,6 @@ const deletePendingRequest = (requestId: string, reason: string = 'unknown'): bo
   }
   
   pendingRequests.delete(requestId);
-  console.log(`[DELETE] 🗑️ Request ${requestId} deleted (${reason})`);
   return true;
 };
 
@@ -89,7 +86,6 @@ const markRequestFailed = (requestId: string, reason: string): void => {
   const request = pendingRequests.get(requestId) as PendingRequest;
   if (request && request.status === 'processing') {
     request.status = 'failed';
-    console.log(`[FAIL] ❌ Request ${requestId} failed: ${reason}`);
     // Schedule cleanup after a short delay to allow duplicate attempts to see the failure
     setTimeout(() => deletePendingRequest(requestId, `failed: ${reason}`), 1000);
   }
@@ -110,7 +106,6 @@ const isPlayerInActiveGame = (playerId: string): { inGame: boolean; gameId?: str
   
   // Stale mapping - cleanup
   if (!game) {
-    console.log(`[VALIDATE] 🧹 Cleaning stale mapping for player ${playerId} -> ${gameId}`);
     playerGameMap.delete(playerId);
     
     // Also cleanup client state
@@ -126,7 +121,6 @@ const isPlayerInActiveGame = (playerId: string): { inGame: boolean; gameId?: str
   
   // Verify player is actually in the game state
   if (!game.players?.[playerId]) {
-    console.log(`[VALIDATE] ⚠️ Player ${playerId} in gameMap but not in gameState ${gameId}`);
     playerGameMap.delete(playerId);
     return { inGame: false };
   }
@@ -148,7 +142,6 @@ const isWebSocketReady = (ws: any): boolean => {
  */
 const sendError = (ws: any, message: string, code?: string): void => {
   if (!isWebSocketReady(ws)) {
-    console.log(`[SEND] ⚠️ Cannot send error, WebSocket not ready`);
     return;
   }
   
@@ -200,20 +193,16 @@ export const handleGameRequestAccepted = async ({
 }: HandleGameRequestAcceptedProps): Promise<void> => {
   const { requestId } = data;
   const handlerId = `accept-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-  
-  console.log(`[GAME_ACCEPT] 🎮 Processing acceptance for request ${requestId} by ${handlerId}`);
 
   // ==========================================
   // 1. VALIDATE WS CONTEXT
   // ==========================================
   if (!ws.db) {
-    console.error(`[GAME_ACCEPT] ❌ CRITICAL: ws.db is undefined`);
     sendError(ws, 'Server configuration error');
     return;
   }
   
   if (!isWebSocketReady(ws)) {
-    console.error(`[GAME_ACCEPT] ❌ WebSocket not ready`);
     return;
   }
   
@@ -223,7 +212,6 @@ export const handleGameRequestAccepted = async ({
   // 2. ATOMIC REQUEST CLAIM
   // ==========================================
   if (!claimRequest(requestId, handlerId)) {
-    console.log(`[GAME_ACCEPT] ⏭️ Request already being processed or expired`);
     sendError(ws, 'Request already processed or expired', 'REQUEST_ALREADY_PROCESSED');
     return;
   }
@@ -232,7 +220,6 @@ export const handleGameRequestAccepted = async ({
   
   // Double-check after claim (safety)
   if (!request) {
-    console.error(`[GAME_ACCEPT] ❌ Request disappeared after claim`);
     sendError(ws, 'Request no longer available');
     return;
   }
@@ -246,7 +233,6 @@ export const handleGameRequestAccepted = async ({
     const { gameType } = request;
 
     if (!user || !user._id || !opponent || !opponent._id) {
-      console.error('[GAME_ACCEPT] ❌ Missing participants in request');
       markRequestFailed(requestId, 'missing participants');
       sendError(ws, 'Invalid request data - missing participants');
       return;
@@ -382,8 +368,6 @@ export const handleGameRequestAccepted = async ({
         
         return;
       }
-    } else {
-      console.log(`[GAME_ACCEPT] ✅ Skipping balance check (Tournament Continuation) for ${userId} vs ${opponentId}`);
     }
 
     // ==========================================
@@ -392,7 +376,6 @@ export const handleGameRequestAccepted = async ({
     if (request.gameType === GAME_TYPES.TOURNAMENT && request.broadcastId) {
       try {
         cancelBroadcast(request.broadcastId, requestId);
-        console.log(`[GAME_ACCEPT] ✅ Canceled broadcast ${request.broadcastId}`);
       } catch (err) {
         console.error(`[GAME_ACCEPT] ⚠️ Failed to cancel broadcast:`, err);
         // Non-fatal - continue with game creation
@@ -402,8 +385,7 @@ export const handleGameRequestAccepted = async ({
     // ==========================================
     // 7. INITIALIZE GAME STATE
     // ==========================================
-    console.log(`[GAME_ACCEPT] 🎲 Initializing game for ${userId} vs ${opponentId}`);
-    
+
     let gameState;
     let tournamentMatchResult;
     
@@ -423,7 +405,7 @@ export const handleGameRequestAccepted = async ({
       tournamentMatchResult = initResult.tournamentMatchResult;
       
     } catch (initError) {
-      console.error(`[GAME_ACCEPT] 💥 Game initialization failed:`, initError);
+
       markRequestFailed(requestId, 'game init failed');
       
       // Notify both players
@@ -457,8 +439,6 @@ export const handleGameRequestAccepted = async ({
     playerGameMap.set(dbOpponentId, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
     
-    console.log(`[GAME_ACCEPT] ✅ Game ${gameState.gameId} registered successfully`);
-
     // ==========================================
     // 9. CLEANUP PENDING REQUESTS
     // ==========================================
@@ -468,8 +448,7 @@ export const handleGameRequestAccepted = async ({
     
     // Clean up all other requests involving these players
     const cleanedCount = cleanupPlayerRequests(userId, opponentId);
-    console.log(`[GAME_ACCEPT] 🧹 Cleaned ${cleanedCount} other pending requests`);
-    
+ 
     // Update online user status
     broadcastOnlineUsers();
 
@@ -492,24 +471,14 @@ export const handleGameRequestAccepted = async ({
       // Verify client state matches game state
       if (userClient.inGameWith === opponentId && userClient.gameId === gameState.gameId) {
         userClient.ws.send(JSON.stringify(response));
-        console.log(`[GAME_ACCEPT] ✅ Sent game state to user ${userId}`);
-      } else {
-        console.error(`[GAME_ACCEPT] ⚠️ Client state mismatch for user ${userId}`);
       }
-    } else {
-      console.error(`[GAME_ACCEPT] ⚠️ Cannot send to user ${userId} - WebSocket not ready`);
     }
     
     if (opponentClient && isWebSocketReady(opponentClient.ws)) {
       // Verify client state matches game state
       if (opponentClient.inGameWith === userId && opponentClient.gameId === gameState.gameId) {
         opponentClient.ws.send(JSON.stringify(response));
-        console.log(`[GAME_ACCEPT] ✅ Sent game state to opponent ${opponentId}`);
-      } else {
-        console.error(`[GAME_ACCEPT] ⚠️ Client state mismatch for opponent ${opponentId}`);
       }
-    } else {
-      console.error(`[GAME_ACCEPT] ⚠️ Cannot send to opponent ${opponentId} - WebSocket not ready`);
     }
 
     // ==========================================
@@ -537,20 +506,14 @@ export const handleGameRequestAccepted = async ({
             ),
           ]);
 
-          console.log(`[GAME_ACCEPT] ✅ Tournament ${request.tournamentId} - Progress Updated (Initial Acceptance)`);
         } catch (tournamentErr) {
           console.error(`[GAME_ACCEPT] ⚠️ Failed to update tournament progress:`, tournamentErr);
           // Non-fatal - game is already created
         }
-      } else {
-        console.log(`[GAME_ACCEPT] 🔄 Tournament Continuation - Skipping DB progress update`);
       }
     }
-    
-    console.log(`[GAME_ACCEPT] 🎉 Game acceptance completed successfully`);
-    
+
   } catch (error) {
-    console.error(`[GAME_ACCEPT] 💥 CRITICAL ERROR:`, error);
     markRequestFailed(requestId, 'unexpected error');
     
     if (isWebSocketReady(ws)) {

@@ -35,8 +35,7 @@ export const handleGameRequestDeclined = async (payload: WsRequestProps) => {
   // "if pending game request this means we should clean... if player is already in game"
   // =========================================================================
   if (playerGameMap.has(userId)) {
-      console.log(`[Decline] Request ${requestId} cleaned up because requester ${userId} is in-game.`);
-      
+
       // Clear timeout only when deleting
       if (request.timeout) clearTimeout(request.timeout);
       

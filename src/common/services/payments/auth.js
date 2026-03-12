@@ -43,7 +43,6 @@ async function fetchToken() {
   _accessToken = access_token;
   _expiresAt   = Date.now() + (expires_in - 60) * 1000;
 
-  console.log(`[Auth] Token refreshed. Valid for ~${expires_in}s (refreshes at ${expires_in - 60}s).`);
   return _accessToken;
 }
 

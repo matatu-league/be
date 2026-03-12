@@ -113,7 +113,7 @@ export const checkNoCardsWin = (
       winner: playerId,
       loser: { _id: loserUid, stake: loserStake },
       reason: 'NO_CARDS',
-      additionalData: moveData,
+      additionalData: moveData
     });
 
     return true;

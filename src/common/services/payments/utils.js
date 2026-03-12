@@ -226,7 +226,6 @@ exports.depositApi = async ({
 };
 
 exports.depositFailed = async ({ internal_reference, message, provider }) => {
-  console.log(internal_reference, message, provider);
   if (provider) {
     try {
       const transaction = await getTransactionById(internal_reference);

@@ -2,63 +2,69 @@ import mongoose, { Schema, Document, Model } from 'mongoose';
 import { gameStates, playerGameMap } from '../../matatu/websocket/state';
 import { GameState } from '../../matatu/websocket/types';
 
-// Define the document interface
-interface GameSessionDoc extends Document {
+// 1. Define the document interface
+// Changed gameState to 'any' (Mixed) so MongoDB can query its inner properties
+export interface GameSessionDoc extends Document {
   gameId: string;
-  gameState: string; 
+  gameState: any; 
   createdAt: Date;
   updatedAt: Date;
 }
 
+// 2. Define the Schema
 const GameSessionSchema = new Schema<GameSessionDoc>(
   {
     gameId: { type: String, unique: true, required: true },
-    gameState: { type: String, required: true }, 
+    // Changed to Mixed so we can query gameState.status and gameState.turnExpiresAt in DB
+    gameState: { type: Schema.Types.Mixed, required: true }, 
   },
   { timestamps: { createdAt: true, updatedAt: true } },
 );
 
-// ✅ EXPORT SCHEMA (Used by server.ts to register model on specific connections)
+// 3. ✨ THE FIX: Register the model globally right here ✨
+// This prevents the "MissingSchemaError" by ensuring it's always registered when imported.
+export const GameSession = mongoose.models.GameSession || mongoose.model<GameSessionDoc>('GameSession', GameSessionSchema);
+
+// Keep exporting the schema just in case you still need it elsewhere
 export { GameSessionSchema };
 
 // ============================================
-// CRUD FUNCTIONS (Dependency Injection Pattern)
+// CRUD FUNCTIONS
 // ============================================
 
-const sanitizeGameState = (gameState: GameState): GameState => {
+const sanitizeGameState = (gameState: GameState): any => {
   const sanitized = { ...gameState };
   if (sanitized.ready instanceof Set) {
     sanitized.ready = Array.from(sanitized.ready) as any;
   }
   delete (sanitized as any).waitTimeout;
-  return sanitized;
+  return sanitized; // No longer stringifying!
 };
 
-// Create a new game session
-export const createGameSession = async (gameState: GameState, GameSessionModel: Model<GameSessionDoc>) => {
+// Notice we default GameSessionModel to the GameSession we registered above.
+// This preserves your Dependency Injection if you need it, but stops it from crashing if you don't.
+export const createGameSession = async (gameState: GameState, GameSessionModel: Model<GameSessionDoc> = GameSession) => {
   try {
     const sanitized = sanitizeGameState(gameState);
     const session = new GameSessionModel({
       gameId: gameState.gameId,
-      gameState: JSON.stringify(sanitized),
+      gameState: sanitized, // Save directly as an object
     });
     await session.save();
     return session;
   } catch (err) {
     console.error('Failed to create GameSession:', err);
-    // Don't throw, just log, so game flow isn't interrupted by stats saving failure
   }
 };
 
-// Update an existing game session
-export const updateGameSession = async (gameState: GameState, GameSessionModel: Model<GameSessionDoc>) => {
+export const updateGameSession = async (gameState: GameState, GameSessionModel: Model<GameSessionDoc> = GameSession) => {
   try {
     const sanitized = sanitizeGameState(gameState);
     await GameSessionModel.findOneAndUpdate(
       { gameId: gameState.gameId },
       {
         $set: {
-          gameState: JSON.stringify(sanitized),
+          gameState: sanitized, // Save directly as an object
         },
       },
       { upsert: true },
@@ -68,24 +74,22 @@ export const updateGameSession = async (gameState: GameState, GameSessionModel: 
   }
 };
 
-// Get a game session by gameId
 export const getGameSession = async (
   gameId: string,
-  GameSessionModel: Model<GameSessionDoc>
+  GameSessionModel: Model<GameSessionDoc> = GameSession
 ): Promise<GameState | null> => {
   try {
     const session = await GameSessionModel.findOne({ gameId });
     if (!session) return null;
 
-    return JSON.parse(session.gameState) as GameState;
+    return session.gameState as GameState; // No longer parsing!
   } catch (err) {
     console.error('Failed to get GameSession:', err);
     return null;
   }
 };
 
-// Delete a game session
-export const deleteGameSession = async (gameId: string, GameSessionModel: Model<GameSessionDoc>) => {
+export const deleteGameSession = async (gameId: string, GameSessionModel: Model<GameSessionDoc> = GameSession) => {
   try {
     await GameSessionModel.findOneAndDelete({ gameId });
   } catch (err) {
@@ -93,10 +97,9 @@ export const deleteGameSession = async (gameId: string, GameSessionModel: Model<
   }
 };
 
-// Delete multiple game sessions
 export const deleteGameSessions = async (
   filter: { gameId?: string; createdAt?: any; updatedAt?: any },
-  GameSessionModel: Model<GameSessionDoc>
+  GameSessionModel: Model<GameSessionDoc> = GameSession
 ) => {
   try {
     const result = await GameSessionModel.deleteMany(filter);
@@ -107,40 +110,28 @@ export const deleteGameSessions = async (
   }
 };
 
-// Get active game sessions
-export const getActiveGameSessions = async (GameSessionModel: Model<GameSessionDoc>) => {
+export const getActiveGameSessions = async (GameSessionModel: Model<GameSessionDoc> = GameSession) => {
   try {
-    const sessions = await GameSessionModel.find().sort({ createdAt: -1 });
-
     const activeStatuses = ['ACTIVE', 'PLAYING', 'STARTED', 'READY', 'WAITING'];
+    
+    // Now we can actually query the database directly instead of mapping in memory!
+    const sessions = await GameSessionModel.find({
+      'gameState.status': { $in: activeStatuses }
+    }).sort({ createdAt: -1 });
 
-    return sessions
-      .map((session) => {
-        try {
-          const gameState = JSON.parse(session.gameState) as GameState;
-          return { session, gameState };
-        } catch {
-          return null;
-        }
-      })
-      .filter(
-        (item) =>
-          item !== null && activeStatuses.includes(item.gameState.status),
-      )
-      .map((item) => ({
-        gameId: item!.session.gameId,
-        gameState: item!.gameState,
-        createdAt: item!.session.createdAt,
-        updatedAt: item!.session.updatedAt,
-      }));
+    return sessions.map((session) => ({
+      gameId: session.gameId,
+      gameState: session.gameState as GameState,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+    }));
   } catch (err) {
     console.error('Failed to get active GameSessions:', err);
     return [];
   }
 };
 
-// Restore game states from DB into Memory
-export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessionDoc>) => {
+export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessionDoc> = GameSession) => {
   try {
     const sessions = await getActiveGameSessions(GameSessionModel);
 
@@ -152,7 +143,7 @@ export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessi
     const expiredIds: string[] = [];
 
     for (const session of sessions) {
-      const gameState: GameState = session.gameState;
+      const gameState = session.gameState;
       if (!gameState) {
         expiredIds.push(session.gameId);
         continue;
@@ -160,8 +151,7 @@ export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessi
 
       const isExpired =
         endedStatuses.includes(gameState.status) ||
-        (gameState.turnExpiresAt &&
-          gameState.turnExpiresAt < now - FIVE_MINUTES);
+        (gameState.turnExpiresAt && gameState.turnExpiresAt < now - FIVE_MINUTES);
 
       if (isExpired) {
         expiredIds.push(session.gameId);
@@ -191,8 +181,7 @@ export const populateGameStatesFromDB = async (GameSessionModel: Model<GameSessi
   }
 };
 
-// Cleanup old/ended games
-export const cleanupOldGames = async (GameSessionModel: Model<GameSessionDoc>) => {
+export const cleanupOldGames = async (GameSessionModel: Model<GameSessionDoc> = GameSession) => {
   try {
     const FIVE_MINUTES = 2 * 60 * 1000;
     const cutoffDate = new Date(Date.now() - FIVE_MINUTES);
@@ -200,6 +189,7 @@ export const cleanupOldGames = async (GameSessionModel: Model<GameSessionDoc>) =
 
     const endedStatuses = ['GAME_OVER', 'ENDED', 'TIMEOUT', 'DISCONNECTED'];
 
+    // This query will now actually work because gameState is a Mixed object, not a string!
     const result = await GameSessionModel.deleteMany({
       $or: [
         {

@@ -47,7 +47,6 @@ const sendThemeUpdate = async (userId: string, db: any) => {
           data: { user: userData } // Frontend expects data.user
         }
       });
-      console.log(`✅ Sent THEME update to user ${userId}`);
     }
   } catch (err) {
     console.error(`❌ Failed to send theme update socket to ${userId}:`, err);

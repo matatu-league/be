@@ -337,8 +337,7 @@ router.post('/send', async (req, res) => {
     }
 
   } catch (error) {
-    console.log('===============', error);
-    
+
     return res.status(500).json({ success: false, message: 'Error processing request. Please try again.' });
   }
 });
@@ -363,8 +362,6 @@ router.post('/confirm', async (req, res) => {
         const code = generateOTP();
         const smsPhone = convertToInternationalFormat(normalizedPhone);
         const message = `Your Matatu verification code is: ${code}`;
-        
-        console.log("UPDATE OTP:", code);
 
         try {
           await sendUgSmsMessage({ to: smsPhone, message });

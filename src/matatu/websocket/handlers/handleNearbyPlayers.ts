@@ -462,7 +462,7 @@ export const handleNearbyPlayers = async (
                 avatar: userWithTournament.avatar,
                 phoneNumber: userWithTournament.phoneNumber,
                 winRate: userWithTournament.winRate,
-                gamesPlayed: 1,
+                gamesPlayed: userWithTournament.gamesPlayed,
                 gamesWon: userWithTournament.gamesWon,
                 gamesLost: userWithTournament.gamesLost,
                 deviceId: userWithTournament.deviceId,

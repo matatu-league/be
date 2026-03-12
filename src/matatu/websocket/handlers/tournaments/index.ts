@@ -123,7 +123,6 @@ const deletePendingRequest = (requestId: string, reason: string = 'unknown'): bo
   }
 
   pendingRequests.delete(requestId);
-  console.log(`[DELETE] Request ${requestId} deleted (${reason})`);
   return true;
 };
 
@@ -145,7 +144,6 @@ const isPlayerBusy = (userId: string): boolean => {
     }
     
     // ✅ Cleanup stale mapping
-    console.log(`[State] Cleaning stale game mapping for user ${userId}`);
     playerGameMap.delete(userId);
     
     const client = clients.get(userId);
@@ -165,7 +163,6 @@ const isPlayerBusy = (userId: string): boolean => {
     }
     
     // Stale client state - clean it
-    console.log(`[State] Cleaning stale client state for user ${userId}`);
     client.inGameWith = undefined;
     client.gameId = undefined;
   }
@@ -210,7 +207,6 @@ export const cancelRequestByRequestId = (targetRequestId: string) => {
   const pendingReq = pendingRequests.get(targetRequestId);
   
   if (pendingReq && pendingReq.broadcastId) {
-    console.log(`[Cancel] Found broadcast ${pendingReq.broadcastId} via request ${targetRequestId}`);
     cancelBroadcast(pendingReq.broadcastId, null);
     return true;
   }
@@ -272,7 +268,6 @@ export const cancelBroadcast = (broadcastId: string, acceptedRequestId: string |
   });
 
   broadcastRequests.delete(broadcastId);
-  console.log(`[Broadcast] Cancelled broadcast ${broadcastId}`);
 };
 
 const sendError = (ws: any, message: string) => {
@@ -511,7 +506,6 @@ async function sendTournamentRequestsToAll(
 
       // ✅ FINAL VALIDATION: Triple-check before creating request
       if (isPlayerBusy(opponent._id) || hasPendingRequestBetween(user._id, opponent._id)) {
-        console.log(`[Tournament] Opponent ${opponent._id} busy or has pending request. Skipping.`);
         failedCount++;
         continue;
       }
@@ -566,12 +560,10 @@ async function sendTournamentRequestsToAll(
             data: requestPayload,
           }));
         } catch (sendError) {
-          console.error(`[Tournament] Failed to send to ${opponent._id}:`, sendError);
           deletePendingRequest(requestId, 'send failed');
           failedCount++;
         }
       } else {
-        console.log(`[Tournament] Client ${opponent._id} not ready for request`);
         deletePendingRequest(requestId, 'client not ready');
         failedCount++;
       }
@@ -705,11 +697,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     const result = await sendTournamentRequestsToAll(userWithData, eligibleOpponents, tournament);
     createdBroadcastId = result.broadcastId;
 
-    console.log(`[Tournament] Sent ${result.sentRequestIds.length} requests, ${result.failedCount} failed`);
-
   } catch (error) {
-    console.error('[Tournament] Fatal Error:', error);
-    
     // ✅ FIX: Cleanup broadcast if it was created
     if (createdBroadcastId) {
       const broadcast = broadcastRequests.get(createdBroadcastId);

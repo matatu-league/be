@@ -17,7 +17,6 @@ const client = require('../flutterwaveClient');
  */
 async function createCustomer(customerData) {
   const response = await client.post('/customers', customerData);
-  console.log('[Customer] Created:', response.data.data?.id);
   return response.data.data;
 }
 

@@ -78,9 +78,6 @@ export const handleMove = async ({
     return;
   }
 
-  console.log('activePenaltyCount====', activePenaltyCount);
-  
-
   // 1. VALIDATION
   const validationResult = validateMove(
     gameState,
@@ -165,6 +162,7 @@ export const handleMove = async ({
     from,
     cuttingCardPlayed,
     moveData,
+    ws,
   );
 
   if (gameEnded) {

@@ -28,6 +28,7 @@ import '@common/models/Otp';
 import '@common/models/Theme';
 import '@common/models/BlockedName';
 import '@common/models/SmsLog'; 
+import '@common/models/GameSession'; // Import the schema for registration
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -69,6 +70,7 @@ const registerModels = (conn) => {
   const ThemeSchema = mongoose.model('Theme').schema; 
   const BlockedNameSchema = mongoose.model('BlockedName').schema; 
   const SmsLogSchema = mongoose.model('SmsLog').schema; 
+  const GameSessionSchema = mongoose.model('GameSession').schema;
 
   return {
     User: conn.model('User', UserSchema),
@@ -82,6 +84,7 @@ const registerModels = (conn) => {
     Theme: conn.model('Theme', ThemeSchema),
     BlockedName: conn.model('BlockedName', BlockedNameSchema),
     SmsLog: conn.model('SmsLog', SmsLogSchema),
+    GameSession: conn.model('GameSession', GameSessionSchema),
   };
 };
 
