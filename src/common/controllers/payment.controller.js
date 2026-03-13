@@ -1,8 +1,8 @@
 // @ts-nocheck
 /**
  * paymentController.js — Deposit, Withdrawal, Balance Check & Webhook
- * Hybrid Integration: Flutterwave v4 (Deposits) + Relworx (Withdrawals/Payouts)
- * Unified Webhook Manager for both providers.
+ * Hybrid Integration: Flutterwave v4, Relworx, and Momo Agent
+ * Unified Webhook Manager for providers using strict uppercase constants.
  */
 
 import crypto from 'crypto';
@@ -17,6 +17,8 @@ import {
   calcWithdrawalBreakdown,
   safeError,
   MAX_DAILY_WITHDRAWAL,
+  getActiveProcessors,
+  PAYMENT_PROVIDERS, // <-- Imported strict constants
 } from '@matatu/utils/payments';
 import { WebSocketMessageType } from '../types/messageTypes';
 import { sendTransactionNotification } from '../firebase/notifications';
@@ -36,7 +38,6 @@ const notify = (userId, payload) =>
 const pushBalanceUpdate = async (userId, dbModels) => {
   try {
     const { User, Tournament, Prize, Theme } = dbModels;
-    // handleNearbyPlayers queries the DB directly, guaranteeing it pulls the LATEST balance
     const userData = await handleNearbyPlayers(
       userId,
       null,
@@ -78,12 +79,142 @@ const isValidFlwSignature = (payload, signature) => {
   }
 };
 
+const getRelworxHeader = (req) => {
+  // Check all possible casing variations depending on the environment/proxy
+  return req.headers['relworx-signature'] || 
+         req.headers['Relworx-Signature'] || 
+         req.headers['x-relworx-signature'] || 
+         req.headers['X-Relworx-Signature'];
+};
+
 const isValidRelworxSignature = (req) => {
-  // Add Relworx specific HMAC validation if required by your account settings.
-  // For basic integrations, Relworx whitelists IPs and may pass custom headers.
-  const relworxSig = req.headers['x-relworx-signature'];
-  const genericSig = req.headers['x-signature'];
-  return !!(relworxSig || genericSig || req.body?.reference);
+  // ⚠️ SECURITY WARNING: For production, it is highly recommended to remove the hardcoded string 
+  // and set RELWORX_WEBHOOK_SECRET=47097864e4d6c17e9187e07dfc in your .env file instead.
+  const secret = process.env.RELWORX_WEBHOOK_SECRET || '47097864e4d6c17e9187e07dfc';
+  
+  const sigHeader = getRelworxHeader(req);
+
+  // Fallback if secret isn't configured yet (prevents breaking current behavior)
+  if (!secret) {
+    const genericSig = req.headers['x-signature'];
+    return !!(sigHeader || genericSig || req.body?.reference || req.body?.customer_reference);
+  }
+
+  if (!sigHeader) return false;
+
+  try {
+    // Parse header: e.g., t=1561370460,v=fgrSxEFI/z6Twr6xZogRYnKCfew=
+    const parts = sigHeader.split(',');
+    let timestamp = '';
+    let providedSignature = '';
+    
+    parts.forEach(part => {
+      const [prefix, value] = part.split('=');
+      if (prefix === 't') timestamp = value;
+      if (prefix === 'v') providedSignature = value;
+    });
+
+    if (!timestamp || !providedSignature) return false;
+
+    // Prevent Replay Attacks (Reject if older than 5 minutes / 300 seconds)
+    const now = Math.floor(Date.now() / 1000);
+    if (now - parseInt(timestamp, 10) > 300) {
+      console.warn('[Webhook] Relworx signature timestamp is too old.');
+      return false;
+    }
+
+    // 1. Exact Webhook URL
+    // Use the exact URL defined in .env to ensure it matches Relworx's configuration exactly
+    const webhookUrl = process.env.RELWORX_WEBHOOK_URL || `https://${req.get('host')}${req.originalUrl}`;
+
+    // 2. Extract and strictly filter POST variables
+    const data = req.body?.data || req.body || {};
+    const params = {
+      customer_reference: data.customer_reference,
+      internal_reference: data.internal_reference,
+      status: data.status,
+    };
+
+    // 3. Construct signature string (URL + Timestamp + Sorted Keys)
+    let signedData = webhookUrl + timestamp;
+    
+    // Sort keys alphabetically 
+    Object.keys(params).sort().forEach((key) => {
+      if (params[key] !== undefined && params[key] !== null) {
+        signedData += String(key) + String(params[key]);
+      }
+    });
+
+    // 4. Hash the resulting string with HMAC-SHA256
+    const expectedSignatureHex = crypto
+      .createHmac('sha256', secret)
+      .update(signedData)
+      .digest('hex'); // Relworx docs specify hex-encoded
+      
+    // Defensive check: Relworx sample header showed base64, so we evaluate against both 
+    // to prevent failures if their documentation is slightly mismatched with their server.
+    const expectedSignatureB64 = crypto
+      .createHmac('sha256', secret)
+      .update(signedData)
+      .digest('base64');
+
+    return providedSignature === expectedSignatureHex || providedSignature === expectedSignatureB64;
+  } catch (err) {
+    console.error('[Webhook] Error calculating Relworx HMAC:', err.message);
+    return false;
+  }
+};
+
+// ============================================================================
+// CONFIGURATION ENDPOINTS (DYNAMIC ROUTING)
+// ============================================================================
+
+export const getPaymentConfig = async (req, res) => {
+  try {
+    const config = await getActiveProcessors(req.db);
+    return res.status(200).send({ status: 'success', data: config });
+  } catch (error) {
+    return res.status(500).send({ status: 'failed', message: 'Error fetching configuration.' });
+  }
+};
+
+export const updatePaymentConfig = async (req, res) => {
+  const { depositProcessor, withdrawalProcessor } = req.body;
+  const { PaymentConfig } = req.db;
+
+  const allowed = Object.values(PAYMENT_PROVIDERS);
+  const depUpper = depositProcessor?.toUpperCase();
+  const withUpper = withdrawalProcessor?.toUpperCase();
+
+  if (depUpper && !allowed.includes(depUpper)) {
+    return res.status(400).send({ status: 'failed', message: `Invalid deposit processor. Allowed: ${allowed.join(', ')}` });
+  }
+  if (withUpper && !allowed.includes(withUpper)) {
+    return res.status(400).send({ status: 'failed', message: `Invalid withdrawal processor. Allowed: ${allowed.join(', ')}` });
+  }
+
+  try {
+    let config = await PaymentConfig.findOne({});
+    if (!config) {
+      config = new PaymentConfig({
+        depositProcessor: depUpper || PAYMENT_PROVIDERS.RELWORX,
+        withdrawalProcessor: withUpper || PAYMENT_PROVIDERS.RELWORX
+      });
+    } else {
+      if (depUpper) config.depositProcessor = depUpper;
+      if (withUpper) config.withdrawalProcessor = withUpper;
+    }
+    await config.save();
+
+    return res.status(200).send({ 
+      status: 'success', 
+      message: 'Payment configuration updated successfully.', 
+      data: config 
+    });
+  } catch (error) {
+    console.error('Config Update Error:', error);
+    return res.status(500).send({ status: 'failed', message: 'Failed to update payment configuration.' });
+  }
 };
 
 // ============================================================================
@@ -113,15 +244,22 @@ export const processDeposit = async (req, res) => {
       return res.status(422).send({ status: 'failed', message: 'Phone number is required' });
     }
 
-    // Flutterwave Deposit
+    const config = await getActiveProcessors(req.db);
+    const activeProcessor = config.deposit;
+
     const data = await mobileMoneyPayment({ _id, phoneNumber: phone, names }, { amount }, req.db);
+
+    let infoMsg = 'Check your phone for the PIN prompt to confirm the transaction.';
+    if (activeProcessor === PAYMENT_PROVIDERS.MOMO_AGENT) {
+      infoMsg = 'Please contact our MoMo Agent to complete your deposit request.';
+    }
 
     await notify(_id, {
       title: 'Deposit Initiated',
-      message: 'Please check your phone to confirm the transaction.',
+      message: infoMsg,
       type: 'TRANSACTION_PENDING',
       accountId: _id,
-      data: { type: 'deposit_initiated', amount, info: 'Check phone for PIN prompt' },
+      data: { type: 'deposit_initiated', amount, info: infoMsg, provider: activeProcessor },
     });
 
     return res.status(200).send({ status: 'success', message: 'Deposit initiated', data });
@@ -281,22 +419,28 @@ export const withdrawMoney = async (req, res) => {
       return res.status(422).send({ status: 'failed', message });
     }
 
-    // Relworx Send Payment (Synchronous refunds handled within sendPayment if API fails instantly)
+    const config = await getActiveProcessors(req.db);
+    const activeProcessor = config.withdrawal;
+
     const data = await sendPayment(
       _id,
-      { amount: principal, fee, totalDeduction: total, phoneNumber },
+      { amount: principal, fee, totalDeduction: total, phoneNumber, customerName: realName },
       req.db,
     );
 
-    // Push successful deduction update immediately
     await pushBalanceUpdate(_id, req.db);
+
+    let infoMsg = `Your withdrawal of UGX ${principal.toLocaleString()} (Charge: UGX ${fee.toLocaleString()}) is being processed.`;
+    if (activeProcessor === PAYMENT_PROVIDERS.MOMO_AGENT) {
+      infoMsg = `Your withdrawal of UGX ${principal.toLocaleString()} has been queued for our MoMo Agent.`;
+    }
 
     await notify(_id, {
       title: 'Withdrawal Initiated',
-      message: `Your withdrawal of UGX ${principal.toLocaleString()} (Charge: UGX ${fee.toLocaleString()}) is being processed.`,
+      message: infoMsg,
       type: 'TRANSACTION_PENDING',
       accountId: _id,
-      data: { type: 'withdrawal_initiated', amount: principal, fee, total },
+      data: { type: 'withdrawal_initiated', amount: principal, fee, total, provider: activeProcessor },
     });
 
     return res.status(200).send({ status: 'success', message: 'Withdrawal initiated', data });
@@ -304,8 +448,6 @@ export const withdrawMoney = async (req, res) => {
     console.error('WITHDRAWAL ERROR:', error.message);
     const message = safeError(error);
     
-    // We also push a balance update here in case sendPayment failed synchronously 
-    // and restored the balance inside the utility.
     if (_id) {
       await pushBalanceUpdate(_id, req.db);
       await notify(_id, {
@@ -326,7 +468,6 @@ export const withdrawMoney = async (req, res) => {
 
 export const checkBalance = async (req, res) => {
   try {
-    // Note: If you want true network checking, map this to an actual API balance endpoint.
     const data = await sendPayment(req.user._id, { amount: req.body.amount }, req.db);
     return res.status(200).send({ status: 'success', data });
   } catch (error) {
@@ -335,7 +476,7 @@ export const checkBalance = async (req, res) => {
 };
 
 // ============================================================================
-// UNIFIED WEBHOOK MANAGER (FLUTTERWAVE v4 & RELWORX)
+// UNIFIED WEBHOOK MANAGER
 // ============================================================================
 
 export const handlePaymentWebhook = async (req, res) => {
@@ -351,43 +492,43 @@ export const handlePaymentWebhook = async (req, res) => {
   let provider = 'unknown';
   let transactionId, amount, status, processorMsg, isSuccess, isFailed, isReversed, flwId;
 
-  // 1. Parser Engine: Identify Provider and Normalize Data
   if (flwSignature) {
     if (!isValidFlwSignature(req.rawBody, flwSignature)) {
       return res.status(401).send('Invalid Flutterwave signature');
     }
-    provider = 'flutterwave';
+    provider = PAYMENT_PROVIDERS.FLUTTERWAVE;
     const { type, data } = req.body;
     if (!data || !data.reference) return res.status(200).send('No transactional data');
     
     transactionId = data.reference;
-    amount = data.amount;
+    // FLW v4 handles amount as an object: { value: 1000, applies_to: "destination_currency" }
+    // Fallback included just in case they send standard numeric format for deposits.
+    amount = typeof data.amount === 'object' ? data.amount.value : data.amount;
     status = data.status?.toLowerCase();
     processorMsg = data.processor_response?.message || data.status;
     flwId = data.id;
 
-    isSuccess = /^(succeeded|successful)$/i.test(status);
+    isSuccess = /^(succeeded|successful|completed)$/i.test(status);
     isFailed = status === 'failed';
     isReversed = type === 'transfer.reversal';
 
   } else if (isRelworx) {
-    provider = 'relworx';
+    provider = PAYMENT_PROVIDERS.RELWORX;
     const data = req.body.data || req.body; 
-    if (!data || !data.reference) return res.status(200).send('No transactional data');
     
-    transactionId = data.reference;
+    transactionId = data.customer_reference || data.reference;
+    if (!data || !transactionId) return res.status(200).send('No transactional data');
+    
     amount = data.amount;
     status = data.status?.toLowerCase() || data.transaction_status?.toLowerCase();
     processorMsg = data.message || data.status_message || status;
 
-    // Relworx specific status mappings
     isSuccess = /^(successful|success|completed)$/i.test(status);
-    isFailed = /^(failed|cancelled|rejected)$/i.test(status);
+    isFailed = /^(failed|cancelled|rejected|error|timeout|declined)$/i.test(status);
     isReversed = /^(reversed|refunded)$/i.test(status);
   }
 
-  // 2. Locate Transaction
-  const { User, Transaction, Tournament, Prize, Theme } = req.db;
+  const { User, Transaction } = req.db;
 
   try {
     const transaction = await Transaction.findOne({ transactionId });
@@ -401,7 +542,6 @@ export const handlePaymentWebhook = async (req, res) => {
     const userId = String(transaction.userId);
     const displayAmt = transaction.amount ?? amount;
 
-    // 3. Handle Succeeded Transactions
     if (isSuccess) {
       const result = isSell
         ? await withdrawalApi({ transactionId, provider }, req.db)
@@ -423,7 +563,6 @@ export const handlePaymentWebhook = async (req, res) => {
         },
       });
 
-    // 4. Handle Failed Transactions (Triggers Asynchronous Refunds)
     } else if (isFailed) {
       const failResult = isSell
         ? await withdrawalFailed({ transactionId, message: processorMsg, provider }, req.db)
@@ -431,7 +570,6 @@ export const handlePaymentWebhook = async (req, res) => {
 
       if (failResult.alreadyProcessed) return res.status(200).send('Already processed');
 
-      // Update UI state to reflect refunded balance back to wallet
       await pushBalanceUpdate(userId, req.db);
 
       await notify(userId, {
@@ -446,7 +584,6 @@ export const handlePaymentWebhook = async (req, res) => {
         },
       });
 
-    // 5. Handle Transfer Reversals
     } else if (isReversed) {
       await withdrawalFailed({ transactionId, message: 'Transfer reversed by network', provider }, req.db);
       

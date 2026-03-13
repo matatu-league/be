@@ -28,6 +28,7 @@ import '@common/models/Theme';
 import '@common/models/BlockedName';
 import '@common/models/SmsLog'; 
 import '@common/models/GameSession'; // Import the schema for registration
+import '@common/models/PaymentConfig'; // <-- Added PaymentConfig import
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -64,6 +65,7 @@ const registerModels = (conn) => {
   const BlockedNameSchema = mongoose.model('BlockedName').schema; 
   const SmsLogSchema = mongoose.model('SmsLog').schema; 
   const GameSessionSchema = mongoose.model('GameSession').schema;
+  const PaymentConfigSchema = mongoose.model('PaymentConfig').schema; // <-- Added PaymentConfig schema
 
   return {
     User: conn.model('User', UserSchema),
@@ -76,6 +78,7 @@ const registerModels = (conn) => {
     Theme: conn.model('Theme', ThemeSchema),
     BlockedName: conn.model('BlockedName', BlockedNameSchema),
     SmsLog: conn.model('SmsLog', SmsLogSchema),
+    PaymentConfig: conn.model('PaymentConfig', PaymentConfigSchema), // <-- Registered PaymentConfig model
   };
 };
 
@@ -212,6 +215,16 @@ Promise.all([
     
     const matatuCounter = await matatuModels.AccountCounter.findOne();
     if (!matatuCounter) await matatuModels.AccountCounter.create({ lastAccountId: 2000 });
+
+    // Initialize Default Payment Config if it doesn't exist
+    const paymentConfigCount = await matatuModels.PaymentConfig.countDocuments();
+    if (paymentConfigCount === 0) {
+      await matatuModels.PaymentConfig.create({
+        depositProcessor: 'RELWORX',
+        withdrawalProcessor: 'RELWORX'
+      });
+      console.log('✅ Initialized Default Payment Configuration');
+    }
 
     await cleanupOldGames(matatuModels.GameSession);
 
