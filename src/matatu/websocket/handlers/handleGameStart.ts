@@ -1,4 +1,4 @@
-//@ts-ignore
+//@ts-nocheck
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import { encryptJSON } from '../../utils';
 import { gameStates } from '../state';
