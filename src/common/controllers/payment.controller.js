@@ -19,7 +19,7 @@ import {
   MAX_DAILY_WITHDRAWAL,
   getActiveProcessors,
   PAYMENT_PROVIDERS, // <-- Imported strict constants
-} from '@matatu/utils/payments';
+} from '../../matatu/utils/payments';
 import { WebSocketMessageType } from '../types/messageTypes';
 import { sendTransactionNotification } from '../firebase/notifications';
 import {

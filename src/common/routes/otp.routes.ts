@@ -4,7 +4,8 @@ import { Model } from 'mongoose';
 import { handleNearbyPlayers } from '../../matatu/websocket/handlers/handleNearbyPlayers';
 import { checkBlockStatus } from '../middleware/auth';
 import { sendUgSmsMessage } from '@common/services/sms'; 
-import { validatePhone } from '@matatu/utils/payments';
+import { validatePhone } from '../../matatu/utils/payments';
+// import { validatePhone } from '@matatu/utils/payments';
 
 const router = express.Router();
 

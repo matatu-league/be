@@ -1,7 +1,7 @@
 // @ts-nocheck
 import mongoose, { Model } from 'mongoose';
 import { DateTime } from 'luxon';
-import { validatePhone } from '@matatu/utils/payments';
+import { validatePhone } from '../../../matatu/utils/payments';
 
 // -----------------------------------------------------------
 // 📚 DATA SCOPE ENUM
