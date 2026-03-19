@@ -47,8 +47,7 @@
     "test:verbose": "jest --verbose",
     "c": "ts-node-dev --respawn --transpile-only converter",
     "ai": "ts-node-dev --respawn --transpile-only src/websocket/handlers/getTopPlayersWithPrizes.ts",
-    "prepare": "husky",
-    "vercel-build": "npm run build"
+    "prepare": "husky"
   },
   "dependencies": {
     "@google/genai": "^1.43.0",
