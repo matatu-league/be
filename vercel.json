@@ -2,11 +2,15 @@
   "version": 2,
   "installCommand": "npm install --include=dev",
   "buildCommand": "npm run build",
-  "functions": {
-    "dist/server.js": {
-      "includeFiles": "dist/**"
+  "builds": [
+    {
+      "src": "dist/server.js",
+      "use": "@vercel/node",
+      "config": {
+        "includeFiles": ["dist/**/*"]
+      }
     }
-  },
+  ],
   "routes": [
     {
       "src": "/(.*)",
