@@ -19,7 +19,8 @@
       /* CHANGED: Pointing to folders inside src */
       "@common/*": ["src/common/*"],
       "@matatu/*": ["src/matatu/*"],
-      "@whot/*": ["src/whot/*"]
+      "@whot/*": ["src/whot/*"],
+      "@utils/*": ["src/utils/*"] 
     }
   },
   "include": [
