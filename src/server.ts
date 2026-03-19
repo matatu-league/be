@@ -8,7 +8,7 @@ import dotenv from 'dotenv';
 import cron from 'node-cron';
 
 // --- SHARED IMPORTS ---
-import commonRouter from '@common/routes/index'; 
+import commonRouter from './common/routes/index'; 
 import { 
   globalErrorHandler, 
   notFoundHandler, 
