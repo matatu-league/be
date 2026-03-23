@@ -349,6 +349,7 @@ export const withdrawMoney = async (req, res) => {
       return res.status(422).send({ status: 'failed', message: 'Identity verification service unavailable.' });
     }
 
+    // We still calculate this here solely to validate balance and generate UI notifications
     const { isValid, principal, fee, total } = calcWithdrawalBreakdown(amount);
     if (!isValid) {
       const message = 'Invalid withdrawal amount. Minimum withdrawal is UGX 3000 (excluding charges).';
@@ -422,9 +423,10 @@ export const withdrawMoney = async (req, res) => {
     const config = await getActiveProcessors(req.db);
     const activeProcessor = config.withdrawal;
 
+    // THE FIX: Pass `amount` instead of `principal` and let payments.js do the tier calculation 
     const data = await sendPayment(
       _id,
-      { amount: principal, fee, totalDeduction: total, phoneNumber, customerName: realName },
+      { amount, phoneNumber, customerName: realName },
       req.db,
     );
 
