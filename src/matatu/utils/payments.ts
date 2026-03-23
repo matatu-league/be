@@ -314,17 +314,17 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
 
   // Track the actual credit vs what is billed
   const requestedAmount = Number(amount); 
-  let creditedAmount = requestedAmount;
-  let billedAmount = requestedAmount;
+  let creditedAmount = requestedAmount; // e.g. 500
+  let billedAmount = requestedAmount;   // e.g. 500
   let fee = 0;
 
-  // Deduct a 3% charge from the incoming amount when using Relworx
+  // ADD a 3% charge ON TOP of the incoming amount when using Relworx
   if (processor === PAYMENT_PROVIDERS.RELWORX) {
-    fee = Math.ceil(requestedAmount * 0.03);
-    creditedAmount = requestedAmount - fee; 
+    fee = Math.ceil(requestedAmount * 0.03); // e.g., 15
+    billedAmount = requestedAmount + fee;    // Gateway charges 515
   }
 
-  // Create pending TX where `amount` is what the user actually receives in their balance
+  // Create pending TX where `amount` is what the user actually receives in their balance (500)
   await createPendingTx(
     {
       transactionId,
