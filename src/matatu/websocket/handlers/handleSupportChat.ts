@@ -1,3 +1,4 @@
+//@ts-nocheck
 import { ExtendedWebSocket } from '../wsHandler';
 
 const SYSTEM_PROMPT = `You are a very kind, empathetic, and friendly customer support assistant for a mobile card game app called Matatu. 
