@@ -321,10 +321,9 @@ export const handleNearbyPlayers = async (
       
       if (canWithdraw) {
         payments.push({
-          type: 'SELL', min: 3000,
+          type: 'SELL', min: 5000,
           charges: [
-            { min: 3000, max: 5000, fee: 500 },
-            { min: 5001, max: 25000, fee: 800 },
+            { min: 3000, max: 25000, fee: 800 },
             { min: 25001, max: 50000, fee: 1000 },
             { min: 50001, max: Infinity, fee: 1500 },
           ],
