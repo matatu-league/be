@@ -131,9 +131,15 @@ const formatFlwName = (fullName, fallbackFirst = 'Customer', fallbackLast = 'Use
 
 export const calcWithdrawalBreakdown = (totalAmount) => {
   for (const tier of WITHDRAWAL_TIERS) {
-    const principal = totalAmount - tier.fee;
-    if (principal >= tier.min && principal <= tier.max)
+    // Check if the GROSS incoming amount falls in the tier
+    if (totalAmount >= tier.min && totalAmount <= tier.max) {
+      const principal = totalAmount - tier.fee;
+      
+      // Ensure the amount is large enough to at least cover the fee
+      if (principal <= 0) return { isValid: false, principal: 0, fee: 0, total: totalAmount };
+      
       return { isValid: true, principal, fee: tier.fee, total: totalAmount };
+    }
   }
   return { isValid: false, principal: 0, fee: 0, total: totalAmount };
 };
@@ -307,22 +313,25 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
   const processor = config.deposit;
 
   // Track the actual credit vs what is billed
-  const baseAmount = Number(amount); 
-  let billedAmount = baseAmount;
+  const requestedAmount = Number(amount); 
+  let creditedAmount = requestedAmount;
+  let billedAmount = requestedAmount;
+  let fee = 0;
 
-  // Add a 3% charge only when using Relworx
+  // Deduct a 3% charge from the incoming amount when using Relworx
   if (processor === PAYMENT_PROVIDERS.RELWORX) {
-    billedAmount = Math.ceil(baseAmount * 1.03); 
+    fee = Math.ceil(requestedAmount * 0.03);
+    creditedAmount = requestedAmount - fee; 
   }
 
-  // Create pending TX where `amount` represents what is credited on success (baseAmount)
+  // Create pending TX where `amount` is what the user actually receives in their balance
   await createPendingTx(
     {
       transactionId,
       userId: String(user._id),
       msisdn: msisdn256,
-      amount: baseAmount, 
-      meta: { ...meta, totalBilled: billedAmount, customerName: validation?.customer_name, provider: processor },
+      amount: creditedAmount, 
+      meta: { ...meta, totalBilled: billedAmount, fee, customerName: validation?.customer_name, provider: processor },
       type: 'BUY',
     },
     Transaction,
@@ -367,7 +376,7 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
         reference: transactionId,
         msisdn: msisdn256,
         currency: CURRENCY,
-        amount: billedAmount, // Request the +3% fee amount from user's phone
+        amount: billedAmount, // Request the exact amount from user's phone
         description: description || 'Account Deposit'
       };
 
