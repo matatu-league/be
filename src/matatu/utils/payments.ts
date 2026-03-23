@@ -114,18 +114,15 @@ const getUgandaNetwork = (phone) => {
 const formatFlwName = (fullName, fallbackFirst = 'Customer', fallbackLast = 'User') => {
   if (!fullName || typeof fullName !== 'string') return { first: fallbackFirst, last: fallbackLast };
   
-  // Strip invalid characters (keep letters, spaces, commas, periods, apostrophes, hyphens)
   const cleanName = fullName.replace(/[^a-zA-Z\s,\.\-']/g, '').trim();
   const parts = cleanName.split(/\s+/);
   
   let first = parts[0] || fallbackFirst;
   let last = parts.slice(1).join(' ');
   
-  // Enforce Flutterwave's 2-character minimum length rule
   if (first.length < 2) first = fallbackFirst;
   if (last.length < 2) last = fallbackLast;
   
-  // Enforce Flutterwave's 50-character maximum length rule
   return { 
     first: first.substring(0, 50), 
     last: last.substring(0, 50) 
@@ -247,10 +244,9 @@ flwClient.interceptors.response.use(
     const data = err.response?.data;
     const message = data?.error?.message || data?.message || err.message;
     
-    const type = data?.error?.type || data?.type;
-    const code = data?.error?.code || data?.code;
+    const type = data?.error?.type || data?.code;
 
-    if (type !== 'CUSTOMER_ALREADY_EXISTS' && code !== '1203409') {
+    if (type !== 'CUSTOMER_ALREADY_EXISTS' && type !== '1203409') {
       console.error(`Flutterwave API error:`, message, data?.error?.validation_errors || []);
     }
 
@@ -306,18 +302,27 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
 
   const msisdn256 = sanitizeUgPhone(msisdn);
   const localPhoneNumber = msisdn.replace('+256', '').replace(/^0+/, '');
-  const amountWithFee = Number(amount);
   
   const config = await getActiveProcessors(models);
   const processor = config.deposit;
 
+  // Track the actual credit vs what is billed
+  const baseAmount = Number(amount); 
+  let billedAmount = baseAmount;
+
+  // Add a 3% charge only when using Relworx
+  if (processor === PAYMENT_PROVIDERS.RELWORX) {
+    billedAmount = Math.ceil(baseAmount * 1.03); 
+  }
+
+  // Create pending TX where `amount` represents what is credited on success (baseAmount)
   await createPendingTx(
     {
       transactionId,
       userId: String(user._id),
       msisdn: msisdn256,
-      amount,
-      meta: { ...meta, totalBilled: amountWithFee, customerName: validation?.customer_name, provider: processor },
+      amount: baseAmount, 
+      meta: { ...meta, totalBilled: billedAmount, customerName: validation?.customer_name, provider: processor },
       type: 'BUY',
     },
     Transaction,
@@ -327,7 +332,6 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
     if (processor === PAYMENT_PROVIDERS.FLUTTERWAVE) {
       const network = getUgandaNetwork(msisdn256);
       
-      // Attempt to extract the real name from validation, fallback to user doc
       const validName = validation?.customer_name || validation?.name || user.names || '';
       const { first, last } = formatFlwName(validName);
 
@@ -342,13 +346,13 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
       });
 
       const chargePayload = {
-        amount: amountWithFee,
+        amount: billedAmount, 
         currency: CURRENCY,
         payment_method_id: paymentMethodRes.data.data.id,
         customer_id: customer.id,
         reference: transactionId,
         redirect_url: process.env.PAYMENT_CALLBACK_URL || 'https://your-callback.com',
-        meta: { ...meta, totalBilled: amountWithFee }
+        meta: { ...meta, totalBilled: billedAmount }
       };
 
       const charge = await flwClient.post('/charges', chargePayload);
@@ -363,7 +367,7 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
         reference: transactionId,
         msisdn: msisdn256,
         currency: CURRENCY,
-        amount: amountWithFee,
+        amount: billedAmount, // Request the +3% fee amount from user's phone
         description: description || 'Account Deposit'
       };
 
@@ -399,7 +403,17 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
   const user = await User.findOne({ _id: userId });
   if (!user) throw new Error('User not found');
   
-  const deductionAmount = meta.totalDeduction || amount; 
+  // Enforce tier deduction logic STRICTLY server-side
+  const requestedGrossAmount = Number(amount); // e.g., 5800
+  const breakdown = calcWithdrawalBreakdown(requestedGrossAmount);
+
+  if (!breakdown.isValid) {
+    throw new Error('Invalid withdrawal amount. Amount minus fee does not match any valid tier.');
+  }
+
+  const deductionAmount = breakdown.total;     // Deduct 5800 from balance
+  const gatewayAmount = breakdown.principal;   // Send 5000 to Relworx/Flutterwave
+
   if ((user.balance || 0) < deductionAmount) throw new Error('Insufficient balance');
 
   const initialMsisdn = formatMsisdn(phoneNumber || user.phoneNumber);
@@ -416,8 +430,8 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
         transactionId,
         userId: String(user._id),
         msisdn: msisdn256,
-        amount: deductionAmount,
-        meta: { ...meta, description, principal: amount, provider: processor },
+        amount: deductionAmount, // Save 5800 gross deduction in DB
+        meta: { ...meta, description, principal: gatewayAmount, fee: breakdown.fee, provider: processor },
         type: 'WITHDRAWAL',
       },
       Transaction,
@@ -426,11 +440,9 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
     await User.findOneAndUpdate({ _id: userId }, { $inc: { balance: -deductionAmount } }, { new: true });
     
     if (processor === PAYMENT_PROVIDERS.FLUTTERWAVE) {
-      // Flutterwave v4 direct-transfers integration
       const network = getUgandaNetwork(msisdn256);
-      const rawPhone = msisdn256.replace('+', ''); // Output: 2567...
+      const rawPhone = msisdn256.replace('+', ''); 
 
-      // Format the extracted name strictly for Flutterwave
       const validName = customerName || user.names || `${user.firstName || ''} ${user.lastName || ''}`;
       const { first, last } = formatFlwName(validName);
 
@@ -440,21 +452,15 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
         narration: description || 'Withdrawal',
         reference: transactionId,
         payment_instruction: {
-          source_currency: CURRENCY, // e.g., UGX
-          destination_currency: CURRENCY, // e.g., UGX
+          source_currency: CURRENCY,
+          destination_currency: CURRENCY, 
           amount: {
             applies_to: "destination_currency",
-            value: Number(amount)
+            value: gatewayAmount // ONLY send the 5000 principal to gateway!
           },
           recipient: {
-            name: {
-              first: first,
-              last: last
-            },
-            mobile_money: {
-              network: network,
-              msisdn: rawPhone
-            }
+            name: { first: first, last: last },
+            mobile_money: { network: network, msisdn: rawPhone }
           }
         }
       };
@@ -476,7 +482,7 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
         reference: transactionId,
         msisdn: msisdn256,
         currency: CURRENCY,
-        amount: Number(amount),
+        amount: gatewayAmount, // ONLY send the 5000 principal to Relworx!
         description: description || 'Withdrawal'
       };
 
@@ -496,6 +502,7 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
       failureReason: error.response?.data?.message || error.message 
     }, Transaction).catch(() => { });
 
+    // Refund the full 5800 gross deduction back to user if the transfer initialization fails
     await User.findOneAndUpdate({ _id: userId }, { $inc: { balance: deductionAmount } });
 
     throw new Error(error.response?.data?.message || error.message || 'Transfer initiation failed');
