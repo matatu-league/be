@@ -177,6 +177,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }
       return;
     }
+    
 
     // ✅ CHECK 2: REAL OPPONENT BALANCE
     if (dbOpponent && dbOpponent.balance < requiredAmount) {
