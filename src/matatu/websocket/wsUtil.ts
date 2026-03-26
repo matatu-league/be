@@ -402,6 +402,10 @@ export const validateNewStake = async ({
   if (userStake > 1000) {
     userStake = 1000;
   }
+  
+  if (gameStake > 1000) {
+    gameStake = 1000;
+  }
 
   const levels = [
     { amount: 200, charge: 25, points: 2, name: 'ALL_PAY' },
@@ -410,7 +414,13 @@ export const validateNewStake = async ({
   ];
 
   const client = clients.get(userId);
-  const currentClientStake = client?.stake;
+  let currentClientStake = client?.stake;
+
+  // ✅ CRITICAL FIX: Ensure current client stake doesn't bypass the 1000 cap
+  if (currentClientStake && currentClientStake.amount > 1000) {
+    currentClientStake = null; 
+  }
+
   const userLevel = levels.find((level) => level.amount === userStake);
 
   let chosenStake = null;

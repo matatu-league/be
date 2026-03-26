@@ -13,17 +13,15 @@ import { WsRequestProps } from '../types';
 import { generateId } from '../wsUtil';
 import { handleGameRequestAccepted } from './handleGameRequestAccepted';
 
-// Game type constants
 export const GAME_TYPES = {
   NORMAL: 'NORMAL',
   TOURNAMENT: 'TOURNAMENT',
   BATTLE: 'BATTLE',
 };
 
-// Helper to clean up stale pending requests for a player
 const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
   const now = Date.now();
-  const REQUEST_EXPIRATION_TIME = 10000; // 10 seconds
+  const REQUEST_EXPIRATION_TIME = 10000; 
   let cleanedCount = 0;
 
   for (const [reqId, request] of pendingRequests.entries()) {
@@ -49,7 +47,6 @@ const cleanupStaleRequests = (userId: string, reason: string = 'cleanup') => {
   return cleanedCount;
 };
 
-// Helper to clean up all requests between two players (excluding a specific request)
 const cleanupRequestsBetweenPlayers = (
   userId: string,
   opponentId: string,
@@ -82,7 +79,6 @@ const cleanupRequestsBetweenPlayers = (
 };
 
 export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
-  // ✅ 1. SAFETY: Check DB Context
   if (!ws.db || !ws.db.User) {
     console.error("Critical: Database context missing in handleGameRequest");
     ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Internal Server Error' }));
@@ -90,10 +86,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
   const { User } = ws.db;
 
-  // ✅ Extract rules from data (defaulting to JOKERS if missing)
   const { user, opponent, gameType, tournamentId, stake, rules = 'JOKERS' } = data;
 
-  // 2. Validation & ID Conversion
   if (!user || !user._id || !opponent || !opponent._id) {
     ws.send(
       JSON.stringify({
@@ -112,23 +106,19 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const userId = String(user._id);
   const opponentId = String(opponent._id);
 
-  // ✅ EARLY CHECK: Don't send messages to players already in game
   const fromPlayer = clients.get(userId);
   const toPlayer = clients.get(opponentId);
   
-  // If the requesting player is already in a game, silently reject
   if (fromPlayer && fromPlayer.inGameWith) {
     cleanupStaleRequests(userId);
-    return; // Silent return - no message sent
+    return; 
   }
   
-  // If the opponent is already in a game, silently reject
   if (toPlayer && toPlayer.inGameWith) {
     cleanupStaleRequests(opponentId);
-    return; // Silent return - no message sent
+    return; 
   }
 
-  // 3. Balance Validation (SOURCE OF TRUTH: DATABASE)
   let requiredAmount = stake.amount;
 
   if (gameType === GAME_TYPES.TOURNAMENT && tournamentId) {
@@ -139,25 +129,20 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
 
   try {
-    // ✅ FETCH REAL BALANCES FROM DB
-    // We fetch both users to ensure neither is broke according to the server
     const [dbUser, dbOpponent] = await Promise.all([
       User.findById(userId).select('balance').lean(),
       User.findById(opponentId).select('balance').lean()
     ]);
 
     if (!dbUser) {
-      // Only send if player is not in game
       if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'User not found in database' }));
       }
       return;
     }
 
-    // ✅ CHECK 1: REAL USER BALANCE
     if (dbUser.balance < requiredAmount) {
       cleanupStaleRequests(userId);
-      // Only send if player is not in game
       if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(
           JSON.stringify({
@@ -170,7 +155,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
             tournamentId,
             data: {
               required: requiredAmount,
-              current: dbUser.balance, // Return real balance to update UI
+              current: dbUser.balance, 
             },
           }),
         );
@@ -178,11 +163,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       return;
     }
     
-
-    // ✅ CHECK 2: REAL OPPONENT BALANCE
     if (dbOpponent && dbOpponent.balance < requiredAmount) {
       cleanupStaleRequests(opponentId);
-      // Only send if player is not in game
       if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(
           JSON.stringify({
@@ -205,7 +187,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   } catch (err) {
     console.error("Error fetching user balances:", err);
-    // Only send if player is not in game
     if (!fromPlayer || !fromPlayer.inGameWith) {
       ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Balance check failed' }));
     }
@@ -218,10 +199,29 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   // --- Handle User's Existing Game ---
   if (userGameId) {
+    // 🛡️ Block requests if the player is technically in the timeout gap between tournament rounds
+    if (userGameId.startsWith('TRANSITION_')) {
+      cleanupStaleRequests(userId);
+      if (!fromPlayer || !fromPlayer.inGameWith) {
+        ws.send(
+          JSON.stringify({
+            type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+            message: 'You are already in an active game',
+            reason: 'USER_IN_ACTIVE_GAME',
+            to: opponentId,
+            from: userId,
+            gameType,
+            tournamentId,
+            data: { gameId: userGameId, gameStatus: 'TRANSITIONING' },
+          }),
+        );
+      }
+      return;
+    }
+
     const userGame = gameStates.get(userGameId);
 
     if (userGame) {
-      // For tournament games, allow registering as pending request
       if (gameType === GAME_TYPES.TOURNAMENT) {
         const requestId = generateId();
 
@@ -235,7 +235,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           stake,
           tournamentId,
           gameType,
-          rules, // ✅ Store rules
+          rules, 
           timestamp: Date.now(),
           timeout: expiryTimeout,
         };
@@ -243,7 +243,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         pendingRequests.set(requestId, gameRequest);
         userGame.pendingRequestId = requestId;
 
-        // Only send if player is not in game
         if (!fromPlayer || !fromPlayer.inGameWith) {
           ws.send(
             JSON.stringify({
@@ -259,7 +258,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           );
         }
         
-        // Notify opponent only if they're not in a game
         if (toPlayer && !toPlayer.inGameWith) {
           toPlayer.ws.send(
             JSON.stringify({
@@ -271,7 +269,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
                 opponent: { ...opponent, _id: opponentId },
                 stake,
                 gameType,
-                rules, // ✅ Send rules to opponent
+                rules, 
                 expiresAt: Date.now() + 10000,
                 pending: true,
               },
@@ -281,10 +279,8 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         return;
       }
 
-      // For non-tournament games, REJECT (silently if in game)
       cleanupStaleRequests(userId);
       
-      // Only send if player is not in game
       if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(
           JSON.stringify({
@@ -304,18 +300,36 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       }
       return;
     } else {
-      // Orphaned mapping - cleanup
       playerGameMap.delete(userId);
     }
   }
 
   // --- Handle Opponent's Existing Game ---
   if (opponentGameId) {
+    // 🛡️ Block requests if the opponent is technically in the timeout gap between tournament rounds
+    if (opponentGameId.startsWith('TRANSITION_')) {
+      cleanupStaleRequests(opponentId);
+      if (!fromPlayer || !fromPlayer.inGameWith) {
+        ws.send(
+          JSON.stringify({
+            type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+            message: 'Your opponent is currently in another game.',
+            reason: 'OPPONENT_IN_ACTIVE_GAME',
+            to: opponentId,
+            from: userId,
+            gameType,
+            tournamentId,
+            data: { opponentGameId, gameStatus: 'TRANSITIONING' },
+          }),
+        );
+      }
+      return;
+    }
+
     const opponentGame = gameStates.get(opponentGameId);
 
     if (opponentGame) {
       if (gameType === GAME_TYPES.TOURNAMENT) {
-        // Only send if player is not in game
         if (!fromPlayer || !fromPlayer.inGameWith) {
           ws.send(
             JSON.stringify({
@@ -338,7 +352,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
       cleanupStaleRequests(opponentId);
       
-      // Only send if player is not in game
       if (!fromPlayer || !fromPlayer.inGameWith) {
         ws.send(
           JSON.stringify({
@@ -362,13 +375,10 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     }
   }
 
-  // Clean up any missed game results
   if (missedGameResults.has(userId)) {
     missedGameResults.delete(userId);
   }
 
-  // 5. Mutual Request Check (Auto-Accept)
-  // This must run BEFORE the pending check to allow matching logic to work
   let existingRequest = null;
 
   const currentTournamentId =
@@ -384,22 +394,19 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         ? String(request.tournamentId)
         : '';
 
-    // Check if matching request exists (A->B and B->A)
-    // ✅ MUST MATCH RULES TOO
     if (
       requestUserId === opponentId &&
       requestOpponentId === userId &&
       Number(request.stake.amount) === Number(stake.amount) &&
       request.gameType === gameType &&
       requestTournamentId === currentTournamentId &&
-      (request.rules || 'JOKERS') === rules // ✅ Check rules match
+      (request.rules || 'JOKERS') === rules 
     ) {
       existingRequest = { id: reqId, ...request };
       break;
     }
   }
 
-  // If there's a mutual request, auto-accept it
   if (existingRequest) {
     if (existingRequest.timeout) {
       clearTimeout(existingRequest.timeout);
@@ -418,10 +425,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  // 6. Check for Pending Requests (Blocking)
-  // If we haven't found a mutual match, we strictly check if either player is already busy with another request.
-  
-  // First, clean up any expired ones so we don't block valid requests due to stale data
   cleanupStaleRequests(userId);
   cleanupStaleRequests(opponentId);
 
@@ -432,18 +435,15 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     const rUserId = String(request.user._id);
     const rOpponentId = String(request.opponent._id);
 
-    // Check if I am involved in another request (as Sender or Receiver)
     if (rUserId === userId || rOpponentId === userId) {
       userHasPending = true;
     }
-    // Check if Opponent is involved in another request (as Sender or Receiver)
     if (rUserId === opponentId || rOpponentId === opponentId) {
       opponentHasPending = true;
     }
   }
 
   if (userHasPending) {
-    // Only send if player is not in game
     if (!fromPlayer || !fromPlayer.inGameWith) {
       ws.send(
         JSON.stringify({
@@ -461,7 +461,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   }
 
   if (opponentHasPending) {
-    // Only send if player is not in game
     if (!fromPlayer || !fromPlayer.inGameWith) {
       ws.send(
         JSON.stringify({
@@ -478,7 +477,6 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  // 7. Create New Request
   const requestId = generateId();
 
   if (gameType !== GAME_TYPES.BATTLE) {
@@ -495,13 +493,12 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
       stake,
       tournamentId,
       gameType,
-      rules, // ✅ Store rules in pending request
+      rules, 
       timestamp: Date.now(),
       timeout: expiryTimeout,
     });
   }
 
-  // Only send game request to opponent if they're not in a game
   if (toPlayer && !toPlayer.inGameWith) {
     toPlayer.ws.send(
       JSON.stringify({
@@ -513,22 +510,21 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
           opponent: { ...opponent, _id: opponentId },
           stake,
           gameType,
-          rules, // ✅ Send rules to opponent client
+          rules, 
           expiresAt: Date.now() + 10000,
         },
       }),
     );
     
-    // Send notification only if we sent the WS message
     sendGameRequestNotification({
-      _id: opponentId,              // Recipient
+      _id: opponentId,              
       requestId,
       stake: stake,
       tournamentId,
       gameType,
-      senderUsername: user.username, // ✅ ADD: Sender's username
-      senderId: userId,              // ✅ ADD: Sender's ID (optional)
-      rules, // ✅ Include rules in notification payload
+      senderUsername: user.username, 
+      senderId: userId,              
+      rules, 
     }, User);
   } else if (toPlayer && toPlayer.inGameWith) {
     const request = pendingRequests.get(requestId);

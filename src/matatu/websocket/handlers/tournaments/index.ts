@@ -11,7 +11,6 @@ import { WsRequestProps, GameStake } from '../../types';
 import { generateId } from '../../wsUtil';
 import { handleAIGameRequest } from '@matatu/websocket/aiPlayer';
 
-// --- CONFIGURATION ---
 const allowAIUsers = true;
 
 export const GAME_TYPES = {
@@ -19,8 +18,6 @@ export const GAME_TYPES = {
   TOURNAMENT: 'TOURNAMENT',
   BATTLE: 'BATTLE',
 };
-
-// --- INTERFACES ---
 
 export interface PlayerData {
   ws: WebSocket & { _id: string };
@@ -92,25 +89,17 @@ interface TournamentData {
   invitationCode?: string;
 }
 
-// --- STATE MANAGEMENT ---
-
 export const broadcastRequests = new Map<string, BroadcastRequest>();
 
-/**
- * ✅ SAFE DELETE: Safely delete a pending request and clear its timeout
- * Also removes from parent broadcast's sentRequestIds
- */
 const deletePendingRequest = (requestId: string, reason: string = 'unknown'): boolean => {
   const request = pendingRequests.get(requestId);
   if (!request) return false;
 
-  // Clear timeout
   if (request.timeout) {
     clearTimeout(request.timeout);
     request.timeout = null;
   }
 
-  // ✅ FIX: Remove from parent broadcast if exists
   if (request.broadcastId) {
     const broadcast = broadcastRequests.get(request.broadcastId);
     if (broadcast) {
@@ -125,11 +114,9 @@ const deletePendingRequest = (requestId: string, reason: string = 'unknown'): bo
   return true;
 };
 
-// --- HELPERS ---
-
 /**
  * ✅ IMPROVED: CHECK BUSY STATUS
- * Validates both gameMap and gameState existence
+ * Now properly identifies players waiting between tournament rounds.
  */
 const isPlayerBusy = (userId: string): boolean => {
   if (!userId) return false;
@@ -137,12 +124,16 @@ const isPlayerBusy = (userId: string): boolean => {
   // 1. Check Global Game Map
   const gameId = playerGameMap.get(userId);
   if (gameId) {
+    // 🛡️ Ensure they are recognized as busy while transitioning between rounds
+    if (gameId.startsWith('TRANSITION_')) {
+      return true;
+    }
+
     const game = gameStates.get(gameId);
     if (game && game.players?.[userId]) {
-      return true; // Busy in a valid game with proper player entry
+      return true; 
     }
     
-    // ✅ Cleanup stale mapping
     playerGameMap.delete(userId);
     
     const client = clients.get(userId);
@@ -155,13 +146,17 @@ const isPlayerBusy = (userId: string): boolean => {
   // 2. Check Client Socket State
   const client = clients.get(userId);
   if (client && client.inGameWith) {
-    // ✅ FIX: Validate the inGameWith actually exists
     const referencedGameId = client.gameId;
+    
+    // 🛡️ Do not clear their client state if they are transitioning
+    if (referencedGameId && referencedGameId.startsWith('TRANSITION_')) {
+      return true;
+    }
+    
     if (referencedGameId && gameStates.has(referencedGameId)) {
       return true;
     }
     
-    // Stale client state - clean it
     client.inGameWith = undefined;
     client.gameId = undefined;
   }
@@ -169,9 +164,6 @@ const isPlayerBusy = (userId: string): boolean => {
   return false;
 };
 
-/**
- * ✅ NEW: Check if specific pairing already has a pending request
- */
 const hasPendingRequestBetween = (userId1: string, userId2: string): boolean => {
   for (const request of pendingRequests.values()) {
     const uId = request.user?._id?.toString() || request.requester?._id?.toString();
@@ -184,9 +176,6 @@ const hasPendingRequestBetween = (userId1: string, userId2: string): boolean => 
   return false;
 };
 
-/**
- * Checks if a player has any outgoing or incoming requests pending.
- */
 const hasPendingRequests = (userId: string): boolean => {
   for (const request of pendingRequests.values()) {
     const uId = request.user?._id?.toString() || request.requester?._id?.toString();
@@ -199,9 +188,6 @@ const hasPendingRequests = (userId: string): boolean => {
   return false;
 };
 
-/**
- * ✅ REVOKE VIA REQUEST ID
- */
 export const cancelRequestByRequestId = (targetRequestId: string) => {
   const pendingReq = pendingRequests.get(targetRequestId);
   
@@ -218,9 +204,6 @@ export const cancelRequestByRequestId = (targetRequestId: string) => {
   return false;
 };
 
-/**
- * ✅ IMPROVED: Cancels a broadcast with proper cleanup
- */
 export const cancelBroadcast = (broadcastId: string, acceptedRequestId: string | null) => {
   const broadcast = broadcastRequests.get(broadcastId);
   if (!broadcast) return;
@@ -231,18 +214,15 @@ export const cancelBroadcast = (broadcastId: string, acceptedRequestId: string |
     broadcast.timeout = null;
   }
 
-  // Create a copy to avoid modification during iteration
   const requestsToCancel = [...broadcast.sentRequestIds];
 
   requestsToCancel.forEach((reqId) => {
-    // Skip the request that was accepted (if any)
     if (acceptedRequestId && reqId === acceptedRequestId) return;
 
     const otherReq = pendingRequests.get(reqId);
     if (otherReq) {
       deletePendingRequest(reqId, 'broadcast cancelled');
 
-      // Notify opponent only if they are human and NOT busy
       if (!otherReq.opponent?.isAI) {
         const otherClient = clients.get(otherReq.opponent._id);
         
@@ -281,8 +261,6 @@ const sendError = (ws: any, message: string) => {
     }
   }
 };
-
-// --- DATABASE FETCHERS ---
 
 async function getTournamentById(tournamentId: string, TournamentModel: Model<any>): Promise<TournamentData | null> {
   try {
@@ -336,13 +314,10 @@ async function getUserWithTournamentData(userId: string, UserModel: Model<any>):
   }
 }
 
-// --- LOGIC: ELIGIBILITY & OPPONENTS ---
-
 function validateUserEligibility(
   user: UserWithTournamentData,
   tournament: TournamentData
 ): { eligible: boolean; reason?: string; userBalance: number } {
-  // ✅ AI players don't need validation (infinite balance, always eligible)
   if (user.isAI) {
     return { eligible: true, userBalance: user.balance };
   }
@@ -378,25 +353,21 @@ async function findTournamentOpponents(
     const stake = tournament.stake || { amount: 0, charge: 0 };
     const requiredCredits = (stake.amount || 0) + (stake.charge || 0);
 
-    // 1. Get Online Users who are NOT Busy
     const onlineUserIds = Array.from(clients.keys());
     const candidates = onlineUserIds.filter((_id) => 
       _id !== requestingUser._id && !isPlayerBusy(_id)
     );
 
-    // 2. Build Query
     let queryConditions: any = {
       _id: { $in: candidates },
       balance: { $gte: requiredCredits },
       isAI: { $ne: true },
     };
 
-    // Private Filter
     if (tournament.type === 'private' && tournament.allowedUsers) {
       queryConditions._id = { $in: candidates.filter((id) => tournament.allowedUsers.includes(id)) };
     }
 
-    // Level & History Filter
     const reqProgress = requestingUser.tournamentProgress?.find((tp) => tp.tournamentId === tournamentId);
     const opponentsPlayed = reqProgress?.opponentsPlayed || [];
 
@@ -416,15 +387,12 @@ async function findTournamentOpponents(
       if (levelConditions.length > 0) queryConditions.$or = levelConditions;
     }
 
-    // 3. Execute DB Query
     let eligibleOpponentsRaw = await UserModel.find(queryConditions)
       .select('_id username avatar balance isAI tournamentProgress')
       .limit(10)
       .lean();
 
-    // 4. Fallback to AI if allowed and empty
     if (eligibleOpponentsRaw.length === 0 && allowAIUsers) {
-      // ✅ NO BALANCE CHECK for AI - they have infinite balance
       const aiQuery: any = { isAI: true };
       if (opponentsPlayed.length > 0) aiQuery._id = { $nin: opponentsPlayed };
       
@@ -436,12 +404,10 @@ async function findTournamentOpponents(
       eligibleOpponentsRaw.sort(() => 0.5 - Math.random());
     }
 
-    // 5. ✅ RE-VALIDATE: Filter out anyone who became busy during DB query
     const processedOpponents: TournamentOpponent[] = [];
     for (const opponent of eligibleOpponentsRaw) {
       const opponentId = opponent._id.toString();
       
-      // ✅ Skip if now busy or already has pending request
       if (!opponent.isAI && (isPlayerBusy(opponentId) || hasPendingRequestBetween(requestingUser._id, opponentId))) {
         continue;
       }
@@ -449,7 +415,6 @@ async function findTournamentOpponents(
       const tp = opponent.tournamentProgress?.find((t: any) => t.tournamentId.toString() === tournamentId);
       let effectiveLevel = opponent.isAI ? currentLevel : (tp?.currentLevel || 0);
 
-      // Match Logic
       let isMatch = false;
       if (currentLevel === 1) {
         if (effectiveLevel <= 1) isMatch = true;
@@ -476,8 +441,6 @@ async function findTournamentOpponents(
   }
 }
 
-// --- BROADCAST LOGIC ---
-
 async function sendTournamentRequestsToAll(
   user: UserWithTournamentData,
   eligibleOpponents: TournamentOpponent[],
@@ -494,7 +457,7 @@ async function sendTournamentRequestsToAll(
     tournamentId: tournament._id,
     sentRequestIds: [],
     isCompleted: false,
-    timeout: null, // Set after loop completes
+    timeout: null,
   };
 
   broadcastRequests.set(broadcastId, broadcast);
@@ -503,7 +466,6 @@ async function sendTournamentRequestsToAll(
     for (const opponent of eligibleOpponents) {
       if (opponent.isAI) continue;
 
-      // ✅ FINAL VALIDATION: Triple-check before creating request
       if (isPlayerBusy(opponent._id) || hasPendingRequestBetween(user._id, opponent._id)) {
         failedCount++;
         continue;
@@ -529,7 +491,6 @@ async function sendTournamentRequestsToAll(
         broadcastId,
       };
 
-      // ✅ FIX: Include status field
       pendingRequests.set(requestId, {
         id: requestId,
         requester: { ...user, isAI: false },
@@ -541,16 +502,14 @@ async function sendTournamentRequestsToAll(
         betAmount: (tournament.stake?.amount || 0) + (tournament.stake?.charge || 0),
         timestamp: Date.now(),
         broadcastId,
-        status: 'pending', // ✅ CRITICAL FIX
+        status: 'pending', 
         processingBy: undefined,
         timeout: setTimeout(() => deletePendingRequest(requestId, 'individual timeout'), 30000),
       });
 
-      // Add to broadcast AFTER creating request
       broadcast.sentRequestIds.push(requestId);
       sentRequestIds.push(requestId);
 
-      // ✅ SAFE SEND with try-catch
       const client = clients.get(opponent._id);
       if (client && client.ws.readyState === 1 && !client.inGameWith) {
         try {
@@ -568,25 +527,20 @@ async function sendTournamentRequestsToAll(
       }
     }
 
-    // ✅ Set broadcast timeout AFTER all requests are created
     if (broadcast.sentRequestIds.length > 0) {
       broadcast.timeout = setTimeout(() => cancelBroadcast(broadcastId, null), 10000);
     } else {
-      // No requests were successfully created - clean up broadcast
       broadcastRequests.delete(broadcastId);
     }
 
   } catch (error) {
     console.error('[Tournament] Error in sendTournamentRequestsToAll:', error);
-    // ✅ Cleanup on error
     cancelBroadcast(broadcastId, null);
     throw error;
   }
 
   return { broadcastId, sentRequestIds, failedCount };
 }
-
-// --- MAIN HANDLER ---
 
 export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   if (!ws.db) return sendError(ws, 'Internal Error: Database context missing');
@@ -597,7 +551,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
 
   if (!userId || !tournamentId) return sendError(ws, 'Invalid request parameters');
 
-  // ✅ 1. CHECK REQUESTER STATUS
   if (isPlayerBusy(userId)) {
     return sendError(ws, 'You are currently in an active game.');
   }
@@ -620,7 +573,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
     const currentLevel = level || 1; 
     let eligibleOpponents: TournamentOpponent[] = [];
 
-    // --- CASE A: TARGETED REQUEST ---
     if (opponent?._id) {
       if (opponent._id === userId) return sendError(ws, "Cannot challenge yourself");
       
@@ -630,7 +582,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
           
       if (!targetUser) return sendError(ws, 'Opponent not found.');
 
-      // AI Logic - no balance validation needed
       if (targetUser.isAI) {
         const aiPayload = {
           ...data,
@@ -642,7 +593,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         return await handleAIGameRequest({ ws, data: aiPayload });
       }
 
-      // ✅ Validate balance for HUMAN targeted opponent only
       const requiredCredits = (tournament.stake?.amount || 0) + (tournament.stake?.charge || 0);
       if (targetUser.balance < requiredCredits) {
         return ws.send(JSON.stringify({
@@ -651,7 +601,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         }));
       }
 
-      // Check if Human Target is BUSY
       if (isPlayerBusy(targetUser._id.toString())) {
         return ws.send(JSON.stringify({
           type: WebSocketMessageType.GAME_REQUEST_DECLINED,
@@ -659,7 +608,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         }));
       }
 
-      // ✅ Check for duplicate request
       if (hasPendingRequestBetween(userId, targetUser._id.toString())) {
         return sendError(ws, 'You already have a pending request with this opponent.');
       }
@@ -673,9 +621,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         currentLevel: 1
       });
 
-    } 
-    // --- CASE B: OPEN SEARCH ---
-    else {
+    } else {
       eligibleOpponents = await findTournamentOpponents(
         userWithData, 
         tournamentId, 
@@ -692,12 +638,10 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       }));
     }
 
-    // Send Requests
     const result = await sendTournamentRequestsToAll(userWithData, eligibleOpponents, tournament);
     createdBroadcastId = result.broadcastId;
 
   } catch (error) {
-    // ✅ FIX: Cleanup broadcast if it was created
     if (createdBroadcastId) {
       const broadcast = broadcastRequests.get(createdBroadcastId);
       if (broadcast) {

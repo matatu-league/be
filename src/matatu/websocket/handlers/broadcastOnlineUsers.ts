@@ -24,19 +24,30 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
   for (const [_id, clientData] of clients) {
     if (!_id || !clientData) continue;
 
+    // ✅ FIX: Restrict Max Stake to 1000 in broadcast
+    let displayStake = clientData.stake;
+    if (displayStake && displayStake.amount > 1000) {
+      displayStake = { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' };
+    }
+
+    let displayActiveStake = clientData.activeStake;
+    if (displayActiveStake && displayActiveStake.amount > 1000) {
+      displayActiveStake = { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' };
+    }
+
     // Construct the object
     const publicProfile: PublicPlayerData = {
       _id,
       username: clientData.username,
       avatar: clientData.avatar,
       balance: clientData.balance,
-      // ✅ FIX: Use actual client stake so Cipher keeps 500, Nova keeps 0
-      stake: clientData.stake,
+      // ✅ FIX: Use capped stakes
+      stake: displayStake,
       isAI: !!clientData.isAI,
       inGameWith: clientData.inGameWith, // ✅ Included in response
       myBattle: clientData.myBattle,
       gameId: clientData.gameId,
-      activeStake: clientData.activeStake,
+      activeStake: displayActiveStake,
     };
 
     // 1. AI Players: Always include
