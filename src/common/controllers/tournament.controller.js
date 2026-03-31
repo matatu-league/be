@@ -7,6 +7,13 @@ import { levelNameOptions } from '../models/Tournament';
 const PRIZE_CONFIG = {
   "tiers": [
     {
+      "amount": 500,
+      "multiplier": 2,
+      "formats": [
+        {"gamesCount": 3, "charge": 75, "points": 9}
+      ]
+    },
+    {
       "amount": 1000,
       "multiplier": 2,
       "formats": [

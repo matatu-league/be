@@ -317,11 +317,11 @@ export const handleNearbyPlayers = async (
       if (!forceInclude && !canWithdraw) return undefined;
 
       const payments = [];
-      payments.push({ type: 'BUY', min: 500 });
+      payments.push({ type: 'BUY COINS', min: 500 });
       
       if (canWithdraw) {
         payments.push({
-          type: 'SELL', min: 5000,
+          type: 'SELL COINS', min: 5000,
           charges: [
             { min: 3000, max: 25000, fee: 800 },
             { min: 25001, max: 50000, fee: 1000 },

@@ -30,6 +30,13 @@ const AI_POINTS_REWARD = 0;
 const PRIZE_CONFIG = {
   tiers: [
     {
+      amount: 500,
+      multiplier: 2,
+      formats: [
+        { gamesCount: 3, charge: 75, points: 3 }
+      ],
+    },
+    {
       amount: 1000,
       multiplier: 2,
       formats: [
@@ -497,6 +504,18 @@ export const endGame = async ({
         if (loserIdStr) {
             const lClient = clients.get(loserIdStr);
             if (lClient) lClient.gameId = transitionId;
+        }
+
+        // 🧹 PURGE any existing requests involving these transitioning players immediately
+        for (const [reqId, request] of pendingRequests.entries()) {
+           const rUId = String(request.user._id);
+           const rOId = request.opponent ? String(request.opponent._id) : null;
+           
+           if (rUId === winnerIdStr || rOId === winnerIdStr ||
+              (loserIdStr && (rUId === loserIdStr || rOId === loserIdStr))) {
+               if (request.timeout) clearTimeout(request.timeout);
+               pendingRequests.delete(reqId);
+           }
         }
     } else {
         // 🧹 Normal cleanup - completely release players

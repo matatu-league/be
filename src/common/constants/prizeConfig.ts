@@ -1,14 +1,12 @@
 // src/common/constants/prizeConfig.ts
 export const PRIZE_CONFIG = {
   tiers: [
-    // Add trial/free tier
     {
-      amount: 0,
-      multiplier: 1,
+      amount: 500,
+      multiplier: 2,
       formats: [
-        { gamesCount: 1, charge: 0, points: 0 },
-        { gamesCount: 3, charge: 0, points: 0 },
-      ]
+        { gamesCount: 3, charge: 75, points: 3 }
+      ],
     },
     {
       amount: 1000,
@@ -16,7 +14,7 @@ export const PRIZE_CONFIG = {
       formats: [
         { gamesCount: 3, charge: 75, points: 9 },
         { gamesCount: 5, charge: 125, points: 15 },
-      ]
+      ],
     },
     {
       amount: 2000,
@@ -26,7 +24,7 @@ export const PRIZE_CONFIG = {
         { gamesCount: 5, charge: 125, points: 15 },
         { gamesCount: 7, charge: 175, points: 21 },
         { gamesCount: 9, charge: 225, points: 27 },
-      ]
+      ],
     },
     {
       amount: 5000,
@@ -38,7 +36,7 @@ export const PRIZE_CONFIG = {
         { gamesCount: 9, charge: 400, points: 27 },
         { gamesCount: 11, charge: 500, points: 33 },
         { gamesCount: 13, charge: 600, points: 39 },
-      ]
+      ],
     },
     {
       amount: 10000,
@@ -50,9 +48,9 @@ export const PRIZE_CONFIG = {
         { gamesCount: 9, charge: 800, points: 27 },
         { gamesCount: 11, charge: 1000, points: 33 },
         { gamesCount: 13, charge: 1200, points: 39 },
-      ]
-    }
-  ]
+      ],
+    },
+  ],
 } as const;
 
 export type PrizeTier = typeof PRIZE_CONFIG.tiers[number];

@@ -108,14 +108,17 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
 
   const fromPlayer = clients.get(userId);
   const toPlayer = clients.get(opponentId);
-  
-  if (fromPlayer && fromPlayer.inGameWith) {
+
+  // ✅ Strict checks to prevent silently dropping requests when clients are busy
+  if (fromPlayer && fromPlayer.inGameWith && !playerGameMap.has(userId)) {
     cleanupStaleRequests(userId);
+    ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'You are currently busy.' }));
     return; 
   }
-  
-  if (toPlayer && toPlayer.inGameWith) {
+
+  if (toPlayer && toPlayer.inGameWith && !playerGameMap.has(opponentId)) {
     cleanupStaleRequests(opponentId);
+    ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'Your opponent is currently busy.' }));
     return; 
   }
 
@@ -193,7 +196,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
-  // 4. Existing Game Check - STRICT MODE
+  // 4. Existing Game Check
   const userGameId = playerGameMap.get(userId);
   const opponentGameId = playerGameMap.get(opponentId);
 
@@ -206,7 +209,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         ws.send(
           JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-            message: 'You are already in an active game',
+            message: 'You are waiting for the next tournament round',
             reason: 'USER_IN_ACTIVE_GAME',
             to: opponentId,
             from: userId,
@@ -313,7 +316,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         ws.send(
           JSON.stringify({
             type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-            message: 'Your opponent is currently in another game.',
+            message: 'Your opponent is waiting for their next tournament round',
             reason: 'OPPONENT_IN_ACTIVE_GAME',
             to: opponentId,
             from: userId,

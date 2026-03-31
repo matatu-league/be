@@ -116,49 +116,26 @@ const deletePendingRequest = (requestId: string, reason: string = 'unknown'): bo
 
 /**
  * ✅ IMPROVED: CHECK BUSY STATUS
- * Now properly identifies players waiting between tournament rounds.
+ * Removed dangerous side effects that prematurely cleared states.
+ * Strictly verifies the lock map and client socket bindings.
  */
 const isPlayerBusy = (userId: string): boolean => {
   if (!userId) return false;
 
-  // 1. Check Global Game Map
+  // 1. Check Global Game Map Lock
   const gameId = playerGameMap.get(userId);
   if (gameId) {
-    // 🛡️ Ensure they are recognized as busy while transitioning between rounds
-    if (gameId.startsWith('TRANSITION_')) {
-      return true;
-    }
-
-    const game = gameStates.get(gameId);
-    if (game && game.players?.[userId]) {
-      return true; 
-    }
-    
-    playerGameMap.delete(userId);
-    
-    const client = clients.get(userId);
-    if (client) {
-      client.inGameWith = undefined;
-      client.gameId = undefined;
-    }
+    // If they have a game map lock (either active game or a transition),
+    // they are definitively busy.
+    return true;
   }
 
   // 2. Check Client Socket State
   const client = clients.get(userId);
-  if (client && client.inGameWith) {
-    const referencedGameId = client.gameId;
-    
-    // 🛡️ Do not clear their client state if they are transitioning
-    if (referencedGameId && referencedGameId.startsWith('TRANSITION_')) {
+  if (client) {
+    if (client.inGameWith || client.gameId) {
       return true;
     }
-    
-    if (referencedGameId && gameStates.has(referencedGameId)) {
-      return true;
-    }
-    
-    client.inGameWith = undefined;
-    client.gameId = undefined;
   }
 
   return false;
