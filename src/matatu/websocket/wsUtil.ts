@@ -12,6 +12,8 @@ import { endGame } from './handlers/endGame';
 import { ObjectId } from 'mongodb';
 import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { sendGameLostTimeoutNotification } from '@common/firebase/notifications';
+import { Model } from 'mongoose'; 
+import { cleanupOldGames } from '@common/models/GameSession';
 
 interface GameRequest {
   from: string;
@@ -22,14 +24,6 @@ interface GameRequest {
 }
 
 type PendingRequestsMap = Map<string, GameRequest>;
-
-// Centralized timeout tracking for all game-related timeouts
-const activeGameTimeouts = new Map<
-  string,
-  {
-    waitTimeout?: NodeJS.Timeout;
-  }
->();
 
 // Utility Functions
 interface NotifyExpiryProps {
@@ -116,7 +110,6 @@ export const sendToClient = ({ ws, message }: SendToClientProps): void => {
 const getDbFromGame = (gameId: string) => {
   const gameState = gameStates.get(gameId);
   if (!gameState) return null;
-  // Try to find an online player to get the DB connection from their socket
   for (const pid of Object.keys(gameState.players)) {
     const client = clients.get(pid);
     if (client?.ws?.db) return client.ws.db;
@@ -134,12 +127,12 @@ const isPlayerActuallyConnected = (_id: string): boolean => {
 
   const ws = client.ws as ExtendedWebSocket;
 
-  // Check multiple connection indicators
+  // ✅ CRITICAL FIX: Removed `!ws.awaitingPong`. 
+  // Being in transit for a ping response does NOT mean the player is disconnected.
   return (
     ws.readyState === WebSocket.OPEN &&
-    !ws.awaitingPong && // Not waiting for pong response
-    (ws.pingFailures || 0) < 3 && // Haven't failed multiple pings
-    ws.isAlive !== false // Not marked as dead
+    (ws.pingFailures || 0) < 3 && 
+    ws.isAlive !== false 
   );
 };
 
@@ -176,18 +169,14 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
   if (gameId) {
     const gameState = gameStates.get(gameId);
     if (gameState) {
-      // Update status FIRST so startTimeout and broadcast see the correct state
       if (gameState.players[_id]) {
         gameState.players[_id].status = 'DISCONNECTED';
 
-        // ✅ CRITICAL: Track disconnection timestamp if not already set
-        // This ensures the FIRST disconnect time is preserved for dual disconnects
         if (!gameState.players[_id].disconnectedAt) {
           gameState.players[_id].disconnectedAt = Date.now();
         }
       }
 
-      // Start the grace period timeout
       startTimeout(gameId, ws.db);
 
       broadcastToGame({
@@ -244,12 +233,10 @@ export const clearAllTimeoutsForGame = (gameId: string): void => {
   gameStates.set(gameId, gameState);
 };
 
-// ✅ UPDATED: Accepts optional dbContext with comprehensive disconnect handling
 export const startTimeout = (gameId: string, dbContext?: any) => {
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
 
-  // Resolve DB models
   let db = dbContext || getDbFromGame(gameId);
 
   if (gameState.waitTimeout) {
@@ -265,19 +252,14 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
 
   const waitTimeout = setTimeout(() => {
     const latestGameState = gameStates.get(gameId);
-    if (!latestGameState || latestGameState.currentTimeoutId !== timeoutId)
-      return;
+    if (!latestGameState || latestGameState.currentTimeoutId !== timeoutId) return;
     if (latestGameState.status === 'GAME_OVER') return;
 
     const players = latestGameState.players;
     const playerIds = Object.keys(players);
 
-    // ✅ CRITICAL: Verify ACTUAL connection status by checking WebSocket state
-    // Don't rely solely on player.status - verify against actual socket
     const connectionStatus = playerIds.map(pid => {
       const player = players[pid];
-
-      // Check actual WebSocket connection state
       const isActuallyConnected = player.isAI || isPlayerActuallyConnected(pid);
 
       return {
@@ -289,76 +271,64 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
       };
     });
 
-    connectionStatus.map(s => ({
-      id: s._id.substring(0, 8),
-      claim: s.statusClaim,
-      actual: s.actuallyConnected,
-      disconnectTime: s.disconnectedAt
-    }))
-    // );
+    const actuallyDisconnected = connectionStatus.filter(p => !p.actuallyConnected && !p.isAI);
 
-  // Find all actually disconnected players (excluding AI)
-  const actuallyDisconnected = connectionStatus.filter(p =>
-    !p.actuallyConnected && !p.isAI
-  );
+    let winnerId: string;
+    let loserId: string;
+    let reason: string;
 
-  let winnerId: string;
-  let loserId: string;
-  let reason: string;
+    if (actuallyDisconnected.length === 2) {
+      const sortedByDisconnect = actuallyDisconnected.sort((a, b) => {
+        const timeA = a.disconnectedAt || Date.now();
+        const timeB = b.disconnectedAt || Date.now();
+        return timeA - timeB;
+      });
 
-  if (actuallyDisconnected.length === 2) {
-    // ✅ CASE 1: BOTH PLAYERS DISCONNECTED
-    // The first one to disconnect loses (earliest disconnectedAt timestamp)
-    const sortedByDisconnect = actuallyDisconnected.sort((a, b) => {
-      const timeA = a.disconnectedAt || Date.now();
-      const timeB = b.disconnectedAt || Date.now();
-      return timeA - timeB;
+      loserId = sortedByDisconnect[0]._id; 
+      winnerId = sortedByDisconnect[1]._id; 
+      // ✅ CRITICAL FIX: Map to 'TIMEOUT' so endGame.ts properly applies tournament grand prizes
+      reason = 'TIMEOUT'; 
+    } else if (actuallyDisconnected.length === 1) {
+      loserId = actuallyDisconnected[0]._id;
+      winnerId = playerIds.find((pid) => pid !== loserId)!;
+      reason = 'OPPONENT_DISCONNECTED';
+    } else {
+      loserId = latestGameState.currentTurn;
+      winnerId = playerIds.find((pid) => pid !== loserId)!;
+      reason = 'TIMEOUT';
+    }
+
+    // ✅ CRITICAL FIX: Guard against null properties crashing the timeout execution
+    if (!loserId || !winnerId || !players[loserId]) {
+      console.error(`[Timeout Error] Missing player IDs. Loser: ${loserId}, Winner: ${winnerId}. Broadcasting fallback error.`);
+      // ✅ FIX: Must broadcast BEFORE deleting the game state, otherwise broadcastToGame finds no players to send to!
+      broadcastToGame({
+        gameId,
+        message: {
+          type: 'GAME_OVER',
+          data: { gameState: { status: 'GAME_OVER', gameOverState: { reason: 'SERVER_ERROR' } } }
+        }
+      });
+      gameStates.delete(gameId);
+      return;
+    }
+
+    const loserPlayer = players[loserId];
+    const stake = loserPlayer.stake;
+    const isAI = loserPlayer.isAI;
+
+    if (db) {
+      const { User } = db;
+      sendGameLostTimeoutNotification({ _id: loserId, isAI }, stake, User);
+    }
+
+    endGame({
+      gameId,
+      winner: winnerId,
+      loser: { stake, _id: loserId },
+      reason: reason,
+      models: db 
     });
-
-    loserId = sortedByDisconnect[0]._id; // First to disconnect
-    winnerId = sortedByDisconnect[1]._id; // Second to disconnect
-    reason = 'DUAL_DISCONNECT_FIRST_LOST';
-
-  } else if (actuallyDisconnected.length === 1) {
-    // ✅ CASE 2: ONE PLAYER DISCONNECTED
-    // The disconnected player loses
-    loserId = actuallyDisconnected[0]._id;
-    winnerId = playerIds.find((pid) => pid !== loserId)!;
-    reason = 'OPPONENT_DISCONNECTED';
-
-  } else {
-    // ✅ CASE 3: BOTH CONNECTED (or AI game)
-    // Current turn player timed out on their move
-    loserId = latestGameState.currentTurn;
-    winnerId = playerIds.find((pid) => pid !== loserId)!;
-    reason = 'TIMEOUT';
-
-  }
-
-  // Safety check
-  if (!winnerId || !loserId) {
-    return;
-  }
-
-  const loserPlayer = players[loserId];
-  const stake = loserPlayer.stake;
-  const isAI = loserPlayer.isAI;
-
-  // ✅ Use resolved DB for notifications and updates
-  if (db) {
-    const { User } = db;
-    // Pass User model to notification service
-    sendGameLostTimeoutNotification({ _id: loserId, isAI }, stake, User);
-  }
-
-  // Pass db models to endGame
-  endGame({
-    gameId,
-    winner: winnerId,
-    loser: { stake, _id: loserId },
-    reason: reason,
-    models: db // Inject models
-  });
 
     latestGameState.status = 'GAME_OVER';
     latestGameState.waitTimeout = null;
@@ -372,17 +342,18 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
 };
 
 export const hasActiveTimeouts = (gameId: string): boolean => {
-  const timeouts = activeGameTimeouts.get(gameId);
-  if (!timeouts) return false;
-  return Object.values(timeouts).some((timeout) => timeout !== undefined);
+  // ✅ FIX: Read directly from gameState, since activeGameTimeouts map was never updated
+  const gameState = gameStates.get(gameId);
+  return !!gameState && (!!gameState.waitTimeout || !!gameState.currentTimeoutId);
 };
 
 export const getActiveTimeoutTypes = (gameId: string): string[] => {
-  const timeouts = activeGameTimeouts.get(gameId);
-  if (!timeouts) return [];
-  return Object.entries(timeouts)
-    .filter(([_, timeout]) => timeout !== undefined)
-    .map(([type]) => type);
+  // ✅ FIX: Read directly from gameState
+  const gameState = gameStates.get(gameId);
+  const types: string[] = [];
+  if (gameState?.waitTimeout) types.push('waitTimeout');
+  if (gameState?.currentTimeoutId) types.push('currentTimeoutId');
+  return types;
 };
 
 interface ValidateStakeParams {
@@ -398,7 +369,6 @@ export const validateNewStake = async ({
   gameStake,
   userId,
 }: ValidateStakeParams) => {
-  // ✅ ENFORCE STRICT MAX STAKE LIMIT OF 1000
   if (userStake > 1000) {
     userStake = 1000;
   }
@@ -416,7 +386,6 @@ export const validateNewStake = async ({
   const client = clients.get(userId);
   let currentClientStake = client?.stake;
 
-  // ✅ CRITICAL FIX: Ensure current client stake doesn't bypass the 1000 cap
   if (currentClientStake && currentClientStake.amount > 1000) {
     currentClientStake = null; 
   }
@@ -425,7 +394,6 @@ export const validateNewStake = async ({
 
   let chosenStake = null;
 
-  // 1. Check if we should keep the existing Client Stake
   let keepClientStake = false;
   if (currentClientStake) {
     const clientLevel = levels.find(
@@ -443,7 +411,6 @@ export const validateNewStake = async ({
     }
   }
 
-  // 2. If not keeping client stake, determine new stake
   if (!keepClientStake) {
     if (userLevel && balance >= userLevel.amount + userLevel.charge) {
       chosenStake = userLevel;
@@ -452,7 +419,6 @@ export const validateNewStake = async ({
     }
   }
 
-  // 3. Optimization: Skip update if stake hasn't changed
   if (
     currentClientStake &&
     chosenStake &&
@@ -461,7 +427,6 @@ export const validateNewStake = async ({
     return chosenStake;
   }
 
-  // 4. Perform Update (Memory + Broadcast)
   if (chosenStake) {
     await handleUpdateStake({
       ws: client?.ws,
@@ -475,18 +440,16 @@ export const validateNewStake = async ({
   return chosenStake;
 };
 
-// Helper function to find the highest stake level the player can afford
 export const findHighestAffordableStake = (levels: any[], balance: number) => {
   const affordableLevels = levels.filter(
     (level) => balance >= level.amount + level.charge,
   );
 
   if (affordableLevels.length === 0) {
-    return levels.reduce((lowest, level) =>
-      level.amount + level.charge < lowest.amount + lowest.charge
-        ? level
-        : lowest,
-    );
+    // ✅ CRITICAL FIX: Don't force players into debt! 
+    // If they can't afford the lowest tier, return a free game placeholder 
+    // rather than forcing them into the lowest paid tier anyway.
+    return { amount: 0, charge: 0, points: 0, name: 'FREE_PLAY' };
   }
 
   return affordableLevels.reduce((highest, level) =>

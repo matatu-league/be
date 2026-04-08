@@ -2,3 +2,5 @@
 ngrok http --domain=simple-maggot-expert.ngrok-free.app 3000
 # kill -9 $(lsof -ti:3000)
 1000103002277
+
+# http://127.0.0.1:5500/

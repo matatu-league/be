@@ -10,12 +10,12 @@ import User from '../common/models/User';
 
 dotenv.config();
 
-const WHOT_DB_URI = process.env.WHOT_DB_URI;
+const MATATU_DB_URI = process.env.MATATU_DB_URI;
 
 async function migrate() {
   try {
     console.log('🔌 Connecting to MongoDB...');
-    await mongoose.connect(WHOT_DB_URI);
+    await mongoose.connect(MATATU_DB_URI);
     console.log('✅ Connected.');
 
     // 1. Seed the Themes Collection

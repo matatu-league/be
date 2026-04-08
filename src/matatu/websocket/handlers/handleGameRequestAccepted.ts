@@ -153,8 +153,8 @@ const sendError = (ws: any, message: string, code?: string): void => {
 };
 
 /**
- * ✅ CLEANUP PLAYER REQUESTS
- * Removes all pending requests involving specific players
+ * ✅ CLEANUP PLAYER REQUESTS & NOTIFY 3RD PARTIES
+ * Removes all pending requests involving specific players and notifies third parties
  */
 const cleanupPlayerRequests = (userId: string, opponentId: string): number => {
   let cleanedCount = 0;
@@ -166,12 +166,33 @@ const cleanupPlayerRequests = (userId: string, opponentId: string): number => {
     if (request.status && request.status !== 'pending') continue;
     
     const rUserId = String(request.user?._id || request.requester?._id);
-    const rOpponentId = String(request.opponent?._id);
+    const rOpponentId = request.opponent ? String(request.opponent._id) : null;
     
     const involvesUser = rUserId === userId || rOpponentId === userId;
     const involvesOpponent = rUserId === opponentId || rOpponentId === opponentId;
     
     if (involvesUser || involvesOpponent) {
+      
+      // ✅ Identify any 3rd party player waiting on this canceled request
+      let thirdPartyId = null;
+      if (involvesUser) {
+        thirdPartyId = rUserId === userId ? rOpponentId : rUserId;
+      } else if (involvesOpponent) {
+        thirdPartyId = rUserId === opponentId ? rOpponentId : rUserId;
+      }
+
+      // ✅ Actively notify the 3rd party so their UI doesn't hang
+      if (thirdPartyId && thirdPartyId !== userId && thirdPartyId !== opponentId) {
+        const thirdPartyClient = clients.get(thirdPartyId);
+        if (thirdPartyClient && isWebSocketReady(thirdPartyClient.ws)) {
+          thirdPartyClient.ws.send(JSON.stringify({
+            type: WebSocketMessageType.GAME_REQUEST_DECLINED,
+            message: 'The player is now in another game.',
+            reason: 'PLAYER_BUSY'
+          }));
+        }
+      }
+
       deletePendingRequest(reqId, 'player now in game');
       cleanedCount++;
     }
@@ -262,8 +283,6 @@ export const handleGameRequestAccepted = async ({
 
     if (userGameCheck.inGame || opponentGameCheck.inGame) {
       console.error(`[GAME_ACCEPT] ❌ BLOCKED: Player already in active game`);
-      console.error(`  User ${userId}: ${userGameCheck.inGame ? `in game ${userGameCheck.gameId}` : 'free'}`);
-      console.error(`  Opponent ${opponentId}: ${opponentGameCheck.inGame ? `in game ${opponentGameCheck.gameId}` : 'free'}`);
       
       markRequestFailed(requestId, 'player busy');
       
@@ -446,8 +465,8 @@ export const handleGameRequestAccepted = async ({
     request.status = 'completed';
     deletePendingRequest(requestId, 'game started');
     
-    // Clean up all other requests involving these players
-    const cleanedCount = cleanupPlayerRequests(userId, opponentId);
+    // Clean up all other requests involving these players AND notify third parties
+    cleanupPlayerRequests(userId, opponentId);
  
     // Update online user status
     broadcastOnlineUsers();
@@ -462,21 +481,24 @@ export const handleGameRequestAccepted = async ({
       },
     };
 
-    // ✅ Get fresh client references and verify state
+    // ✅ Get fresh client references
     const userClient = clients.get(userId);
     const opponentClient = clients.get(opponentId);
 
-    // Only send to players who are properly linked to this game
-    if (userClient && isWebSocketReady(userClient.ws)) {
-      // Verify client state matches game state
-      if (userClient.inGameWith === opponentId && userClient.gameId === gameState.gameId) {
+    // ✅ CRITICAL FIX: Explicitly assign client connection states BEFORE sending broadcast
+    // Without this, the server starts the game but the players' screens freeze
+    if (userClient) {
+      userClient.inGameWith = opponentId;
+      userClient.gameId = gameState.gameId;
+      if (isWebSocketReady(userClient.ws)) {
         userClient.ws.send(JSON.stringify(response));
       }
     }
     
-    if (opponentClient && isWebSocketReady(opponentClient.ws)) {
-      // Verify client state matches game state
-      if (opponentClient.inGameWith === userId && opponentClient.gameId === gameState.gameId) {
+    if (opponentClient) {
+      opponentClient.inGameWith = userId;
+      opponentClient.gameId = gameState.gameId;
+      if (isWebSocketReady(opponentClient.ws)) {
         opponentClient.ws.send(JSON.stringify(response));
       }
     }
