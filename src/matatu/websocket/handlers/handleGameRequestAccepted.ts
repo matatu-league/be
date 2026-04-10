@@ -24,35 +24,29 @@ interface PendingRequest {
   tournamentId?: string;
   broadcastId?: string;
   timeout: NodeJS.Timeout | null;
-  status: RequestStatus; // ✅ Track processing status
-  processingBy?: string; // ✅ Track which handler is processing
-  rules?: 'JOKERS' | 'CLASSIC'; // ✅ Added rules to interface
+  status: RequestStatus; 
+  processingBy?: string; 
+  rules?: 'JOKERS' | 'CLASSIC'; 
 }
 
 /**
- * ✅ ATOMIC REQUEST CLAIM (FIXED)
- * Returns true only if this handler successfully claims the request
- * Now handles undefined status for backward compatibility
+ * ✅ ATOMIC REQUEST CLAIM
  */
 const claimRequest = (requestId: string, handlerId: string): boolean => {
   const request = pendingRequests.get(requestId) as PendingRequest;
   if (!request) return false;
   
-  // ✅ FIX: Initialize status if not set (backward compatibility)
   if (!request.status) {
     request.status = 'pending';
   }
   
-  // Only claim if still pending
   if (request.status !== 'pending') {
     return false;
   }
   
-  // Atomically claim the request
   request.status = 'processing';
   request.processingBy = handlerId;
   
-  // Clear timeout to prevent it from firing during processing
   if (request.timeout) {
     clearTimeout(request.timeout);
     request.timeout = null;
@@ -61,14 +55,10 @@ const claimRequest = (requestId: string, handlerId: string): boolean => {
   return true;
 };
 
-/**
- * ✅ SAFE DELETE: Safely delete a pending request
- */
 const deletePendingRequest = (requestId: string, reason: string = 'unknown'): boolean => {
   const request = pendingRequests.get(requestId) as PendingRequest;
   if (!request) return false;
   
-  // Clear timeout if still exists (safety net)
   if (request.timeout) {
     clearTimeout(request.timeout);
     request.timeout = null;
@@ -78,23 +68,14 @@ const deletePendingRequest = (requestId: string, reason: string = 'unknown'): bo
   return true;
 };
 
-/**
- * ✅ MARK REQUEST AS FAILED
- * Marks request as failed but doesn't delete it immediately
- */
 const markRequestFailed = (requestId: string, reason: string): void => {
   const request = pendingRequests.get(requestId) as PendingRequest;
   if (request && request.status === 'processing') {
     request.status = 'failed';
-    // Schedule cleanup after a short delay to allow duplicate attempts to see the failure
     setTimeout(() => deletePendingRequest(requestId, `failed: ${reason}`), 1000);
   }
 };
 
-/**
- * ✅ VALIDATE ACTIVE GAME STATE
- * Checks if player is truly in an active game (not stale mapping)
- */
 const isPlayerInActiveGame = (playerId: string): { inGame: boolean; gameId?: string } => {
   const gameId = playerGameMap.get(playerId);
   
@@ -104,11 +85,9 @@ const isPlayerInActiveGame = (playerId: string): { inGame: boolean; gameId?: str
   
   const game = gameStates.get(gameId);
   
-  // Stale mapping - cleanup
   if (!game) {
     playerGameMap.delete(playerId);
     
-    // Also cleanup client state
     const client = clients.get(playerId);
     if (client) {
       client.inGameWith = undefined;
@@ -119,7 +98,6 @@ const isPlayerInActiveGame = (playerId: string): { inGame: boolean; gameId?: str
     return { inGame: false };
   }
   
-  // Verify player is actually in the game state
   if (!game.players?.[playerId]) {
     playerGameMap.delete(playerId);
     return { inGame: false };
@@ -128,18 +106,10 @@ const isPlayerInActiveGame = (playerId: string): { inGame: boolean; gameId?: str
   return { inGame: true, gameId };
 };
 
-/**
- * ✅ VALIDATE WEBSOCKET CONNECTION
- * Ensures WebSocket is open and ready to receive messages
- */
 const isWebSocketReady = (ws: any): boolean => {
-  return ws && ws.readyState === 1; // 1 = OPEN
+  return ws && ws.readyState === 1; 
 };
 
-/**
- * ✅ SEND ERROR SAFELY
- * Only sends error if WebSocket is open
- */
 const sendError = (ws: any, message: string, code?: string): void => {
   if (!isWebSocketReady(ws)) {
     return;
@@ -154,7 +124,9 @@ const sendError = (ws: any, message: string, code?: string): void => {
 
 /**
  * ✅ CLEANUP PLAYER REQUESTS & NOTIFY 3RD PARTIES
- * Removes all pending requests involving specific players and notifies third parties
+ * Removes all pending requests involving specific players and notifies third parties.
+ * This is crucial for multi-request functionality: when a user accepts one request,
+ * all their other pending requests to/from other users are safely cancelled.
  */
 const cleanupPlayerRequests = (userId: string, opponentId: string): number => {
   let cleanedCount = 0;
@@ -162,7 +134,6 @@ const cleanupPlayerRequests = (userId: string, opponentId: string): number => {
   for (const [reqId, req] of pendingRequests.entries()) {
     const request = req as PendingRequest;
     
-    // Skip if already being processed or completed
     if (request.status && request.status !== 'pending') continue;
     
     const rUserId = String(request.user?._id || request.requester?._id);
@@ -173,7 +144,6 @@ const cleanupPlayerRequests = (userId: string, opponentId: string): number => {
     
     if (involvesUser || involvesOpponent) {
       
-      // ✅ Identify any 3rd party player waiting on this canceled request
       let thirdPartyId = null;
       if (involvesUser) {
         thirdPartyId = rUserId === userId ? rOpponentId : rUserId;
@@ -181,7 +151,6 @@ const cleanupPlayerRequests = (userId: string, opponentId: string): number => {
         thirdPartyId = rUserId === opponentId ? rOpponentId : rUserId;
       }
 
-      // ✅ Actively notify the 3rd party so their UI doesn't hang
       if (thirdPartyId && thirdPartyId !== userId && thirdPartyId !== opponentId) {
         const thirdPartyClient = clients.get(thirdPartyId);
         if (thirdPartyClient && isWebSocketReady(thirdPartyClient.ws)) {
@@ -215,9 +184,6 @@ export const handleGameRequestAccepted = async ({
   const { requestId } = data;
   const handlerId = `accept-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
-  // ==========================================
-  // 1. VALIDATE WS CONTEXT
-  // ==========================================
   if (!ws.db) {
     sendError(ws, 'Server configuration error');
     return;
@@ -229,9 +195,6 @@ export const handleGameRequestAccepted = async ({
   
   const { User: UserModel } = ws.db;
 
-  // ==========================================
-  // 2. ATOMIC REQUEST CLAIM
-  // ==========================================
   if (!claimRequest(requestId, handlerId)) {
     sendError(ws, 'Request already processed or expired', 'REQUEST_ALREADY_PROCESSED');
     return;
@@ -239,16 +202,12 @@ export const handleGameRequestAccepted = async ({
   
   const request = pendingRequests.get(requestId) as PendingRequest;
   
-  // Double-check after claim (safety)
   if (!request) {
     sendError(ws, 'Request no longer available');
     return;
   }
 
   try {
-    // ==========================================
-    // 3. EXTRACT AND VALIDATE REQUEST DATA
-    // ==========================================
     const user = request.user || request.requester;
     const opponent = request.opponent;
     const { gameType } = request;
@@ -259,11 +218,9 @@ export const handleGameRequestAccepted = async ({
       return;
     }
 
-    // ✅ ID SANITIZATION
     const userId = String(user._id);
     const opponentId = String(opponent._id);
 
-    // ✅ STAKE VALIDATION & NORMALIZATION
     const skipBalanceCheck = request.skipBalanceCheck === true || request.isContinuation === true;
     
     let stake = request.stake;
@@ -275,9 +232,6 @@ export const handleGameRequestAccepted = async ({
       }
     }
 
-    // ==========================================
-    // 4. ACTIVE GAME CHECK (RACE CONDITION PREVENTION)
-    // ==========================================
     const userGameCheck = isPlayerInActiveGame(userId);
     const opponentGameCheck = isPlayerInActiveGame(opponentId);
 
@@ -286,11 +240,9 @@ export const handleGameRequestAccepted = async ({
       
       markRequestFailed(requestId, 'player busy');
       
-      // ✅ Only notify players who are NOT currently in a game
       const userClient = clients.get(userId);
       const opponentClient = clients.get(opponentId);
       
-      // Check client state to avoid notifying players already in game
       if (userClient && !userClient.inGameWith && isWebSocketReady(userClient.ws)) {
         userClient.ws.send(JSON.stringify({ 
           type: WebSocketMessageType.GAME_REQUEST_DECLINED, 
@@ -310,9 +262,6 @@ export const handleGameRequestAccepted = async ({
       return;
     }
 
-    // ==========================================
-    // 5. DATABASE VALIDATION & BALANCE CHECK
-    // ==========================================
     const [dbUser, dbOpponent] = await Promise.all([
       UserModel.findOne({ _id: userId }).lean(),
       UserModel.findOne({ _id: opponentId }).lean(),
@@ -328,11 +277,9 @@ export const handleGameRequestAccepted = async ({
     const dbUserId = String(dbUser._id);
     const dbOpponentId = String(dbOpponent._id);
 
-    // ✅ BALANCE CHECK (unless skipped for tournament continuation)
     if (!skipBalanceCheck) {
       const totalRequired = (stake.amount || 0) + (stake.charge || 0);
 
-      // Validate user balance
       const userBalance = dbUser.balance || 0;
       if (userBalance < totalRequired) {
         console.error(`[GAME_ACCEPT] ❌ User insufficient balance: ${userBalance} < ${totalRequired}`);
@@ -360,7 +307,6 @@ export const handleGameRequestAccepted = async ({
         return;
       }
 
-      // Validate opponent balance
       const opponentBalance = dbOpponent.balance || 0;
       if (opponentBalance < totalRequired) {
         console.error(`[GAME_ACCEPT] ❌ Opponent insufficient balance: ${opponentBalance} < ${totalRequired}`);
@@ -389,21 +335,13 @@ export const handleGameRequestAccepted = async ({
       }
     }
 
-    // ==========================================
-    // 6. REVOKE TOURNAMENT BROADCAST (if applicable)
-    // ==========================================
     if (request.gameType === GAME_TYPES.TOURNAMENT && request.broadcastId) {
       try {
         cancelBroadcast(request.broadcastId, requestId);
       } catch (err) {
         console.error(`[GAME_ACCEPT] ⚠️ Failed to cancel broadcast:`, err);
-        // Non-fatal - continue with game creation
       }
     }
-
-    // ==========================================
-    // 7. INITIALIZE GAME STATE
-    // ==========================================
 
     let gameState;
     let tournamentMatchResult;
@@ -417,7 +355,7 @@ export const handleGameRequestAccepted = async ({
         tournamentId: request.tournamentId,
         models: ws.db,
         skipWalletCharge: skipBalanceCheck,
-        rules: request.rules || 'JOKERS' // ✅ Pass rules from request to initialization
+        rules: request.rules || 'JOKERS'
       });
       
       gameState = initResult.gameState;
@@ -427,7 +365,6 @@ export const handleGameRequestAccepted = async ({
 
       markRequestFailed(requestId, 'game init failed');
       
-      // Notify both players
       const userClient = clients.get(userId);
       const opponentClient = clients.get(opponentId);
       
@@ -450,30 +387,18 @@ export const handleGameRequestAccepted = async ({
       return;
     }
 
-    // ==========================================
-    // 8. REGISTER GAME STATE (ATOMIC)
-    // ==========================================
-    // ✅ CRITICAL: Only set playerGameMap AFTER successful game creation
     playerGameMap.set(dbUserId, gameState.gameId);
     playerGameMap.set(dbOpponentId, gameState.gameId);
     gameStates.set(gameState.gameId, gameState);
     
-    // ==========================================
-    // 9. CLEANUP PENDING REQUESTS
-    // ==========================================
-    // Mark this request as completed before deleting
     request.status = 'completed';
     deletePendingRequest(requestId, 'game started');
     
-    // Clean up all other requests involving these players AND notify third parties
+    // ✅ This effectively cleans up all other active requests sent or received by these users
     cleanupPlayerRequests(userId, opponentId);
  
-    // Update online user status
     broadcastOnlineUsers();
 
-    // ==========================================
-    // 10. SEND GAME STATE TO PLAYERS
-    // ==========================================
     const response = {
       type: WebSocketMessageType.GAME_REQUEST_ACCEPTED,
       data: {
@@ -481,12 +406,9 @@ export const handleGameRequestAccepted = async ({
       },
     };
 
-    // ✅ Get fresh client references
     const userClient = clients.get(userId);
     const opponentClient = clients.get(opponentId);
 
-    // ✅ CRITICAL FIX: Explicitly assign client connection states BEFORE sending broadcast
-    // Without this, the server starts the game but the players' screens freeze
     if (userClient) {
       userClient.inGameWith = opponentId;
       userClient.gameId = gameState.gameId;
@@ -503,12 +425,7 @@ export const handleGameRequestAccepted = async ({
       }
     }
 
-    // ==========================================
-    // 11. TOURNAMENT DATABASE UPDATES
-    // ==========================================
     if (gameType === GAME_TYPES.TOURNAMENT && request.tournamentId) {
-      
-      // ✅ CRITICAL: Only update DB if this is an INITIAL ACCEPTANCE (not a continuation)
       if (!request.isContinuation) {
         try {
           await Promise.all([
@@ -530,7 +447,6 @@ export const handleGameRequestAccepted = async ({
 
         } catch (tournamentErr) {
           console.error(`[GAME_ACCEPT] ⚠️ Failed to update tournament progress:`, tournamentErr);
-          // Non-fatal - game is already created
         }
       }
     }

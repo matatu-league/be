@@ -109,7 +109,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
   const fromPlayer = clients.get(userId);
   const toPlayer = clients.get(opponentId);
 
-  // ✅ Strict checks to prevent silently dropping requests when clients are busy
+  // ✅ Strict checks to prevent silently dropping requests when clients are truly busy (in a game)
   if (fromPlayer && fromPlayer.inGameWith && !playerGameMap.has(userId)) {
     cleanupStaleRequests(userId);
     ws.send(JSON.stringify({ type: WebSocketMessageType.GAME_REQUEST_DECLINED, message: 'You are currently busy.' }));
@@ -397,6 +397,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
         ? String(request.tournamentId)
         : '';
 
+    // Check if there is an exact reverse request between these two players
     if (
       requestUserId === opponentId &&
       requestOpponentId === userId &&
@@ -410,6 +411,7 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     }
   }
 
+  // If both players requested each other at the exact same time, auto-accept it!
   if (existingRequest) {
     if (existingRequest.timeout) {
       clearTimeout(existingRequest.timeout);
@@ -428,57 +430,11 @@ export const handleGameRequest = async ({ ws, data }: WsRequestProps) => {
     return;
   }
 
+  // ✅ REMOVED: The logic that blocked requests if userHasPending or opponentHasPending was true.
+  // Now players can send or receive multiple game requests at once!
+  
   cleanupStaleRequests(userId);
   cleanupStaleRequests(opponentId);
-
-  let userHasPending = false;
-  let opponentHasPending = false;
-
-  for (const [reqId, request] of pendingRequests.entries()) {
-    const rUserId = String(request.user._id);
-    const rOpponentId = String(request.opponent._id);
-
-    if (rUserId === userId || rOpponentId === userId) {
-      userHasPending = true;
-    }
-    if (rUserId === opponentId || rOpponentId === opponentId) {
-      opponentHasPending = true;
-    }
-  }
-
-  if (userHasPending) {
-    if (!fromPlayer || !fromPlayer.inGameWith) {
-      ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-          message: 'You already have a pending game request. Please wait or cancel it.',
-          reason: 'USER_HAS_PENDING_REQUEST',
-          to: opponentId,
-          from: userId,
-          gameType,
-          tournamentId,
-        }),
-      );
-    }
-    return;
-  }
-
-  if (opponentHasPending) {
-    if (!fromPlayer || !fromPlayer.inGameWith) {
-      ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.GAME_REQUEST_DECLINED,
-          message: 'Your opponent has a pending game request.',
-          reason: 'OPPONENT_HAS_PENDING_REQUEST',
-          to: opponentId,
-          from: userId,
-          gameType,
-          tournamentId,
-        }),
-      );
-    }
-    return;
-  }
 
   const requestId = generateId();
 

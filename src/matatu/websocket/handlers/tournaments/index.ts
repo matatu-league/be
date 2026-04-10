@@ -114,23 +114,14 @@ const deletePendingRequest = (requestId: string, reason: string = 'unknown'): bo
   return true;
 };
 
-/**
- * ✅ IMPROVED: CHECK BUSY STATUS
- * Removed dangerous side effects that prematurely cleared states.
- * Strictly verifies the lock map and client socket bindings.
- */
 const isPlayerBusy = (userId: string): boolean => {
   if (!userId) return false;
 
-  // 1. Check Global Game Map Lock
   const gameId = playerGameMap.get(userId);
   if (gameId) {
-    // If they have a game map lock (either active game or a transition),
-    // they are definitively busy.
     return true;
   }
 
-  // 2. Check Client Socket State
   const client = clients.get(userId);
   if (client) {
     if (client.inGameWith || client.gameId) {
@@ -141,24 +132,13 @@ const isPlayerBusy = (userId: string): boolean => {
   return false;
 };
 
+// We keep this specific check to prevent spamming the same opponent over and over.
 const hasPendingRequestBetween = (userId1: string, userId2: string): boolean => {
   for (const request of pendingRequests.values()) {
     const uId = request.user?._id?.toString() || request.requester?._id?.toString();
     const oId = request.opponent?._id?.toString();
 
     if ((uId === userId1 && oId === userId2) || (uId === userId2 && oId === userId1)) {
-      return true;
-    }
-  }
-  return false;
-};
-
-const hasPendingRequests = (userId: string): boolean => {
-  for (const request of pendingRequests.values()) {
-    const uId = request.user?._id?.toString() || request.requester?._id?.toString();
-    const oId = request.opponent?._id?.toString();
-
-    if (uId === userId || oId === userId) {
       return true;
     }
   }
@@ -503,7 +483,6 @@ async function sendTournamentRequestsToAll(
         failedCount++;
       }
     }
-    
 
     if (broadcast.sentRequestIds.length > 0) {
       broadcast.timeout = setTimeout(() => cancelBroadcast(broadcastId, null), 10000);
@@ -532,9 +511,9 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   if (isPlayerBusy(userId)) {
     return sendError(ws, 'You are currently in an active game.');
   }
-  if (hasPendingRequests(userId)) {
-    return sendError(ws, 'You have a pending game request. Please wait or cancel it.');
-  }
+  
+  // ✅ REMOVED: `hasPendingRequests(userId)` check
+  // Players can now send tournament requests even if they are holding pending ones.
 
   let createdBroadcastId: string | null = null;
 
@@ -586,6 +565,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         }));
       }
 
+      // We still prevent spamming the exact same opponent
       if (hasPendingRequestBetween(userId, targetUser._id.toString())) {
         return sendError(ws, 'You already have a pending request with this opponent.');
       }
