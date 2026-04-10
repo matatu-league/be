@@ -503,6 +503,7 @@ async function sendTournamentRequestsToAll(
         failedCount++;
       }
     }
+    
 
     if (broadcast.sentRequestIds.length > 0) {
       broadcast.timeout = setTimeout(() => cancelBroadcast(broadcastId, null), 10000);
