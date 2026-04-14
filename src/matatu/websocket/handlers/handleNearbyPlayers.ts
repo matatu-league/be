@@ -60,7 +60,6 @@ async function getCachedGlobalData(
   return globalCache;
 }
 
-
 // -----------------------------------------------------------
 // 🏆 ENSURE PUBLIC TOURNAMENT EXISTS
 // -----------------------------------------------------------
@@ -74,19 +73,62 @@ export const ensurePublicTournament = async (Tournament: Model<any>) => {
     }
 
     if (!publicTournament) {
+      // Setup Initial 7 Level Array with Time Config
       publicTournament = await Tournament.create({
         name: 'Global Championship', 
         type: 'public', 
         status: 'active',
-        levels: 10, 
-        grandPrize: 0, 
-        matchFormat: 'best-of-3', 
-        stake: 0, 
-        levelNames: [],
+        levels: [
+          { name: 'qualifier 1', coins: 0, points: 0 },
+          { name: 'round of 64', coins: 0, points: 0 },
+          { name: 'Round of 32', coins: 0, points: 0 },
+          { name: 'Round of 16', coins: 0, points: 0 },
+          { name: 'Quarter Finals', coins: 0, points: 0 },
+          { name: 'Semi Finals', coins: 0, points: 0 },
+          { name: 'Finals', coins: 5000, points: 10 }
+        ],
+        amount: 5000, // Populates grandPrize virtual under the hood
+        matchFormat: 3,
+        activeTime: { start: '09:00', end: '23:59' },
+        launchDate: new Date('2026-06-11T12:00:00.000Z')
       });
-    } else if (publicTournament.name !== 'Global Championship') {
-      publicTournament.name = 'Global Championship';
-      await publicTournament.save();
+    } else {
+      let needsSave = false;
+      
+      if (publicTournament.name !== 'Global Championship') {
+        publicTournament.name = 'Global Championship';
+        needsSave = true;
+      }
+      
+      // Ensure exactly 7 levels are persisted
+      if (!publicTournament.levels || publicTournament.levels.length !== 7) {
+        publicTournament.levels = [
+          { name: 'qualifier 1', coins: 0, points: 0 },
+          { name: 'round of 64', coins: 0, points: 0 },
+          { name: 'Round of 32', coins: 0, points: 0 },
+          { name: 'Round of 16', coins: 0, points: 0 },
+          { name: 'Quarter Finals', coins: 0, points: 0 },
+          { name: 'Semi Finals', coins: 0, points: 0 },
+          { name: 'Finals', coins: publicTournament.grandPrize?.value || 5000, points: publicTournament.grandPrize?.points || 10 }
+        ];
+        needsSave = true;
+      }
+
+      // Ensure active hours
+      if (!publicTournament.activeTime || !publicTournament.activeTime.start) {
+         publicTournament.activeTime = { start: '09:00', end: '23:59' };
+         needsSave = true;
+      }
+
+      // Ensure launch date
+      if (!publicTournament.launchDate) {
+         publicTournament.launchDate = new Date('2026-06-11T12:00:00.000Z');
+         needsSave = true;
+      }
+
+      if (needsSave) {
+        await publicTournament.save();
+      }
     }
 
     globalCache.publicTournamentId = publicTournament;
@@ -376,7 +418,7 @@ export const handleNearbyPlayers = async (
     const getMyBattle = async () => {
         const currentId = userWithTournament._id;
         let myBattle = null;
-        const myBattleDoc = await Tournament.findOne({ userId: currentId }).sort({ createdAt: -1 }).select('grandPrize stake _id matchFormat levels type rules').lean();
+        const myBattleDoc = await Tournament.findOne({ userId: currentId }).sort({ createdAt: -1 }).select('grandPrize stake _id matchFormat levels type rules activeTime launchDate').lean();
         if (myBattleDoc) {
             myBattle = myBattleDoc;
             const progress = userWithTournament.tournamentProgress?.find((tp: any) => tp.tournamentId && tp.tournamentId._id.toString() === myBattle._id.toString());

@@ -4,8 +4,6 @@ import { handleNearbyPlayers } from '../../matatu/websocket/handlers/handleNearb
 import { clients } from '../../matatu/websocket/state';
 import { sendPushNotification } from '@common/firebase/notifications';
 import { sendMessage } from '@common/services/sms';
-// import { sendMessage } from '../utils/sms'; 
-// import { sendPushNotification } from '../services/notification'; 
 
 // ----------------------------------------------------------------------
 // STATISTIC CONTROLLERS
@@ -275,10 +273,6 @@ export const toggleBlockUser = async (req, res) => {
   }
 };
 
-/**
- * Send Active Bonus to Selected Users
- * Includes Push Notification & SMS with specific templates
- */
 export const sendBonusToUsers = async (req, res) => {
   try {
     const { User } = req.db;
@@ -294,7 +288,6 @@ export const sendBonusToUsers = async (req, res) => {
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + expiryHours);
 
-    // 1. Update DB for all users
     const bonusData = {
       activeBonus: {
         amount,
@@ -310,18 +303,15 @@ export const sendBonusToUsers = async (req, res) => {
       { $set: bonusData }
     );
 
-    // 2. Fetch User Details for Notifications
     const users = await User.find({ _id: { $in: userIds } }).select('phoneNumber username deviceId');
     const phoneNumbers = users.map(u => u.phoneNumber).filter(p => p && p.length > 5);
     const validUserIds = users.map(u => u._id.toString());
 
-    // 3. Send SMS (Crafted Template)
     if (phoneNumbers.length > 0) {
       const smsMessage = `🎁 Matatu Live: You received UGX ${amount.toLocaleString()} bonus cash! Valid for ${expiryHours}h. Log in now to claim & play!`;
       sendMessage({ to: phoneNumbers, message: smsMessage }).catch(e => console.error("Bonus SMS failed:", e));
     }
 
-    // 4. Send Push Notification (Crafted Template)
     if (validUserIds.length > 0) {
       const pushTitle = "💰 Cash Bonus Received!";
       const pushBody = `You got UGX ${amount.toLocaleString()} free cash! ⏳ Expires in ${expiryHours}h. Tap to claim now.`;
@@ -365,7 +355,6 @@ export const sendMessageToUsers = async (req, res) => {
 
     if (phoneNumbers.length === 0) return res.json({ success: false, message: 'No valid phone numbers found' });
 
-    // Use Real SMS Service
     const result = await sendMessage({ to: phoneNumbers, message });
     
     res.json({ success: true, message: `SMS queued for ${phoneNumbers.length} users`, providerResult: result });
@@ -391,7 +380,6 @@ export const sendSmsToInactiveUsers = async (req, res) => {
 
     if (phoneNumbers.length === 0) return res.json({ success: false, message: 'No inactive users found' });
 
-    // Use Real SMS Service
     const result = await sendMessage({ to: phoneNumbers, message });
     
     res.json({ success: true, targetCount: phoneNumbers.length, message: `SMS queued for ${phoneNumbers.length} inactive users`, providerResult: result });
@@ -582,14 +570,64 @@ export const ensurePublicTournament = async (TournamentModel) => {
     });
 
     if (!publicTournament) {
+      // Create new Global Championship with exactly 7 levels & Time Constraints
       publicTournament = await TournamentModel.create({
         name: 'Global Championship',
         type: 'public',
         status: 'active',
         matchFormat: 3,
         amount: 5000, 
+        levels: [
+          { name: 'qualifier 1', coins: 0, points: 0 },
+          { name: 'round of 64', coins: 0, points: 0 },
+          { name: 'Round of 32', coins: 0, points: 0 },
+          { name: 'Round of 16', coins: 0, points: 0 },
+          { name: 'Quarter Finals', coins: 0, points: 0 },
+          { name: 'Semi Finals', coins: 0, points: 0 },
+          { name: 'Finals', coins: 10000, points: 10 }
+        ],
+        activeTime: { start: '09:00', end: '23:59' },
+        launchDate: new Date('2026-06-11T12:00:00.000Z')
       });
+    } else {
+      // Validate/Patch existing tournament to enforce 7 levels & rules
+      let needsSave = false;
+      
+      // ✅ SAFETY: Reset invalid prize tiers that might exist in old database entries
+      const currentBasePrize = (publicTournament.grandPrize?.value || 0) / 2;
+      const allowedTiers = [500, 1000, 2000, 5000, 10000];
+      
+      if (!allowedTiers.includes(currentBasePrize)) {
+        publicTournament.amount = 5000; // Reset virtual 'amount' back to a safe known tier (results in 10000 Grand Prize)
+        needsSave = true;
+      }
+      
+      if (!publicTournament.levels || publicTournament.levels.length !== 7) {
+        publicTournament.levels = [
+          { name: 'qualifier 1', coins: 0, points: 0 },
+          { name: 'round of 64', coins: 0, points: 0 },
+          { name: 'Round of 32', coins: 0, points: 0 },
+          { name: 'Round of 16', coins: 0, points: 0 },
+          { name: 'Quarter Finals', coins: 0, points: 0 },
+          { name: 'Semi Finals', coins: 0, points: 0 },
+          { name: 'Finals', coins: publicTournament.grandPrize?.value || 10000, points: publicTournament.grandPrize?.points || 10 }
+        ];
+        needsSave = true;
+      }
+      if (!publicTournament.activeTime || !publicTournament.activeTime.start) {
+        publicTournament.activeTime = { start: '09:00', end: '23:59' };
+        needsSave = true;
+      }
+      if (!publicTournament.launchDate) {
+        publicTournament.launchDate = new Date('2026-06-11T12:00:00.000Z');
+        needsSave = true;
+      }
+
+      if (needsSave) {
+        await publicTournament.save();
+      }
     }
+    
     return publicTournament;
   } catch (error) {
     console.error('❌ Error ensuring public tournament:', error);
@@ -669,7 +707,7 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
 
     const userWithTournaments = await UserModel.findById(cleanedUser._id).populate(
       'tournamentProgress.tournamentId',
-      'name type levels grandPrize status allowedUsers matchFormat stake',
+      'name type levels grandPrize status allowedUsers matchFormat stake activeTime launchDate',
     );
 
     if (!userWithTournaments || !userWithTournaments.tournamentProgress) {
@@ -699,6 +737,8 @@ export const getUserTournaments = async (user, UserModel, TournamentModel) => {
           opponentsPlayed: progress.opponentsPlayed,
           userStatus: progress.status,
           lastUpdated: progress.lastUpdated,
+          activeTime: tournament.activeTime,
+          launchDate: tournament.launchDate,
           tournamentId: tournament._id.toString(),
         };
       });
@@ -783,12 +823,10 @@ export const getUser = async (req, res) => {
     const deviceId = req.headers['x-device-id'] as string || null;
     let userDoc = null;
 
-    // 1. Try finding by MongoDB _id
     if (id && id.match(/^[0-9a-fA-F]{24}$/)) {
       userDoc = await User.findById(id);
     }
 
-    // 2. Fallback to Device ID
     if (!userDoc && deviceId) {
       userDoc = await User.findOne({ deviceId });
     }
@@ -799,7 +837,6 @@ export const getUser = async (req, res) => {
 
     id = userDoc._id.toString();
 
-    // 3. Process Bonus
     let bonusClaimed = false;
     let bonusAmount = 0;
     let bonusExpired = false;
@@ -819,7 +856,6 @@ export const getUser = async (req, res) => {
       }
     }
 
-    // 4. Get Full Profile Data
     const user = await handleNearbyPlayers(
       id, 
       deviceId, 
@@ -912,12 +948,10 @@ export const updateUser = async (req, res) => {
     const currentUser = await User.findById(id);
     if (!currentUser) return res.status(404).json({ message: 'User not found' });
 
-    // --- SECURITY: PREVENT SENSITIVE FIELD UPDATES ---
     delete updateData.points;
     delete updateData.balance;
     delete updateData.position;
 
-    // --- VALIDATION: Username Restrictions ---
     if (updateData.username && updateData.username !== currentUser.username) {
         const ONE_DAY_MS = 24 * 60 * 60 * 1000;
         const timeDiff = new Date() - new Date(currentUser.createdAt);

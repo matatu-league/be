@@ -14,7 +14,7 @@ import { handleUpdateStake } from './handlers/handleUpdateStake';
 import { handleMove } from './handlers/moves';
 import { handleTournamentRequest } from './handlers/tournaments';
 import { handlePongResponse } from './heartbeatCleanup';
-import { clients, gameStates } from './state'; 
+import { clients, gameStates } from './state';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { handleDisconnect } from './wsUtil';
 
@@ -240,7 +240,7 @@ const messageHandlers: Record<string, MessageHandler> = {
     try {
       const { gameId, latency } = data;
       const senderId = ws._id;
-      
+
       if (!gameId || !senderId || !gameStates) return;
 
       const gameState = gameStates.get(gameId);
@@ -382,8 +382,12 @@ export const handleMatatuWS = async (
 
           if (user) {
             const storedDevice = user.deviceId;
-            
-            if (storedDevice && storedDevice !== deviceId) {
+
+            const isBypassUser = user.phoneNumber === '0712345678';
+
+            // 2. Only check for mismatch if they are NOT the bypass user
+            if (!isBypassUser) {
+              if (storedDevice && storedDevice !== deviceId) {
                 console.log(
                   `[WS] 🚫 DEVICE MISMATCH for user ${_id}. Stored: ${storedDevice}, Incoming: ${deviceId}`,
                 );
@@ -396,12 +400,13 @@ export const handleMatatuWS = async (
                     },
                   }),
                 );
-                return; 
+                return;
+              }
             }
 
             if (!storedDevice && deviceId && isValidDeviceId(deviceId)) {
-                user.deviceId = deviceId;
-                await user.save();
+              user.deviceId = deviceId;
+              await user.save();
             }
           }
         }

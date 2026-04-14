@@ -7,8 +7,8 @@ import {
 } from '../constants/prizeConfig';
 
 const levelNameOptions = [
-  'Level 1',
-  'Level 2',
+  'qualifier 1',
+  'round of 64',
   'Round of 32',
   'Round of 16',
   'Quarter Finals',
@@ -25,7 +25,7 @@ const tournamentSchema = new mongoose.Schema(
     name: { type: String, default: 'Battle' },
     rules: {
       type: String,
-      enum: ['JOKERS', 'CLASSIC', 'BOTH'], // ✅ UPDATED: Added 'BOTH' to the enum
+      enum: ['JOKERS', 'CLASSIC', 'BOTH'], 
       default: 'JOKERS',
       required: true,
     },
@@ -41,7 +41,6 @@ const tournamentSchema = new mongoose.Schema(
       sparse: true,
       uppercase: true,
     },
-    // REFACTORED: Levels is now a list of objects
     levels: {
       type: [
         {
@@ -50,7 +49,6 @@ const tournamentSchema = new mongoose.Schema(
           points: { type: Number, default: 0, min: 0 }
         }
       ],
-      // ✅ UPDATED: Now defaults to exactly 1 level named "Level 1"
       default: function() {
         return [{
           name: 'Level 1',
@@ -59,8 +57,8 @@ const tournamentSchema = new mongoose.Schema(
         }];
       },
       validate: [
-        (val: any[]) => val.length >= 1 && val.length <= levelNameOptions.length,
-        `Levels must be between 1 and ${levelNameOptions.length}`
+        (val: any[]) => val.length >= 1 && val.length <= 10,
+        `Levels must be between 1 and 10`
       ]
     },
     matchFormat: {
@@ -69,7 +67,6 @@ const tournamentSchema = new mongoose.Schema(
       default: 3,
       required: true,
     },
-    // Stores the "Total Prize Amount" (Grand Prize for the winner)
     grandPrize: {
       type: { type: String, enum: ['coins', 'points', 'item'], required: true },
       value: { 
@@ -88,6 +85,11 @@ const tournamentSchema = new mongoose.Schema(
       enum: ['active', 'completed', 'upcoming'],
       default: 'active',
     },
+    activeTime: {
+      start: { type: String, default: '09:00' }, // Time of day tournament becomes active
+      end: { type: String, default: '23:59' }    // Time of day tournament closes
+    },
+    launchDate: { type: Date, default: null }, // Future launch date countdown
     playersProgress: [
       {
         playerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

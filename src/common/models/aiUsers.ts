@@ -13,9 +13,18 @@ const AI_USERS_CONFIG = [
     username: 'Nova',
     email: 'nova@email.com',
     avatar: 1,
-    phoneNumber: '+1234567893',
+    phoneNumber: '0770000000',
     balance: 1000,
     stakeAmount: 0, // 0 indicates a Trial/Free User
+  },
+ {
+    accountId: 2, // ✅ FIXED: Changed from 1 to 2 to prevent DB conflict with Nova
+    username: 'Cipher',
+    email: 'cipher@email.com',
+    avatar: 1,
+    phoneNumber: '0770000001',
+    balance: 1000,
+    stakeAmount: 500, 
   }
 ];
 
@@ -82,7 +91,6 @@ const ensureTrialBattle = async (
     });
 
     if (!battle) {
-
       battle = await TournamentModel.create({
         userId: userId,
         type: 'public',
@@ -109,8 +117,12 @@ const registerAIClient = async (
   TournamentModel: Model<any>, 
   registerFn: (player: any) => void
 ) => {
-  const aiConfig = AI_USERS_CONFIG.find((c) => c.accountId === userData.accountId);
-  if (!aiConfig) return null;
+  // ✅ FIXED: Look up by username instead of accountId to prevent DB lingering issues
+  const aiConfig = AI_USERS_CONFIG.find((c) => c.username === userData.username);
+  if (!aiConfig) {
+    console.error(`[AI-INIT] ❌ Could not find AI config for user: ${userData.username}`);
+    return null;
+  }
 
   const userIdStr = userData._id.toString();
   
@@ -195,7 +207,10 @@ export const createAIUsers = async (
     const createdUsers = [];
 
     for (const config of AI_USERS_CONFIG) {
-      let existingUser = await UserModel.findOne({ accountId: config.accountId });
+      // ✅ FIXED: Better lookup to catch lingering partial documents
+      let existingUser = await UserModel.findOne({ 
+        $or: [{ accountId: config.accountId }, { username: config.username }] 
+      });
       let userToRegister = existingUser;
 
       if (!existingUser) {
@@ -203,28 +218,37 @@ export const createAIUsers = async (
           userToRegister = await UserModel.create({
             accountId: config.accountId,
             username: config.username,
+            names: config.username, // ✅ ADDED: Satisfies the unique 'names' index in your DB schema
             email: config.email,
             avatar: config.avatar,
             phoneNumber: config.phoneNumber,
             balance: config.balance,
             isAI: true,
           });
+          console.log(`[AI-INIT] ✅ Created new AI in DB: ${config.username}`);
         } catch (createError) {
+          console.warn(`[AI-INIT] ⚠️ Failed to create ${config.username}:`, createError.message);
           if (createError.code === 11000) {
-            userToRegister = await UserModel.findOne({ accountId: config.accountId });
+            userToRegister = await UserModel.findOne({ username: config.username });
+            console.log(`[AI-INIT] 🔄 Recovered via username: ${userToRegister?.username}`);
           }
         }
+      } else {
+         console.log(`[AI-INIT] ⚡ Found existing AI in DB: ${existingUser.username}`);
       }
 
       if (userToRegister) {
-        await registerAIClient(
+        const registeredPlayer = await registerAIClient(
             userToRegister, 
             config.stakeAmount, 
             PrizeModel, 
             TournamentModel, 
             registerFn
         );
-        createdUsers.push(userToRegister);
+        if (registeredPlayer) {
+          console.log(`[AI-INIT] 🚀 Registered ${config.username} into active clients map.`);
+          createdUsers.push(userToRegister);
+        }
       }
     }
 
@@ -232,6 +256,7 @@ export const createAIUsers = async (
       try {
         if (typeof broadcastFn === 'function') {
           await broadcastFn(); 
+          console.log(`[AI-INIT] 📡 Successfully broadcasted AIs to active clients.`);
         } else {
           console.warn('⚠️ No broadcast function passed to createAIUsers');
         }
