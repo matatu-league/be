@@ -145,6 +145,43 @@ const clearTournamentProgressInPlace = (user: any, tournamentId: string) => {
   }
 };
 
+const syncInMemoryTournamentProgress = (
+  user: any,
+  tournamentIdStr: string,
+  scores: any,
+  newLevel?: number
+) => {
+  if (!user || !user.tournamentProgress) return;
+  
+  const progress = user.tournamentProgress.find(
+    (tp: any) => String(tp.tournamentId) === tournamentIdStr
+  );
+  
+  if (progress) {
+    const levelToUpdate = progress.currentLevel || 1;
+
+    // 1. Update the scores explicitly on the active level
+    if (scores && Object.keys(scores).length > 0) {
+      if (!progress.levels) progress.levels = [];
+      let levelRecord = progress.levels.find((l: any) => l.level === levelToUpdate);
+      
+      if (!levelRecord) {
+        levelRecord = { level: levelToUpdate, scores: {} };
+        progress.levels.push(levelRecord);
+      }
+      
+      levelRecord.scores = { ...levelRecord.scores, ...scores };
+    }
+
+    // 2. Bump level if applicable
+    if (newLevel) {
+      progress.currentLevel = newLevel;
+    }
+
+    user.markModified('tournamentProgress');
+  }
+};
+
 const sendUserUpdate = async (userId: string, db: any, scope: DataScope) => {
   try {
     const userData = await handleNearbyPlayers(userId, null, db, scope);
@@ -172,11 +209,12 @@ const processTournamentProgress = async (
   models: any,
 ) => {
   const tournamentIdStr = String(tournament._id);
+  const gameOwnerIdStr = String(gameState.userId);
   const totalLevels = Array.isArray(tournament.levels)
     ? tournament.levels.length
     : tournament.levels || 1;
 
-  const tournamentResult = await updateTournamentProgress(
+  let tournamentResult = await updateTournamentProgress(
     gameState,
     winnerUser,
     loserUser,
@@ -184,45 +222,41 @@ const processTournamentProgress = async (
     models,
   );
 
-  // A battle is a tournament with exactly 1 level.
-  // Winning any match inside it = winning the whole tournament.
   const isOneLevelTournament = totalLevels === 1;
 
+  // -------------------------------------------------------------
+  // HANDLE TIMEOUT OVERRIDE FOR MULTI-LEVEL
+  // -------------------------------------------------------------
+  if (isTimeout) {
+    tournamentResult.matchWinner = String(winnerUser._id);
+    
+    // Find the current level of the Game Owner to safely progress the stage
+    let ownerCurrentLevel = 1;
+    const ownerUser = String(winnerUser._id) === gameOwnerIdStr ? winnerUser : loserUser;
+    
+    if (ownerUser && ownerUser.tournamentProgress) {
+      const prog = ownerUser.tournamentProgress.find((p: any) => String(p.tournamentId) === tournamentIdStr);
+      if (prog) ownerCurrentLevel = prog.currentLevel || 1;
+    }
+
+    if (String(winnerUser._id) === gameOwnerIdStr) {
+      // Owner won by timeout
+      if (ownerCurrentLevel >= totalLevels) {
+        tournamentResult.tournamentCompleted = true;
+      } else {
+        tournamentResult.tournamentCompleted = false;
+        tournamentResult.winnerNewLevel = ownerCurrentLevel + 1;
+      }
+    } else {
+      // Freelancer won by timeout (Owner lost)
+      tournamentResult.tournamentCompleted = false;
+      tournamentResult.loserResetToLevel = ownerCurrentLevel;
+    }
+  }
+
+  // A battle is a tournament with exactly 1 level.
   if (isOneLevelTournament && tournamentResult.matchWinner && !tournamentResult.tournamentCompleted) {
     tournamentResult.tournamentCompleted = true;
-  }
-
-  if (isTimeout) {
-    // On timeout the tournament always ends immediately regardless of level count.
-    clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
-    clearTournamentProgressInPlace(loserUser, tournamentIdStr);
-
-    // For a 1-level tournament (battle), timeout ALWAYS awards the grand prize to the winner.
-    // For multi-level tournaments, only award if the player had already reached tournament completion.
-    const grandPrizeAwarded = isOneLevelTournament ? true : tournamentResult.tournamentCompleted;
-
-    return {
-      phase: TournamentPhase.TIMEOUT,
-      tournamentCompleted: true,
-      grandPrizeAwarded,
-      currentScores: null,
-      currentRound: 0,
-      matchWinner: String(winnerUser._id),
-      requiredWins: 0,
-    };
-  }
-
-  let phase = TournamentPhase.ROUND_COMPLETE;
-
-  if (tournamentResult.tournamentCompleted) {
-    phase = TournamentPhase.TOURNAMENT_COMPLETE;
-  } else if (tournamentResult.matchWinner) {
-    phase = TournamentPhase.LEVEL_COMPLETE;
-  }
-
-  if (phase === TournamentPhase.TOURNAMENT_COMPLETE) {
-    clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
-    clearTournamentProgressInPlace(loserUser, tournamentIdStr);
   }
 
   const currentScores = tournamentResult.currentScore || {};
@@ -231,6 +265,37 @@ const processTournamentProgress = async (
   const winnerScore = Number(currentScores[wId]) || 0;
   const loserScore = Number(currentScores[lId]) || 0;
   const currentRound = winnerScore + loserScore;
+
+  // Sync in-memory scores & levels FIRST so that `user.save()` in the parent function writes the correct data
+  if (String(winnerUser._id) === gameOwnerIdStr) {
+    syncInMemoryTournamentProgress(winnerUser, tournamentIdStr, currentScores, tournamentResult.winnerNewLevel);
+  }
+  if (String(loserUser._id) === gameOwnerIdStr) {
+    syncInMemoryTournamentProgress(loserUser, tournamentIdStr, currentScores, tournamentResult.loserResetToLevel);
+  }
+
+  // Phase evaluation
+  let phase = TournamentPhase.ROUND_COMPLETE;
+
+  if (tournamentResult.tournamentCompleted) {
+    phase = TournamentPhase.TOURNAMENT_COMPLETE;
+  } else if (tournamentResult.matchWinner) {
+    phase = TournamentPhase.LEVEL_COMPLETE;
+  }
+
+  // Post-match cleanup actions based on Phase & Roles
+  if (phase === TournamentPhase.TOURNAMENT_COMPLETE) {
+    clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
+    clearTournamentProgressInPlace(loserUser, tournamentIdStr);
+  } else if (phase === TournamentPhase.LEVEL_COMPLETE) {
+    // Freelancers / Opponents do not retain progress past the match end
+    if (String(winnerUser._id) !== gameOwnerIdStr) {
+      clearTournamentProgressInPlace(winnerUser, tournamentIdStr);
+    }
+    if (loserUser && String(loserUser._id) !== gameOwnerIdStr) {
+      clearTournamentProgressInPlace(loserUser, tournamentIdStr);
+    }
+  }
 
   return {
     phase,
@@ -255,6 +320,7 @@ const calculatePlayerRewards = (
   isNoShow: boolean,
   isTimeout: boolean,
   isGrandPrizeAwarded: boolean = false,
+  isGameOwner: boolean = true,
 ) => {
   const { charge = 0, amount = 0, points = 0 } = stake || {};
   const freeGame = isFreeGame(amount);
@@ -271,9 +337,15 @@ const calculatePlayerRewards = (
   }
 
   if (isNoShow) {
-    // No-show: only penalise the loser in non-tournament games
-    if (!isWinner && gameType !== GAME_TYPES.TOURNAMENT) {
-      balanceChange = -(amount + charge);
+    if (isWinner) {
+       if (gameType !== GAME_TYPES.TOURNAMENT || !isGameOwner) {
+         if (!zeroStake) balanceChange = freeGame ? -(amount+charge) : (amount - charge);
+         pointsChange = freeGame ? 6 : points;
+       }
+    } else {
+       if (gameType !== GAME_TYPES.TOURNAMENT || !isGameOwner) {
+         if (!zeroStake) balanceChange = -(amount + charge);
+       }
     }
     return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
   }
@@ -283,37 +355,57 @@ const calculatePlayerRewards = (
 
   if (gameType === GAME_TYPES.TOURNAMENT) {
     // -------------------------------------------------------------------------
-    // TOURNAMENT reward logic (battles are 1-level tournaments — same path).
+    // TOURNAMENT reward logic
     //
     // Points  — awarded to BOTH players whenever a meaningful game phase ends:
-    //           TIMEOUT, LEVEL_COMPLETE, or TOURNAMENT_COMPLETE.
+    //           LEVEL_COMPLETE, or TOURNAMENT_COMPLETE.
     //           Withheld only on ROUND_COMPLETE (mid-match, next round starting).
     //
-    // Balance — changed ONLY for the winner when isGrandPrizeAwarded is true.
-    //           The loser never receives or loses balance inside a tournament.
+    // Balance — If Game Owner: changed ONLY for the winner when isGrandPrizeAwarded is true.
+    //           If Opponent/Freelancer: changed normally on win/loss just like standard mode.
     // -------------------------------------------------------------------------
 
-    // Resolve the best available points value from tournament config → stake fallback
-    const resolvePoints = (): number => {
-      const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
-      const matchFormat = Number(tournamentData?.matchFormat || 1);
-      const dbPoints = Number(tournamentData?.grandPrize?.points || 0);
-      const configPoints = getTournamentPoints(prizeAmount, matchFormat);
-      // Priority: explicit DB points → config-derived points → stake points
-      return dbPoints > 0 ? dbPoints : configPoints > 0 ? configPoints : points;
-    };
-
     switch (tournamentPhase) {
-      case TournamentPhase.TIMEOUT:
       case TournamentPhase.LEVEL_COMPLETE:
       case TournamentPhase.TOURNAMENT_COMPLETE: {
-        // Both players always earn points when any meaningful phase ends
-        pointsChange = resolvePoints();
+        
+        if (isGameOwner) {
+          const matchFormat = Number(tournamentData?.matchFormat || 1);
+          const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
+          const dbPoints = Number(tournamentData?.grandPrize?.points || 0);
+          const configPoints = getTournamentPoints(prizeAmount, matchFormat);
+          pointsChange = dbPoints > 0 ? dbPoints : configPoints > 0 ? configPoints : points;
 
-        // Winner gets balance payout only when the grand prize is confirmed
-        if (isWinner && isGrandPrizeAwarded && tournamentData?.grandPrize?.value) {
-          balanceChange = Number(tournamentData.grandPrize.value) - charge;
-          grandPrizeAwarded = true;
+          // Owner gets balance payout only when the grand prize is confirmed
+          if (isWinner && isGrandPrizeAwarded && tournamentData?.grandPrize?.value) {
+            balanceChange = Number(tournamentData.grandPrize.value) - charge;
+            grandPrizeAwarded = true;
+          }
+        } else {
+          // Freelancer gets points based purely on match stake
+          const matchFormat = Number(tournamentData?.matchFormat || 1);
+          const configPoints = getTournamentPoints(amount, matchFormat);
+          pointsChange = configPoints > 0 ? configPoints : points;
+
+          // Freelancer / Opponent gets normal match payouts for completing the level
+          if (isWinner) {
+            if (zeroStake) {
+              pointsChange = points;
+            } else if (freeGame) {
+              pointsChange = 6;
+              balanceChange = -(amount + charge);
+            } else {
+              balanceChange = amount - charge;
+              // Points already set correctly above
+            }
+          } else {
+            if (zeroStake) {
+              pointsChange = points;
+            } else {
+              balanceChange = -(amount + charge);
+              if (freeGame) pointsChange = 3;
+            }
+          }
         }
         break;
       }
@@ -403,6 +495,7 @@ export const endGame = async ({
 
   const winnerIdStr = String(winner);
   const loserIdStr = loser?._id ? String(loser._id) : null;
+  const gameOwnerIdStr = gameState.userId ? String(gameState.userId) : null;
 
   gameState.actions = [];
   gameState.chosenSuit = '';
@@ -562,6 +655,7 @@ export const endGame = async ({
     // REWARDS & SAVING
     // ------------------------------------------------------------------
     if (winnerUser) {
+      const winnerIsOwner = gameOwnerIdStr === winnerIdStr;
       const winnerRewards = calculatePlayerRewards(
         winnerUser,
         true,
@@ -572,6 +666,7 @@ export const endGame = async ({
         isNoShow,
         isTimeout,
         tournamentInfo.grandPrizeAwarded,
+        winnerIsOwner
       );
 
       // Guard against negative balance
@@ -601,6 +696,7 @@ export const endGame = async ({
     }
 
     if (loserUser) {
+      const loserIsOwner = gameOwnerIdStr === loserIdStr;
       const loserRewards = calculatePlayerRewards(
         loserUser,
         false,
@@ -611,6 +707,7 @@ export const endGame = async ({
         isNoShow,
         isTimeout,
         tournamentInfo.grandPrizeAwarded,
+        loserIsOwner
       );
 
       // Guard against negative balance
@@ -741,7 +838,7 @@ export const endGame = async ({
         }
       : null,
     ...tournamentInfo,
-    tournamentEndedByTimeout: tournamentPhase === TournamentPhase.TIMEOUT,
+    tournamentEndedByTimeout: isTimeout,
     isMatchComplete:
       tournamentPhase === TournamentPhase.LEVEL_COMPLETE ||
       tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE ||

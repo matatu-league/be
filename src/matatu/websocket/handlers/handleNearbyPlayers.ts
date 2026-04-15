@@ -32,6 +32,7 @@ let globalCache = {
 };
 
 const CACHE_TTL = 60 * 1000; // 1 minute
+const SEASON_TYPE = 'BI_WEEKLY'; // Added season type (BI_WEEKLY or WEEKLY)
 
 async function getCachedGlobalData(
   Tournament: Model<any>,
@@ -450,12 +451,15 @@ export const handleNearbyPlayers = async (
     const { nearby, myPosition } = await getRanks();
 
     // 2. Base object containing universally required fields
+    // ✅ ADDED gamesPlayed and seasonType into the base object so it is returned in EVERY scope
     let response: any = {
         _id: userWithTournament._id,
         balance: userWithTournament.balance,
         points: roundPoints(userWithTournament.points || 0),
         rank: nearby,
         position: myPosition,
+        gamesPlayed: userWithTournament.gamesPlayed || 0,
+        seasonType: SEASON_TYPE // Injected globally
     };
 
     // 3. Append scope-specific fields
@@ -498,7 +502,6 @@ export const handleNearbyPlayers = async (
                 avatar: userWithTournament.avatar,
                 phoneNumber: userWithTournament.phoneNumber,
                 winRate: userWithTournament.winRate,
-                gamesPlayed: userWithTournament.gamesPlayed,
                 gamesWon: userWithTournament.gamesWon,
                 gamesLost: userWithTournament.gamesLost,
                 deviceId: userWithTournament.deviceId,

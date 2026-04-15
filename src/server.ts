@@ -242,10 +242,20 @@ Promise.all([
   }
 }).catch(err => console.error('❌ DB Connection Error:', err));
 
+// 1. Tuesday Midday Reset (12:00 PM)
+// cron.schedule('0 12 * * 2', async () => {
+//     try {
+//         console.log('🔄 Executing BI-WEEKLY Reset: Tuesday Midday');
+//         await resetWeeklyRankings(matatuModels);
+//     } catch (e) { console.error("Cron Error (Tuesday)", e); }
+// }, { timezone: 'Africa/Nairobi' });
+
+// 2. Saturday Midnight Reset (23:59 PM)
 cron.schedule('59 23 * * 6', async () => {
     try {
+        console.log('🔄 Executing BI-WEEKLY Reset: Saturday Midnight');
         await resetWeeklyRankings(matatuModels);
-    } catch (e) { console.error("Cron Error", e); }
+    } catch (e) { console.error("Cron Error (Saturday)", e); }
 }, { timezone: 'Africa/Nairobi' });
 
 handleUnhandledRejection();
