@@ -494,10 +494,6 @@ export const endGame = async ({
     ? DataScope.TOURNAMENT
     : DataScope.BALANCE;
 
-  let tournamentData = null;
-  let tournamentPhase: TournamentPhase | null = null;
-  let tournamentInfo: any = {};
-
   const isValidStake = (s: any): boolean => s?.amount != null && s.amount >= 0;
 
   const resolvedStake: GameStake = isValidStake(rawStake)
@@ -510,6 +506,10 @@ export const endGame = async ({
 
   const isNoShow = reason === 'OPPONENT_NO_SHOW' || reason === 'PLAYER_NO_SHOW';
   const isTimeout = reason === 'TIMEOUT' || reason === 'OPPONENT_DISCONNECTED';
+
+  let tournamentData = null;
+  let tournamentPhase: TournamentPhase | null = null;
+  let tournamentInfo: any = {};
 
   try {
     const userPromises = [User.findOne({ _id: winner })];
@@ -641,8 +641,13 @@ export const endGame = async ({
         winnerUser.winRate = Math.round((winnerUser.gamesWon / winnerUser.gamesPlayed) * 100);
       }
 
+      // ⚡️ FIX: Update in-memory state IMMEDIATELY so broadcasts reflect this BEFORE the DB finishes saving
+      const wMemClient = clients.get(winnerIdStr);
+      if (wMemClient) {
+        wMemClient.gamesPlayed = (wMemClient.gamesPlayed || 0) + winnerRewards.gamesPlayedInc;
+      }
+
       // Re-evaluate the winner's stake for their next normal game.
-      // This resets their stake safely to normal levels after finishing a tournament/scripted game
       if (!winnerUser.isAI && !isNoShow && !isTournamentRoundContinue && resolvedStake.amount >= 0) {
         try {
           await validateNewStake({
@@ -694,8 +699,13 @@ export const endGame = async ({
         loserUser.winRate = Math.round((loserUser.gamesWon / loserUser.gamesPlayed) * 100);
       }
 
+      // ⚡️ FIX: Update in-memory state IMMEDIATELY 
+      const lMemClient = clients.get(loserIdStr);
+      if (lMemClient) {
+        lMemClient.gamesPlayed = (lMemClient.gamesPlayed || 0) + loserRewards.gamesPlayedInc;
+      }
+
       // Re-evaluate the loser's stake for their next normal game.
-      // This resets any stale tournament stakes to canonical normal-game levels.
       if (!loserUser.isAI && !isNoShow && !isTournamentRoundContinue && resolvedStake.amount >= 0) {
         try {
           await validateNewStake({
@@ -836,7 +846,9 @@ export const endGame = async ({
         missedGameResults.set(playerId, finalGameStateObj);
       }
     } else {
-      missedGameResults.set(playerId, finalGameStateObj);
+      if (!client?.isAI) {
+        missedGameResults.set(playerId, finalGameStateObj);
+      }
     }
   });
 };
