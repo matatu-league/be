@@ -25,6 +25,10 @@ interface GameRequest {
 
 type PendingRequestsMap = Map<string, GameRequest>;
 
+export const isScriptedGame = (stakeAmount: number, points: number, charge: number): boolean => {
+  return stakeAmount === 50 && points === 5 && charge === 0;
+};
+
 interface NotifyExpiryProps {
   requestId: string;
   pendingRequests: PendingRequestsMap;
@@ -125,8 +129,6 @@ const isPlayerActuallyConnected = (_id: string): boolean => {
 
   const ws = client.ws as ExtendedWebSocket;
 
-  // Being in transit for a ping response does NOT mean the player is disconnected.
-  // Only treat as disconnected after 3+ consecutive ping failures or explicit isAlive=false.
   return (
     ws.readyState === WebSocket.OPEN &&
     (ws.pingFailures || 0) < 3 &&
@@ -141,8 +143,6 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
   const _id = ws._id ? String(ws._id) : undefined;
   if (!_id) return;
 
-  // If this socket is no longer the active session for this user, ignore it.
-  // This prevents a stale socket disconnect from evicting a freshly reconnected session.
   const currentSession = clients.get(_id);
   if (currentSession && currentSession.ws !== ws) {
     return;
@@ -172,14 +172,11 @@ export const handleDisconnect = async (ws: ExtendedWebSocket) => {
       if (gameState.players[_id]) {
         gameState.players[_id].status = 'DISCONNECTED';
 
-        // Only stamp disconnectedAt once — first disconnect time is the authoritative one
         if (!gameState.players[_id].disconnectedAt) {
           gameState.players[_id].disconnectedAt = Date.now();
         }
       }
 
-      // Start the grace period timeout — if the player doesn't reconnect in time,
-      // the opponent wins
       startTimeout(gameId, ws.db);
 
       broadcastToGame({
@@ -241,7 +238,6 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
 
   const db = dbContext || getDbFromGame(gameId);
 
-  // Clear any existing timeout before starting a fresh one to prevent duplicates
   if (gameState.waitTimeout) {
     clearTimeout(gameState.waitTimeout);
     gameState.waitTimeout = null;
@@ -250,23 +246,18 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
   if (gameState.status === 'GAME_OVER') return;
 
   gameState.turnExpiresAt = Date.now() + PLAY_TIMEOUT_DURATION;
-
-  // Stamp a unique ID so that if startTimeout is called again before this fires,
-  // the stale callback can detect it is outdated and bail out immediately
   const timeoutId = generateId();
   gameState.currentTimeoutId = timeoutId;
 
   const waitTimeout = setTimeout(() => {
     const latestGameState = gameStates.get(gameId);
 
-    // Bail if the game was superseded or already finished
     if (!latestGameState || latestGameState.currentTimeoutId !== timeoutId) return;
     if (latestGameState.status === 'GAME_OVER') return;
 
     const players = latestGameState.players;
     const playerIds = Object.keys(players);
 
-    // Build a connection snapshot so we make one consistent decision
     const connectionStatus = playerIds.map((pid) => {
       const player = players[pid];
       const isActuallyConnected = player.isAI || isPlayerActuallyConnected(pid);
@@ -286,8 +277,6 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
     let reason: string;
 
     if (actuallyDisconnected.length === 2) {
-      // Both disconnected — the one who disconnected first loses.
-      // The one who stayed longer is awarded the win.
       const sortedByDisconnect = [...actuallyDisconnected].sort((a, b) => {
         const timeA = a.disconnectedAt || Date.now();
         const timeB = b.disconnectedAt || Date.now();
@@ -296,27 +285,21 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
 
       loserId = sortedByDisconnect[0]._id;
       winnerId = sortedByDisconnect[1]._id;
-      // Use TIMEOUT so endGame properly applies tournament grand prizes
       reason = 'TIMEOUT';
     } else if (actuallyDisconnected.length === 1) {
-      // One disconnected, one still online — online player wins
       loserId = actuallyDisconnected[0]._id;
       winnerId = playerIds.find((pid) => pid !== loserId)!;
       reason = 'OPPONENT_DISCONNECTED';
     } else {
-      // Both still connected but timer expired — current turn player loses
       loserId = latestGameState.currentTurn;
       winnerId = playerIds.find((pid) => pid !== loserId)!;
       reason = 'TIMEOUT';
     }
 
-    // Guard: if IDs could not be resolved safely, broadcast a fallback error
-    // and clean up rather than crashing the timeout callback
     if (!loserId || !winnerId || !players[loserId]) {
       console.error(
         `[Timeout Error] Could not resolve player IDs. Loser: ${loserId}, Winner: ${winnerId}.`,
       );
-      // Must broadcast BEFORE deleting game state — broadcastToGame reads from gameStates
       broadcastToGame({
         gameId,
         message: {
@@ -332,13 +315,11 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
     const stake = loserPlayer.stake;
     const isAI = loserPlayer.isAI;
 
-    // Fire-and-forget push notification to the loser (non-fatal if it fails)
     if (db) {
       const { User } = db;
       sendGameLostTimeoutNotification({ _id: loserId, isAI }, stake, User);
     }
 
-    // Trigger the full reward + cleanup + broadcast sequence
     endGame({
       gameId,
       winner: winnerId,
@@ -347,7 +328,6 @@ export const startTimeout = (gameId: string, dbContext?: any) => {
       models: db,
     });
 
-    // Mark the game as over in local state so any lingering references see it correctly
     latestGameState.status = 'GAME_OVER';
     latestGameState.waitTimeout = null;
     latestGameState.currentTimeoutId = null;
@@ -378,9 +358,6 @@ interface ValidateStakeParams {
   userId: string;
 }
 
-// The canonical set of valid normal-game stake levels.
-// These are the ONLY levels used after a game ends — never tournament values.
-// Points and charge here are normal-game values, never tournament-era values.
 const NORMAL_STAKE_LEVELS = [
   { amount: 200, charge: 25, points: 2, name: 'ALL_PAY' },
   { amount: 500, charge: 25, points: 2, name: 'ALL_PAY' },
@@ -393,37 +370,39 @@ export const validateNewStake = async ({
   gameStake,
   userId,
 }: ValidateStakeParams) => {
+
+  const client = clients.get(userId);
+  const raw = client?.stake;
+  
+  // Scripted match check: If the player just finished a scripted match (50 stake),
+  // seamlessly bridge them upwards to the closest 200 normal-game stake matching limit.
+  const wasScripted = 
+    (raw && isScriptedGame(raw.amount, raw.points, raw.charge)) || 
+    isScriptedGame(userStake, 5, 0);
+
+  if (wasScripted) {
+    userStake = 200;
+    gameStake = 200;
+  }
+
   // Cap inputs to the maximum normal-game stake
   if (userStake > 1000) userStake = 1000;
   if (gameStake > 1000) gameStake = 1000;
 
-  const client = clients.get(userId);
-
-  // ✅ FIX: After a tournament ends, the client's active stake still carries
-  // tournament-specific charge and points values. We must NEVER reuse that raw
-  // stake object — we only extract its `amount` to find the matching canonical
-  // normal-game level. This guarantees charge and points are always reset.
   const currentClientStakeAmount = (() => {
-    const raw = client?.stake;
     if (!raw || raw.amount == null || raw.amount > 1000) return null;
+    if (wasScripted) return null; // Discard 50 amount from being selected, forcing the 200 jump below
     return raw.amount;
   })();
 
-  // Resolve the canonical normal-game level that matches the client's current amount (if any)
   const currentClientLevel = currentClientStakeAmount != null
     ? NORMAL_STAKE_LEVELS.find((l) => l.amount === currentClientStakeAmount)
     : null;
 
-  // Resolve the canonical level the user is requesting
   const userLevel = NORMAL_STAKE_LEVELS.find((l) => l.amount === userStake);
 
   let chosenLevel = null;
 
-  // Selection priority:
-  // 1. Keep the client's existing level if it is affordable AND at least as high
-  //    as what the user wants — avoids unnecessary stake downgrades
-  // 2. Use the user's requested level if they can afford it
-  // 3. Fall back to the highest level the player can currently afford
   if (currentClientLevel) {
     const isAffordable = balance >= currentClientLevel.amount + currentClientLevel.charge;
     const isAtLeastAsGood = !userLevel || currentClientLevel.amount >= userLevel.amount;
@@ -441,14 +420,6 @@ export const validateNewStake = async ({
     }
   }
 
-  // ✅ FIX: The old code compared only `amount` and returned early if it matched,
-  // meaning a client with stale tournament charge/points would never get corrected
-  // because the amount alone appeared unchanged.
-  //
-  // Now we do a full three-field equality check (amount + charge + points).
-  // If all three match the canonical level exactly, the client is already correct
-  // and no update is needed. If any field differs (e.g. tournament charge still set),
-  // we proceed to call handleUpdateStake which replaces the entire stake object.
   const clientIsAlreadyCorrect =
     currentClientLevel != null &&
     chosenLevel != null &&
@@ -456,11 +427,12 @@ export const validateNewStake = async ({
     client?.stake?.charge === chosenLevel.charge &&
     client?.stake?.points === chosenLevel.points;
 
-  if (clientIsAlreadyCorrect) {
+  // The false bypass for `wasScripted` ensures that the newly calculated correct baseline 
+  // actually overwrites and clears any active flags.
+  if (clientIsAlreadyCorrect && !wasScripted) {
     return chosenLevel;
   }
 
-  // Push the canonical normal-game stake to the client, replacing any stale tournament values
   if (chosenLevel) {
     await handleUpdateStake({
       ws: client?.ws,
@@ -480,8 +452,6 @@ export const findHighestAffordableStake = (levels: any[], balance: number) => {
   );
 
   if (affordableLevels.length === 0) {
-    // Player cannot afford even the lowest tier — return a free-play placeholder
-    // rather than forcing them into debt
     return { amount: 0, charge: 0, points: 0, name: 'FREE_PLAY' };
   }
 

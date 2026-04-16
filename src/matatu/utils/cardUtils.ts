@@ -530,7 +530,7 @@ export async function initializeDeck({
 
     // ✅ CHECK FOR SCRIPTED GAME
     const chargeAmount = stake.charge || 0;
-    const isScripted = isScriptedGame(stake.amount, chargeAmount);
+    const isScripted = isScriptedGame(stake.amount, stake.points, chargeAmount);
 
     if (isScripted && (userDoc.isAI || opponentDoc.isAI)) {
       // Find who is human and who is AI

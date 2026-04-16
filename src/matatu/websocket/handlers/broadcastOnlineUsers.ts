@@ -25,8 +25,8 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
 
     // ✅ FORCE correct stake object for Cipher
     if (clientData.username === 'Cipher') {
-      displayStake = { amount: 500, charge: 0, points: 2 };
-      displayActiveStake = { amount: 500, charge: 0, points: 2 };
+      displayStake = { amount: 50, charge: 0, points: 5 };
+      displayActiveStake = { amount: 50, charge: 0, points: 5 };
     } else {
       if (displayStake && displayStake.amount > 1000) {
         displayStake = { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' };

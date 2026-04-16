@@ -4,8 +4,8 @@ import { CardType, Suit } from '../websocket/types';
 /**
  * Checks if a game matches the exact conditions for a scripted game.
  */
-export const isScriptedGame = (stakeAmount: number, charge: number): boolean => {
-  return stakeAmount === 500 && charge === 0;
+export const isScriptedGame = (stakeAmount: number, points: number, charge: number): boolean => {
+  return stakeAmount === 50 && points === 5 && charge === 0;
 };
 
 /**
