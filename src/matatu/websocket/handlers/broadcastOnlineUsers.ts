@@ -17,6 +17,14 @@ export interface PublicPlayerData extends Omit<PlayerData, 'ws'> {
 const getOptimizedUserList = (): PublicPlayerData[] => {
   const users: PublicPlayerData[] = [];
 
+  const validStakes = [
+    { amount: 0, charge: 0, points: 0, name: 'LOSER_PAY' },
+    { amount: 50, charge: 0, points: 3, name: 'LOSER_PAY' },
+    { amount: 200, charge: 25, points: 2, name: 'ALL_PAY' },
+    { amount: 500, charge: 25, points: 2, name: 'ALL_PAY' },
+    { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' },
+  ];
+
   for (const [_id, clientData] of clients) {
     if (!_id || !clientData) continue;
 
@@ -25,14 +33,40 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
 
     // ✅ FORCE correct stake object for Cipher
     if (clientData.username === 'Cipher') {
-      displayStake = { amount: 50, charge: 0, points: 5 };
-      displayActiveStake = { amount: 50, charge: 0, points: 5 };
+      displayStake = { amount: 50, charge: 0, points: 5, name: 'LOSER_PAY' };
+      displayActiveStake = { amount: 50, charge: 0, points: 5, name: 'LOSER_PAY' };
     } else {
-      if (displayStake && displayStake.amount > 1000) {
-        displayStake = { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' };
-      }
-      if (displayActiveStake && displayActiveStake.amount > 1000) {
-        displayActiveStake = { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' };
+      // ✅ HEAL TOURNAMENT STAKES: If out of a game, ensure points reset to standard levels
+      if (!clientData.inGameWith && !clientData.gameId) {
+        const isValidStandard = validStakes.some(vs => 
+          vs.amount === displayStake?.amount && 
+          vs.points === displayStake?.points && 
+          vs.charge === displayStake?.charge
+        );
+        
+        if (!isValidStandard && displayStake) {
+          let fallbackAmount = displayStake.amount || 0;
+          if (fallbackAmount > 1000) fallbackAmount = 1000;
+          
+          let matched = validStakes.find(vs => vs.amount === fallbackAmount);
+          if (!matched) {
+            matched = validStakes.find(vs => vs.amount === 200) || validStakes[0]; // fallback
+          }
+          
+          displayStake = matched;
+          displayActiveStake = matched;
+          
+          // Actively correct memory so it doesn't linger
+          clientData.stake = matched;
+          clientData.activeStake = matched;
+        }
+      } else {
+        if (displayStake && displayStake.amount > 1000) {
+          displayStake = { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' };
+        }
+        if (displayActiveStake && displayActiveStake.amount > 1000) {
+          displayActiveStake = { amount: 1000, charge: 50, points: 2, name: 'ALL_PAY' };
+        }
       }
     }
 

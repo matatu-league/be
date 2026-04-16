@@ -1,5 +1,4 @@
 // @ts-nocheck
-
 import { log } from 'console';
 import { clients } from '../state';
 import { HandleIdentifyProps } from '../types';

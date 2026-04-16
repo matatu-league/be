@@ -70,10 +70,25 @@ export const broadcastToGame = ({
   const gameState = gameStates.get(gameId);
   if (!gameState) return;
 
+  const isGameOver = message && message.type === 'GAME_OVER';
+
   for (const _id of Object.keys(gameState.players)) {
     const client = clients.get(_id);
-    if (client && client.ws.readyState === WebSocket.OPEN) {
-      client.ws.send(JSON.stringify(message));
+    
+    if (client) {
+      // ✅ INCREMENT GAMES PLAYED IN MEMORY (Fixes UI sync delay for humans)
+      if (isGameOver) {
+        client.gamesPlayed = (client.gamesPlayed || client.gamePlayed || 0) + 1;
+      }
+
+      if (client.ws?.readyState === WebSocket.OPEN) {
+        client.ws.send(JSON.stringify(message));
+      }
+      
+      // ✅ REMOVE SINGLE-USE CIPHER AI GLOBALLY (Fixes Cipher lingering)
+      if (isGameOver && client.isAI && client.username === 'Cipher') {
+        clients.delete(_id);
+      }
     }
   }
 };
@@ -392,6 +407,14 @@ export const validateNewStake = async ({
   const currentClientStakeAmount = (() => {
     if (!raw || raw.amount == null || raw.amount > 1000) return null;
     if (wasScripted) return null; // Discard 50 amount from being selected, forcing the 200 jump below
+    
+    // ✅ Discard tournament stakes (e.g. points = 10) so they reset properly
+    const isStandardOrFree = NORMAL_STAKE_LEVELS.some(l => l.amount === raw.amount && l.points === raw.points) ||
+      (raw.amount === 0 && raw.points === 0) || 
+      (raw.amount === 50 && raw.points === 3);
+
+    if (!isStandardOrFree) return null;
+
     return raw.amount;
   })();
 
