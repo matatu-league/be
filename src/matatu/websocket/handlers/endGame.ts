@@ -582,6 +582,30 @@ export const endGame = async ({
       if (winnerRewards.gamesPlayedInc > 0 && winnerUser.gamesPlayed > 0) {
         winnerUser.winRate = Math.round((winnerUser.gamesWon / winnerUser.gamesPlayed) * 100);
       }
+
+      // ✅ Re-evaluate the winner's stake (Forces scripted match winners to 200 stake directly)
+      if (!isNoShow && gameType !== GAME_TYPES.TOURNAMENT && resolvedStake.amount >= 0 && !winnerUser.isAI) {
+        try {
+          if (isScriptedMatch) {
+            // Force jump to 200 stake directly in memory without relying on wsUtil.ts
+            const wClient = clients.get(winnerIdStr);
+            if (wClient) {
+              wClient.stake = { amount: 200, charge: 25, points: 2, name: 'ALL_PAY' };
+              broadcastOnlineUsers(); // Instantly update the lobby
+            }
+          } else {
+            await validateNewStake({
+              balance: winnerUser.balance,
+              gameStake: resolvedStake.amount,
+              userStake: resolvedStake.amount,
+              userId: winnerIdStr,
+            });
+          }
+        } catch (error) {
+          // Non-fatal
+        }
+      }
+
       winnerUser.lastPlayed = new Date();
 
       try {
@@ -620,14 +644,24 @@ export const endGame = async ({
         loserUser.winRate = Math.round((loserUser.gamesWon / loserUser.gamesPlayed) * 100);
       }
 
-      if (!isNoShow && gameType !== GAME_TYPES.TOURNAMENT && resolvedStake.amount > 0) {
+      // ✅ Re-evaluate the loser's stake (Forces scripted match losers to 200 stake directly)
+      if (!isNoShow && gameType !== GAME_TYPES.TOURNAMENT && resolvedStake.amount >= 0 && !loserUser.isAI) {
         try {
-          await validateNewStake({
-            balance: loserUser.balance,
-            gameStake: resolvedStake.amount,
-            userStake: loser?.stake?.amount ?? resolvedStake.amount,
-            userId: loser._id,
-          });
+          if (isScriptedMatch) {
+            // Force jump to 200 stake directly in memory without relying on wsUtil.ts
+            const lClient = clients.get(loserIdStr);
+            if (lClient) {
+              lClient.stake = { amount: 200, charge: 25, points: 2, name: 'ALL_PAY' };
+              broadcastOnlineUsers(); // Instantly update the lobby
+            }
+          } else {
+            await validateNewStake({
+              balance: loserUser.balance,
+              gameStake: resolvedStake.amount,
+              userStake: loser?.stake?.amount ?? resolvedStake.amount,
+              userId: loser._id,
+            });
+          }
         } catch (error) {
           // Non-fatal
         }
