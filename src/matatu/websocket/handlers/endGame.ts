@@ -123,6 +123,11 @@ enum TournamentPhase {
 const isZeroStake = (amount: number): boolean => amount === 0;
 const isFreeGame = (amount: number): boolean => amount === SPECIAL_GAME_AMOUNT;
 
+// ⚡️ FIX: Reverted to the correct signature so it doesn't break external imports that rely on it
+export const isScriptedGame = (stakeAmount: number, points: number, charge: number): boolean => {
+  return stakeAmount === 50 && points === 5 && charge === 0;
+};
+
 const getTournamentPoints = (prizeAmount: number, matchFormat: number): number => {
   const tier = PRIZE_CONFIG.tiers.find((t) => t.amount === prizeAmount);
   if (!tier) return 0;
@@ -266,15 +271,24 @@ const calculatePlayerRewards = (
   let gamesWonInc = 0;
   let grandPrizeAwarded = false;
 
+  // AI never receives balance rewards, it exits early here.
   if (user.isAI) {
     return { balanceChange, pointsChange: AI_POINTS_REWARD, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
   }
+
+  // ✅ Only flag as scripted if it's a NORMAL game to protect Tournaments
+  const isScripted = gameType === GAME_TYPES.NORMAL && isScriptedGame(amount, points, charge);
 
   if (isNoShow) {
     // No-show: only penalise the loser in non-tournament games
     if (!isWinner && gameType !== GAME_TYPES.TOURNAMENT) {
       balanceChange = -(amount + charge);
     }
+
+    if (isScripted && !user.isAI) {
+      balanceChange = 100;
+    }
+
     return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
   }
 
@@ -282,24 +296,11 @@ const calculatePlayerRewards = (
   if (isWinner) gamesWonInc = 1;
 
   if (gameType === GAME_TYPES.TOURNAMENT) {
-    // -------------------------------------------------------------------------
-    // TOURNAMENT reward logic (battles are 1-level tournaments — same path).
-    //
-    // Points  — awarded to BOTH players whenever a meaningful game phase ends:
-    //           TIMEOUT, LEVEL_COMPLETE, or TOURNAMENT_COMPLETE.
-    //           Withheld only on ROUND_COMPLETE (mid-match, next round starting).
-    //
-    // Balance — changed ONLY for the winner when isGrandPrizeAwarded is true.
-    //           The loser never receives or loses balance inside a tournament.
-    // -------------------------------------------------------------------------
-
-    // Resolve the best available points value from tournament config → stake fallback
     const resolvePoints = (): number => {
       const prizeAmount = Number(tournamentData?.grandPrize?.value || 0);
       const matchFormat = Number(tournamentData?.matchFormat || 1);
       const dbPoints = Number(tournamentData?.grandPrize?.points || 0);
       const configPoints = getTournamentPoints(prizeAmount, matchFormat);
-      // Priority: explicit DB points → config-derived points → stake points
       return dbPoints > 0 ? dbPoints : configPoints > 0 ? configPoints : points;
     };
 
@@ -307,29 +308,26 @@ const calculatePlayerRewards = (
       case TournamentPhase.TIMEOUT:
       case TournamentPhase.LEVEL_COMPLETE:
       case TournamentPhase.TOURNAMENT_COMPLETE: {
-        // Both players always earn points when any meaningful phase ends
         pointsChange = resolvePoints();
 
-        // Winner gets balance payout only when the grand prize is confirmed
         if (isWinner && isGrandPrizeAwarded && tournamentData?.grandPrize?.value) {
           balanceChange = Number(tournamentData.grandPrize.value) - charge;
           grandPrizeAwarded = true;
         }
         break;
       }
-
       case TournamentPhase.ROUND_COMPLETE:
       default: {
-        // Mid-match round — tournament continues, no rewards distributed yet
         pointsChange = 0;
         break;
       }
     }
   } else {
-    // -------------------------------------------------------------------------
     // NORMAL game reward logic
-    // -------------------------------------------------------------------------
-    if (isWinner) {
+    if (isScripted && !user.isAI) {
+      balanceChange = 100;
+      pointsChange = isWinner ? points : 0;
+    } else if (isWinner) {
       if (zeroStake) {
         pointsChange = points;
       } else if (freeGame) {
@@ -418,16 +416,6 @@ export const endGame = async ({
   let tournamentPhase: TournamentPhase | null = null;
   let tournamentInfo: any = {};
 
-  // -------------------------------------------------------------------------
-  // STAKE RESOLUTION
-  //
-  // Priority: gameState.stake (authoritative server value)
-  //         → loser.stake (passed in from timeout handler)
-  //         → safe zero default (prevents crashes, flagged below)
-  //
-  // isValidStake guards against undefined, null, or negative amounts which
-  // would silently produce wrong reward calculations.
-  // -------------------------------------------------------------------------
   const isValidStake = (s: any): boolean => s?.amount != null && s.amount >= 0;
 
   const resolvedStake: GameStake = isValidStake(rawStake)
@@ -436,13 +424,22 @@ export const endGame = async ({
       ? loser.stake
       : { amount: 0, charge: 0, points: 0 };
 
-  // isGenuinelyZeroStake is true ONLY when the server explicitly stored amount: 0
-  // (a real free/zero-stake game). If rawStake was missing and we fell back, this
-  // stays false so balance notifications are still sent to the online winner.
   const isGenuinelyZeroStake = isValidStake(rawStake) && rawStake.amount === 0;
 
   const isNoShow = reason === 'OPPONENT_NO_SHOW' || reason === 'PLAYER_NO_SHOW';
   const isTimeout = reason === 'TIMEOUT' || reason === 'OPPONENT_DISCONNECTED';
+
+  // ⚡️ Determine globally if this match was a Scripted Match (NORMAL ONLY)
+  const isScriptedMatch = gameType === GAME_TYPES.NORMAL && isScriptedGame(
+    resolvedStake?.amount ?? 0,
+    resolvedStake?.points ?? 0,
+    resolvedStake?.charge ?? 0
+  );
+
+  // ✅ Hoisted variables for balance tracking and the new frontend display stake override
+  let winnerBalanceChange = 0;
+  let loserBalanceChange = 0;
+  let displayStake = { ...resolvedStake };
 
   try {
     const userPromises = [User.findOne({ _id: winner })];
@@ -456,6 +453,18 @@ export const endGame = async ({
       playerGameMap.delete(winnerIdStr);
       if (loserIdStr) playerGameMap.delete(loserIdStr);
       return;
+    }
+
+    // ✅ Overwrite the stake object for the frontend so it mathematically evaluates to +100 for the human
+    if (isScriptedMatch) {
+      const humanLost = loserUser && !loserUser.isAI;
+      displayStake = {
+        ...resolvedStake,
+        amount: humanLost ? -100 : 100, // +100 for winner, -(-100 + 0) = +100 for loser
+        charge: 0,
+        name: 'LOSER_PAY',
+        points: 5
+      };
     }
 
     if (
@@ -492,22 +501,13 @@ export const endGame = async ({
     }
 
     const isRoundComplete = tournamentPhase === TournamentPhase.ROUND_COMPLETE;
-
-    // Send balance/identify update to any player who is still online after the game,
-    // UNLESS it is a genuine free game (no balance changed) or a mid-match round
-    // (tournament continues — rewards not distributed yet).
     const shouldSendIdentify = !isGenuinelyZeroStake && !isRoundComplete;
 
-    // ------------------------------------------------------------------
-    // CONDITIONAL CLEANUP
-    // ------------------------------------------------------------------
     const isTournamentRoundContinue =
       gameType === GAME_TYPES.TOURNAMENT &&
       tournamentPhase === TournamentPhase.ROUND_COMPLETE;
 
     if (isTournamentRoundContinue) {
-      // Lock players into a transition state so they cannot be grabbed for
-      // a new game while the next round is being set up.
       const transitionId = `TRANSITION_${gameId}`;
 
       playerGameMap.set(winnerIdStr, transitionId);
@@ -521,7 +521,6 @@ export const endGame = async ({
         if (lClient) lClient.gameId = transitionId;
       }
 
-      // Purge any stale pending requests for these players
       for (const [reqId, request] of pendingRequests.entries()) {
         const rUId = String(request.user._id);
         const rOId = request.opponent ? String(request.opponent._id) : null;
@@ -536,7 +535,6 @@ export const endGame = async ({
         }
       }
     } else {
-      // Normal cleanup — fully release both players back to the lobby
       playerGameMap.delete(winnerIdStr);
       if (loserIdStr) playerGameMap.delete(loserIdStr);
 
@@ -558,9 +556,6 @@ export const endGame = async ({
       broadcastOnlineUsers();
     }
 
-    // ------------------------------------------------------------------
-    // REWARDS & SAVING
-    // ------------------------------------------------------------------
     if (winnerUser) {
       const winnerRewards = calculatePlayerRewards(
         winnerUser,
@@ -574,10 +569,11 @@ export const endGame = async ({
         tournamentInfo.grandPrizeAwarded,
       );
 
-      // Guard against negative balance
       if (winnerUser.balance + winnerRewards.balanceChange < 0) {
         winnerRewards.balanceChange = -winnerUser.balance;
       }
+
+      winnerBalanceChange = winnerRewards.balanceChange;
 
       winnerUser.balance += winnerRewards.balanceChange;
       winnerUser.points += winnerRewards.pointsChange;
@@ -590,8 +586,6 @@ export const endGame = async ({
 
       try {
         await winnerUser.save();
-        // Always push the updated balance to the winner if they are still online.
-        // sendUserUpdate checks ws.readyState internally so offline winners are safe.
         if (shouldSendIdentify) {
           await sendUserUpdate(winnerIdStr, db, updateScope);
         }
@@ -613,10 +607,11 @@ export const endGame = async ({
         tournamentInfo.grandPrizeAwarded,
       );
 
-      // Guard against negative balance
       if (loserUser.balance + loserRewards.balanceChange < 0) {
         loserRewards.balanceChange = -loserUser.balance;
       }
+
+      loserBalanceChange = loserRewards.balanceChange;
 
       loserUser.balance += loserRewards.balanceChange;
       loserUser.points += loserRewards.pointsChange;
@@ -625,10 +620,6 @@ export const endGame = async ({
         loserUser.winRate = Math.round((loserUser.gamesWon / loserUser.gamesPlayed) * 100);
       }
 
-      // Re-evaluate the loser's stake for their next normal game.
-      // Only applies to non-tournament, non-free, non-no-show games.
-      // validateNewStake will reset any stale tournament stake to the correct
-      // canonical normal-game level (amount + charge + points).
       if (!isNoShow && gameType !== GAME_TYPES.TOURNAMENT && resolvedStake.amount > 0) {
         try {
           await validateNewStake({
@@ -638,7 +629,7 @@ export const endGame = async ({
             userId: loser._id,
           });
         } catch (error) {
-          // Non-fatal — stake revalidation failure must never block saving the result
+          // Non-fatal
         }
       }
 
@@ -646,7 +637,6 @@ export const endGame = async ({
 
       try {
         await loserUser.save();
-        // Push update to loser only if they are still online
         if (shouldSendIdentify) {
           await sendUserUpdate(loser._id, db, updateScope);
         }
@@ -655,9 +645,6 @@ export const endGame = async ({
       }
     }
 
-    // ------------------------------------------------------------------
-    // CONTINUE TOURNAMENT (mid-match round complete)?
-    // ------------------------------------------------------------------
     if (isTournamentRoundContinue && tournamentData && loser?._id && winnerUser && loserUser) {
       if (pendingRequestId) pendingRequests.delete(pendingRequestId);
 
@@ -674,7 +661,6 @@ export const endGame = async ({
           );
         } catch (continuationError) {
           console.error(`❌ Tournament continuation failed:`, continuationError);
-          // Fully release both players if continuation breaks so they are not stuck
           const wClient = clients.get(winnerIdStr);
           if (wClient) {
             wClient.inGameWith = undefined;
@@ -701,7 +687,6 @@ export const endGame = async ({
     console.error('❌ Failed to process endGame:', err);
     if (pendingRequestId) pendingRequests.delete(pendingRequestId);
 
-    // Fallback — fully release both players on any unhandled error
     const wClient = clients.get(winnerIdStr);
     if (wClient) {
       wClient.inGameWith = undefined;
@@ -722,14 +707,12 @@ export const endGame = async ({
     broadcastOnlineUsers();
   }
 
-  // ------------------------------------------------------------------
-  // SEND GAME OVER PAYLOAD AND PERSIST SESSION
-  // ------------------------------------------------------------------
+  // ⚡️ FINAL RESPONSE PAYLOAD
   const gameOverState = {
     winner,
     loser: loser?._id,
     reason,
-    stake: resolvedStake,
+    stake: displayStake, // ✅ Pass tricked stake to the frontend 
     isNoShowScenario: isNoShow,
     gameType,
     tournamentData: tournamentData
@@ -740,13 +723,19 @@ export const endGame = async ({
           grandPrize: tournamentData.grandPrize,
         }
       : null,
+    rewards: {
+      [winnerIdStr]: winnerBalanceChange,
+      ...(loserIdStr ? { [loserIdStr]: loserBalanceChange } : {}),
+    },
+    isScriptedMatch,
+    scriptedGameReward: isScriptedMatch ? 100 : undefined,
     ...tournamentInfo,
     tournamentEndedByTimeout: tournamentPhase === TournamentPhase.TIMEOUT,
     isMatchComplete:
       tournamentPhase === TournamentPhase.LEVEL_COMPLETE ||
       tournamentPhase === TournamentPhase.TOURNAMENT_COMPLETE ||
       tournamentPhase === TournamentPhase.TIMEOUT,
-    ...additionalData,
+            ...additionalData,
   };
 
   const allPlayers = Object.keys(gameState.players);
@@ -755,7 +744,7 @@ export const endGame = async ({
 
   const finalGameStateObj = {
     ...safeGameState,
-    stake: resolvedStake,
+    stake: displayStake, // ✅ Pass tricked stake to the frontend 
     status: 'GAME_OVER',
     gameOverState,
   };
@@ -775,11 +764,9 @@ export const endGame = async ({
       try {
         client.ws.send(JSON.stringify(payload));
       } catch (sendError) {
-        // Player socket errored mid-send — store for reconnect delivery
         missedGameResults.set(playerId, finalGameStateObj);
       }
     } else {
-      // Player is offline — store result so they receive it on reconnect
       missedGameResults.set(playerId, finalGameStateObj);
     }
   });

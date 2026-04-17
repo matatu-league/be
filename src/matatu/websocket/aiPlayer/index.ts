@@ -235,6 +235,16 @@ export const handleAIGameRequest = async ({
       return ws.send(JSON.stringify({ type: 'ERROR', message: 'AI Opponent not found' }));
     }
 
+    if (
+      dbAIUser.username === 'Cipher' && 
+      ((dbUser.gamesPlayed || 0) > 1 || dbUser.balance < 500 || dbUser.balance > 500)
+    ) {
+      return ws.send(JSON.stringify({ 
+        type: 'ERROR', 
+        message: 'Cipher is currently unavailable for matches.' 
+      }));
+    }
+
     // 5. INITIALIZE GAME
     const gameInitData = {
       user: dbUser,
