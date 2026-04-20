@@ -31,7 +31,7 @@ const PRIZE_CONFIG = {
     {
       amount: 500,
       multiplier: 2,
-      formats: [{ gamesCount: 3, charge: 75, points: 3 }],
+      formats: [{ gamesCount: 3, charge: 75, points: 9 }],
     },
     {
       amount: 1000,

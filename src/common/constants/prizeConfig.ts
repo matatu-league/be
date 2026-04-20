@@ -5,7 +5,7 @@ export const PRIZE_CONFIG = {
       amount: 500,
       multiplier: 2,
       formats: [
-        { gamesCount: 3, charge: 75, points: 3 }
+        { gamesCount: 3, charge: 75, points: 9 }
       ],
     },
     {

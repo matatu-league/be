@@ -5,10 +5,12 @@ import { clients } from '../state';
 import { PlayerData } from '../types';
 import { sendToClient } from '../wsUtil';
 
+// 1. Add gameType to your PublicPlayerData
 export interface PublicPlayerData extends Omit<PlayerData, 'ws'> {
   inGameWith?: string; 
   gameId?: string;
   activeStake?: { amount: number; charge?: number; points?: number };
+  gameType: 'WHOT' | 'KADI' | 'MATATU'; 
 }
 
 /**
@@ -70,6 +72,9 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
       }
     }
 
+    // 2. Safely extract gameType and default to MATATU
+    const safeGameType = (clientData.gameType || 'MATATU') as 'WHOT' | 'KADI' | 'MATATU';
+
     const publicProfile: PublicPlayerData = {
       _id,
       username: clientData.username,
@@ -81,6 +86,7 @@ const getOptimizedUserList = (): PublicPlayerData[] => {
       myBattle: clientData.myBattle,
       gameId: clientData.gameId,
       activeStake: displayActiveStake,
+      gameType: safeGameType, 
     };
 
     if (clientData.isAI) {
@@ -136,32 +142,51 @@ export const broadcastOnlineUsers = () => {
 const performBroadcast = () => {
   const allPublicUsers = getOptimizedUserList();
   
-  // ✅ LOG 1: See everyone who made it into the master list
-  console.log('\n[BROADCAST] 📡 Master List Generated:', allPublicUsers.map(u => ({ 
-    username: u.username, 
-    isAI: u.isAI, 
-    stake: u.stake, // Updated to log the whole stake object so you can verify it
-    status: (u.inGameWith || u.gameId) ? 'Busy' : 'Available'
-  })));
+  // 3. ⚡️ OPTIMIZATION: Pre-group users by game type so we don't run .filter() for every single client
+  const usersByGameType: Record<'WHOT' | 'KADI' | 'MATATU', PublicPlayerData[]> = {
+    WHOT: [],
+    KADI: [],
+    MATATU: []
+  };
+
+  for (const user of allPublicUsers) {
+    if (user.isAI) {
+      // ✅ Inject AIs into all game types
+      usersByGameType.WHOT.push(user);
+      usersByGameType.KADI.push(user);
+      usersByGameType.MATATU.push(user);
+    } else if (usersByGameType[user.gameType]) {
+      // ✅ Regular users go to their specific lobby
+      usersByGameType[user.gameType].push(user);
+    }
+  }
+
+  // ✅ LOG 1: See counts for each game lobby
+  console.log(`[BROADCAST] 📡 Grouped Users - MATATU: ${usersByGameType.MATATU.length}, KADI: ${usersByGameType.KADI.length}, WHOT: ${usersByGameType.WHOT.length}`);
 
   for (const client of clients.values()) {
     if (client.isAI) continue;
 
     if (client.ws?.readyState === WebSocket.OPEN) {
       try {
-        // ✅ Evaluate how many games the receiving client has played. Defaults to 0 for new connections.
         const gamesPlayedCount = client.gamesPlayed ?? client.gamePlayed ?? 0;
+        
+        // 4. Identify recipient's game type (Default to MATATU)
+        const recipientGameType = (client.gameType || 'MATATU') as 'WHOT' | 'KADI' | 'MATATU';
+        
+        // 5. Fetch the specific pool of users for this client
+        const targetUserPool = usersByGameType[recipientGameType];
 
         // ✅ Create a personalized list: Show Cipher ONLY if gamesPlayed === 0
-        const personalizedUserList = allPublicUsers.filter((user) => {
+        const personalizedUserList = targetUserPool.filter((user) => {
           if (user.username === 'Cipher') {
             return gamesPlayedCount === 0;
           }
           return true; // Keep everyone else
         });
 
-        // ✅ LOG 2: See what is being sent to each specific user
-        console.log(`[BROADCAST] ➡️ Sending to ${client.username || 'Unknown'} (Games Played: ${gamesPlayedCount}) -> Contains Cipher? ${personalizedUserList.some(u => u.username === 'Cipher')}`);
+        // ✅ LOG 2: Debugging log to track exactly what is sent to each user
+        console.log(`[BROADCAST] ➡️ Sending ${personalizedUserList.length} users to ${client.username || client._id} (Lobby: ${recipientGameType}, GamesPlayed: ${gamesPlayedCount})`);
 
         const message = {
           type: WebSocketMessageType.ONLINE_USERS,
@@ -187,9 +212,15 @@ export const cleanupInactiveConnections = (): number => {
       clientData.ws?.readyState === WebSocket.CLOSING ||
       clientData.ws?.readyState === WebSocket.CLOSED
     ) {
+      console.log(`[BROADCAST] 🧹 Removing inactive client: ${clientData.username || _id}`);
       clients.delete(_id);
       removedCount++;
     }
   }
+  
+  if (removedCount > 0) {
+    console.log(`[BROADCAST] ✨ Cleanup complete. Removed ${removedCount} inactive connection(s).`);
+  }
+  
   return removedCount;
 };
