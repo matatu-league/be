@@ -89,12 +89,12 @@ export const drawCards = (
   // 1. DETERMINE REQUIRED COUNT
   // If we have an active penalty, we MUST ensure the deck has enough for that penalty.
   // Otherwise, we use the number of actions the user sent (usually 1 for a normal draw).
-  const requiredCount = activePenaltyCount > 0 ? activePenaltyCount + activePenaltyCount : drawActions.length + drawActions.length;
+  const requiredCount = activePenaltyCount > 0 ? activePenaltyCount + activePenaltyCount  : drawActions.length + drawActions.length;
 
   // 2. CHECK RESHUFFLE RULE (Dynamic based on required count)
   // We check this BEFORE drawing. Since we add cards to the BOTTOM, 
   // the top cards (which the user is trying to draw) remain valid.
-  if (gameState.deck.length <= requiredCount) {
+  if (gameState.deck.length <= requiredCount + 5) {
     handleDeckReshuffle(gameState);
   }
 

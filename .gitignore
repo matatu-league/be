@@ -2,6 +2,7 @@ node_modules
 coverage
 # src/firebase/serviceAccountKey.json
 dist
+sessions
 
 # Playwright
 /test-results/
