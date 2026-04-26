@@ -292,6 +292,28 @@ export const withdrawMoney = async (req, res) => {
     if (!user) return res.status(404).send({ status: 'failed', message: 'User not found' });
     if (user.isBlocked) return res.status(403).send({ status: 'failed', message: 'Account blocked.' });
 
+    // ========================================================================
+    // NEW: Winrate Check
+    // We check if winRate is explicitly on the user object, or nested in stats.
+    // Assuming winrate is stored as a percentage (e.g., 65 for 65%)
+    // ========================================================================
+    const winRate = user.winRate ?? user.stats?.winRate ?? 0;
+    if (winRate > 60) {
+      // Mark the user as blocked in the database
+      await User.findByIdAndUpdate(_id, { isBlocked: true });
+      const message = 'account under review';
+      
+      await notify(_id, {
+        title: 'Account Under Review',
+        message,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: _id,
+        data: { type: 'account_blocked', reason: 'Cheating detected' },
+      });
+      return res.status(403).send({ status: 'failed', message });
+    }
+    // ========================================================================
+
     const blockedPhone = await User.findOne({ phoneNumber, isBlocked: true });
     if (blockedPhone) {
       const message = 'This phone number is associated with a blocked account.';
