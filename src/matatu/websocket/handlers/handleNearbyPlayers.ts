@@ -353,13 +353,9 @@ export const handleNearbyPlayers = async (
         return undefined; // Do not send anything
       }
 
-      // We check if winRate is explicitly on the user object, or nested in stats.
-      const winRate = userWithTournament.winRate ?? userWithTournament.stats?.winRate ?? 0;
-
       const canWithdraw = !userWithTournament.isBlocked && 
                           userWithTournament.phoneNumber !== '0712345678' && 
-                          gamesPlayed >= 3 &&
-                          winRate <= 60; // Disabled if winRate > 60
+                          gamesPlayed >= 3;
 
       if (!forceInclude && !canWithdraw) return undefined;
 
