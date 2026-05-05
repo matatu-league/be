@@ -338,6 +338,7 @@ export const handleNearbyPlayers = async (
     // ---------------------------------------------------------
 
     // 4. Global Data
+    // Note: Announcement handling is now done independently by the 1-minute WS timeout
     const globalData = await getCachedGlobalData(Tournament, Prize, Theme);
     const { prizes: allPrizes, themes: allThemes } = globalData;
 
@@ -451,7 +452,6 @@ export const handleNearbyPlayers = async (
     const { nearby, myPosition } = await getRanks();
 
     // 2. Base object containing universally required fields
-    // ✅ ADDED gamesPlayed and seasonType into the base object so it is returned in EVERY scope
     let response: any = {
         _id: userWithTournament._id,
         balance: userWithTournament.balance,
@@ -459,7 +459,7 @@ export const handleNearbyPlayers = async (
         rank: nearby,
         position: myPosition,
         gamesPlayed: userWithTournament.gamesPlayed || 0,
-        seasonType: SEASON_TYPE // Injected globally
+        seasonType: SEASON_TYPE 
     };
 
     // 3. Append scope-specific fields

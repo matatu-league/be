@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { WebSocket } from 'ws';
 import { IncomingMessage } from 'http';
+import mongoose from 'mongoose'; // Added for ObjectId casting
 import { WebSocketMessageType } from '@common/types/messageTypes';
 import { handleAIGameRequest } from './aiPlayer';
 import { handleGameRequest } from './handlers/handleGameRequest';
@@ -18,7 +19,7 @@ import { clients, gameStates } from './state';
 import { broadcastOnlineUsers } from './handlers/broadcastOnlineUsers';
 import { handleDisconnect } from './wsUtil';
 
-// 🟢 NEW: Import the support chat handlers
+// 🟢 Import the support chat handlers
 import { handleSupportChatSend, handleSupportChatHistory } from './handlers/handleSupportChat';
 
 // Define ExtendedWebSocket
@@ -104,6 +105,76 @@ const handleEmojiMessage = (data: any) => {
   }
 };
 
+// 📢 ANNOUNCEMENT HELPER (INSTANT PUSH)
+const pushUnseenAnnouncements = async (ws: ExtendedWebSocket, userId: string) => {
+  try {
+    if (ws.readyState !== WebSocket.OPEN) return;
+
+    const { User, Announcement } = ws.db || {};
+    if (!User || !Announcement) return;
+
+    // Force explicit ObjectId casting to guarantee DB operations work securely
+    const userObjId = new mongoose.Types.ObjectId(userId);
+    const user = await User.findById(userObjId).select('viewedAnnouncements').lean();
+    if (!user) return;
+
+    const now = new Date();
+    
+    // Fetch active announcements that have not expired
+    const activeAnnouncements = await Announcement.find({ 
+      status: 'active',
+      $or: [
+        { expiresAt: { $exists: false } }, 
+        { expiresAt: null }, 
+        { expiresAt: { $gt: now } }
+      ]
+    }).lean();
+
+    const viewed = (user.viewedAnnouncements || []).map((id: any) => id.toString());
+    
+    const unseen = activeAnnouncements.filter((a: any) => {
+      const annViewedBy = a.viewedBy || [];
+      const hasViewedInAnnouncement = annViewedBy.some((vId: any) => vId.toString() === userId.toString());
+      const hasViewedInUser = viewed.includes(a._id.toString());
+      return !hasViewedInAnnouncement && !hasViewedInUser;
+    });
+    
+    if (unseen.length > 0) {
+      const unseenIdsObj = unseen.map((a: any) => new mongoose.Types.ObjectId(a._id));
+      const unseenIdsStr = unseen.map((a: any) => a._id.toString());
+      
+      // Mark as read immediately in DB to prevent duplicate pushes
+      await Promise.all([
+        User.updateOne(
+          { _id: userObjId },
+          { $addToSet: { viewedAnnouncements: { $each: unseenIdsStr } } },
+          { strict: false } // Allows saving to schema even if missing
+        ).exec().catch(() => {}),
+        Announcement.updateMany(
+          { _id: { $in: unseenIdsObj } },
+          { $addToSet: { viewedBy: userObjId } }
+        ).exec().catch(() => {})
+      ]);
+
+      // Push payload to client instantly
+      if (ws.readyState === WebSocket.OPEN) {
+        console.log(`[WS] 📢 Pushing ${unseen.length} instant announcements to user ${userId}`);
+        ws.send(JSON.stringify({
+          type: 'PUBLIC_ANNOUNCEMENTS',
+          data: unseen.map((a: any) => ({
+            id: a._id.toString(),
+            text: a.message || a.text || 'New Announcement',
+            duration: a.duration || 0,
+            isDismissable: a.isDismissable || false
+          }))
+        }));
+      }
+    }
+  } catch (error) {
+    console.error('[WS] Error sending instant announcements:', error);
+  }
+};
+
 // --- MESSAGE HANDLERS ---
 
 type MessageHandler = (props: {
@@ -134,6 +205,11 @@ const messageHandlers: Record<string, MessageHandler> = {
 
       await handleIdentify({ ws, data });
       ws.isIdentified = true;
+
+      // 📢 Push Announcements instantly after successful IDENTIFY
+      if (data._id) {
+        pushUnseenAnnouncements(ws, data._id);
+      }
     } catch (error) {
       console.warn('Error in IDENTIFY handler:', error);
       ws.isIdentified = false;
@@ -211,7 +287,7 @@ const messageHandlers: Record<string, MessageHandler> = {
       sendErrorResponse(ws, 'Failed to process game request');
     }
   },
-  // 🟢 NEW: AI Chat Endpoints
+  // 🟢 AI Chat Endpoints
   e: async ({ ws, data }) => {
     try {
       await handleSupportChatSend({ ws, data });
@@ -423,6 +499,9 @@ export const handleMatatuWS = async (
 
           ws.isIdentified = true;
           ws._id = _id;
+          
+          // 📢 Push Announcements instantly on Auto-Identify (Initial Connection)
+          pushUnseenAnnouncements(ws, _id);
         }
       } catch (paramError) {
         console.error('[WS] Error handling connection params:', paramError);

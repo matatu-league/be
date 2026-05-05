@@ -260,6 +260,7 @@ const calculatePlayerRewards = (
   isNoShow: boolean,
   isTimeout: boolean,
   isGrandPrizeAwarded: boolean = false,
+  gameOwnerId?: string
 ) => {
   const { charge = 0, amount = 0, points = 0 } = stake || {};
   const freeGame = isFreeGame(amount);
@@ -269,11 +270,11 @@ const calculatePlayerRewards = (
   let pointsChange = 0;
   let gamesPlayedInc = 0;
   let gamesWonInc = 0;
-  let grandPrizeAwarded = false;
+  let grandPrizeAwardedOut = false;
 
   // AI never receives balance rewards, it exits early here.
   if (user.isAI) {
-    return { balanceChange, pointsChange: AI_POINTS_REWARD, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
+    return { balanceChange, pointsChange: AI_POINTS_REWARD, gamesPlayedInc, gamesWonInc, grandPrizeAwarded: grandPrizeAwardedOut };
   }
 
   // ✅ Only flag as scripted if it's a NORMAL game to protect Tournaments
@@ -289,7 +290,7 @@ const calculatePlayerRewards = (
       balanceChange = 100;
     }
 
-    return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
+    return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded: grandPrizeAwardedOut };
   }
 
   gamesPlayedInc = 1;
@@ -304,15 +305,30 @@ const calculatePlayerRewards = (
       return dbPoints > 0 ? dbPoints : configPoints > 0 ? configPoints : points;
     };
 
+    // ✅ Checking if the user is the owner of the game request 
+    const isOwner = gameOwnerId && String(user._id) === String(gameOwnerId);
+
     switch (tournamentPhase) {
       case TournamentPhase.TIMEOUT:
       case TournamentPhase.LEVEL_COMPLETE:
       case TournamentPhase.TOURNAMENT_COMPLETE: {
         pointsChange = resolvePoints();
 
-        if (isWinner && isGrandPrizeAwarded && tournamentData?.grandPrize?.value) {
-          balanceChange = Number(tournamentData.grandPrize.value) - charge;
-          grandPrizeAwarded = true;
+        if (isWinner) {
+          if (isOwner) {
+            // ✅ For game owner: Only award the GRAND PRIZE upon complete tournament finish
+            if (isGrandPrizeAwarded && tournamentData?.grandPrize?.value) {
+              balanceChange = Number(tournamentData.grandPrize.value) - charge;
+              grandPrizeAwardedOut = true;
+            }
+          } else {
+            // ✅ For Freelancer (Opponent): Award standard multiplier (x2) & points on ANY level completion
+            const baseAmount = amount > 0 ? amount : (tournamentData?.stake?.amount || 0);
+            const winAmount = baseAmount > 0 ? baseAmount * 2 : Number(tournamentData?.grandPrize?.value || 0);
+            
+            balanceChange = winAmount > 0 ? winAmount - charge : 0;
+            grandPrizeAwardedOut = true; // Signals they got their final expected payout
+          }
         }
         break;
       }
@@ -347,7 +363,7 @@ const calculatePlayerRewards = (
     }
   }
 
-  return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded };
+  return { balanceChange, pointsChange, gamesPlayedInc, gamesWonInc, grandPrizeAwarded: grandPrizeAwardedOut };
 };
 
 export const endGame = async ({
@@ -398,6 +414,9 @@ export const endGame = async ({
   const { User, Tournament, GameSession } = db;
   const pendingRequestId = gameState.pendingRequestId;
   const { gameType, stake: rawStake } = gameState;
+
+  // Track the Game Request Owner's ID from Game State 
+  const gameOwnerId = gameState.userId;
 
   const winnerIdStr = String(winner);
   const loserIdStr = loser?._id ? String(loser._id) : null;
@@ -567,7 +586,13 @@ export const endGame = async ({
         isNoShow,
         isTimeout,
         tournamentInfo.grandPrizeAwarded,
+        gameOwnerId // Pass game request owner reference 
       );
+
+      // Re-assign correctly computed grandPrizeAwarded back to info for frontend transparency
+      if (winnerRewards.grandPrizeAwarded && !tournamentInfo.grandPrizeAwarded) {
+         tournamentInfo.grandPrizeAwarded = true;
+      }
 
       if (winnerUser.balance + winnerRewards.balanceChange < 0) {
         winnerRewards.balanceChange = -winnerUser.balance;
@@ -629,6 +654,7 @@ export const endGame = async ({
         isNoShow,
         isTimeout,
         tournamentInfo.grandPrizeAwarded,
+        gameOwnerId // Pass game request owner reference 
       );
 
       if (loserUser.balance + loserRewards.balanceChange < 0) {
@@ -805,3 +831,5 @@ export const endGame = async ({
     }
   });
 };
+
+return { endGame, isScriptedGame };

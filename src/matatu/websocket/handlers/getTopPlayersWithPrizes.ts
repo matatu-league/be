@@ -1,13 +1,19 @@
 // @ts-nocheck
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { UserType } from '@common/models/User'; // Importing Type is safe
 import { sendCongratulatoryNotifications } from '@common/firebase/notifications';
-// import { sendCongratulatoryNotifications } from '@common/services/notificationService'; // Ensure correct path
+import { clients } from '../state';
+import { sendToClient } from '../wsUtil';
 
-// ✅ Interface for injected models
+// ✅ Import WS utilities to do live broadcasting
+// import { clients } from '../../matatu/websocket/state';
+// import { sendToClient } from '../../matatu/websocket/wsUtil';
+
+// ✅ Interface for injected models, now including Announcement
 interface GameModels {
   User: Model<any>;
   Prize: Model<any>;
+  Announcement?: Model<any>; // Used to broadcast winners to the lobby
 }
 
 interface RewardItem {
@@ -29,8 +35,7 @@ const isPositionInRange = (position: number, range: string): boolean => {
   return position === Number(range);
 };
 
-// 🎯 Main function combining prize distribution and notifications
-// ✅ UPDATED: Accepts models
+// 🎯 Main function combining prize distribution, notifications, and public announcements
 export async function runPrizeDistributionWithNotifications(
   models: GameModels,
   playerLimit?: number,
@@ -55,9 +60,92 @@ export async function runPrizeDistributionWithNotifications(
     // Step 2: Update database with new balances and points (Pass User model)
     await updatePrizesInDB(playersWithPrizes, models.User);
 
-    // Step 3: Send congratulatory notifications (Pass User model)
+    // Step 3: Send personal congratulatory push notifications
     await sendCongratulatoryNotifications(playersWithPrizes, models.User);
     
+    // Step 4: 📢 CREATE PUBLIC ANNOUNCEMENT BANNER & BROADCAST LIVE
+    try {
+      if (models.Announcement) {
+        // Extract up to the top 10 players who actually received coins
+        const top10 = playersWithPrizes
+          .filter(p => p.prize && p.prize.coins > 0)
+          .slice(0, 10);
+        
+        if (top10.length > 0) {
+          const winnerStrings = top10.map((p, idx) => {
+            const formattedCoins = (p.prize?.coins || 0).toLocaleString('en-US');
+            return `**${idx + 1}.** {{a:${p.avatar || 1}}} **${p.username}** ~${formattedCoins}/-`;
+          });
+          
+          const messageStr = `🏆 CONGRATULATIONS TO THIS WEEK'S TOP 10 CHAMPIONS!   •   ${winnerStrings.join('   •   ')}`;
+          
+          const expiryDate = new Date();
+          expiryDate.setDate(expiryDate.getDate() + 3);
+          
+          const newAnnouncement = await models.Announcement.create({
+            message: messageStr,
+            status: 'active',
+            duration: 0,
+            isDismissable: false,
+            expiresAt: expiryDate
+          });
+          
+          console.log(`✅ Created public announcement for Top 10 winners. Expires at: ${expiryDate}`);
+
+          // 🔥 LIVE BROADCAST TO CURRENTLY ONLINE USERS
+          const messagePayload = {
+            type: 'PUBLIC_ANNOUNCEMENTS' as any,
+            data: [{
+              id: newAnnouncement._id.toString(),
+              text: newAnnouncement.message,
+              duration: newAnnouncement.duration,
+              isDismissable: newAnnouncement.isDismissable
+            }],
+          };
+
+          const onlineUserIds: string[] = [];
+
+          for (const [_id, client] of clients.entries()) {
+            if (client.isAI) continue;
+
+            if (client.ws?.readyState === 1) { // WebSocket.OPEN
+              try {
+                sendToClient({ ws: client.ws, message: messagePayload });
+                onlineUserIds.push(_id); 
+              } catch (error) {
+                console.error(`❌ Failed to live-broadcast top 10 announcement to ${_id}`, error);
+              }
+            }
+          }
+
+          // INSTANT DB UPDATE: Ensure these live users don't see it again on refresh
+          if (onlineUserIds.length > 0) {
+            try {
+              const userObjIds = onlineUserIds.map(id => new mongoose.Types.ObjectId(id));
+              
+              await Promise.all([
+                models.Announcement.updateOne(
+                  { _id: newAnnouncement._id },
+                  { $addToSet: { viewedBy: { $each: userObjIds } } }
+                ).exec().catch(() => {}),
+                models.User.updateMany(
+                  { _id: { $in: userObjIds } },
+                  { $addToSet: { viewedAnnouncements: newAnnouncement._id.toString() } },
+                  { strict: false }
+                ).exec().catch(() => {})
+              ]);
+              
+              console.log(`[BROADCAST] 📢 Updated DB viewed logs for ${onlineUserIds.length} live users.`);
+            } catch (err) {
+              console.error('❌ Failed to process DB viewed records for live broadcast:', err);
+            }
+          }
+        }
+      }
+    } catch (annError) {
+      console.error('❌ Failed to create top winners public announcement:', annError);
+    }
+
     return {
       players: playersWithPrizes,
     };
@@ -137,7 +225,6 @@ export const getLeaderboard = (UserModel: Model<any>, limit = 50) =>
     .lean();
 
 // 🚀 Main function to run everything
-// ✅ UPDATED: Accepts models
 export async function runPrizeDistribution(
   models: GameModels,
   playerLimit?: number,

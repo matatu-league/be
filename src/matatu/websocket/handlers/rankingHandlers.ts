@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { DateTime } from 'luxon';
+import mongoose from 'mongoose'; // Added to access global models safely
 import {
   runPrizeDistributionWithNotifications,
 } from './getTopPlayersWithPrizes';
@@ -28,9 +29,20 @@ export const getWeekEnd = (weekStart: Date): Date => {
 };
 
 // Helper function to reset weekly rankings
-// ✅ NOW ACCEPTS MODELS
 export const resetWeeklyRankings = async (models: any): Promise<void> => {
-  const { User, WeeklyRanking } = models;
+  // ✅ BULLETPROOF FALLBACK: If 'server.ts' forgets to pass the models, fall back to the global Mongoose registry
+  const User = models?.User || mongoose.models.User;
+  const WeeklyRanking = models?.WeeklyRanking || mongoose.models.WeeklyRanking;
+
+  if (!WeeklyRanking) {
+    console.error("❌ CRITICAL ERROR: WeeklyRanking model is completely missing and could not be found in the global mongoose registry. Please ensure `import '@common/models/WeeklyRanking';` is in your server.ts file.");
+    return;
+  }
+
+  if (!User) {
+    console.error("❌ CRITICAL ERROR: User model is missing!");
+    return;
+  }
 
   try {
     const currentWeekStart = getWeekStart();
@@ -39,7 +51,6 @@ export const resetWeeklyRankings = async (models: any): Promise<void> => {
     const users = await User.find().exec();
 
     // ✅ Pass models to distribution function
-    // Ensure getTopPlayersWithPrizes.ts is also updated to accept models!
     await runPrizeDistributionWithNotifications(models);
 
     // Step 3: Create new week's rankings - simple sequential positioning
@@ -51,7 +62,8 @@ export const resetWeeklyRankings = async (models: any): Promise<void> => {
             weekStart: currentWeekStart,
             userId: user._id,
             username: user.username,
-            position: index + 1, // Simple sequential positioning
+            points: user.points || 0, // ✅ Populated points based on your current schema
+            position: index + 1, 
           },
         },
         upsert: true,
@@ -59,8 +71,9 @@ export const resetWeeklyRankings = async (models: any): Promise<void> => {
     }));
 
     if (bulkOps.length > 0) {
-      // ✅ Use INJECTED WeeklyRanking model
+      // ✅ Safely perform bulkWrite
       await WeeklyRanking.bulkWrite(bulkOps);
+      console.log(`✅ Successfully saved ${bulkOps.length} users to Weekly Rankings.`);
     }
   } catch (error: any) {
     console.error("❌ Error resetting weekly rankings:", error.message);

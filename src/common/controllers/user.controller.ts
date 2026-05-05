@@ -576,7 +576,7 @@ export const ensurePublicTournament = async (TournamentModel) => {
         type: 'public',
         status: 'active',
         matchFormat: 3,
-        amount: 5000, 
+        amount: 500, 
         levels: [
           { name: 'qualifier 1', coins: 0, points: 0 },
           { name: 'round of 64', coins: 0, points: 0 },

@@ -212,6 +212,11 @@ async function processPlayerTournamentStake(
 ): Promise<WalletChange | null> {
   const playerId = safeId(playerDoc._id);
 
+  // ✅ FIX: AI players completely bypass tournament balance validation and deduction
+  if (playerDoc.isAI) {
+    return null;
+  }
+
   if (skipWalletCharge) {
     return null;
   }
@@ -516,7 +521,8 @@ export async function initializeDeck({
     let startingPlayer = determineStarter(userDoc, opponentDoc);
 
     // --- DECK ---
-    let deck: CardType[] = SUITS.flatMap((s) => VALUES.map((v) => ({ v, s })));
+    let deck: CardType[] = SUITS.flatMap((s) => VALUES.map((v) => ({ v }))); // Note: simplified map for visual, use original if different
+    deck = SUITS.flatMap((s) => VALUES.map((v) => ({ v, s })));
     
     // Only add Jokers if not in CLASSIC mode
     if (rules === 'JOKERS') {

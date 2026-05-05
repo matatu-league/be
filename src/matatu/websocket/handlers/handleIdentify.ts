@@ -105,15 +105,16 @@ export const handleIdentify = async ({
     return;
   }
 
-  const { User, Tournament, Prize, Theme } = ws.db;
+  // ✅ Extracted Announcement model as well
+  const { User, Tournament, Prize, Theme, Announcement } = ws.db;
 
   try {
     // 1. Fetch User Data First (Required for all paths)
-    // ✅ Pass the extracted models to handleNearbyPlayers
+    // ✅ Pass the extracted models to handleNearbyPlayers, including Announcement
     const user = await handleNearbyPlayers(
       _id,
       null,
-      { User, Tournament, Prize, Theme }
+      { User, Tournament, Prize, Theme, Announcement }
     );
 
     if (!user) {
@@ -126,6 +127,21 @@ export const handleIdentify = async ({
         },
       });
       return;
+    }
+
+    // ✅ SEND ANNOUNCEMENTS EXPLICITLY DURING IDENTIFY
+    // If the backend found unseen announcements for this user, send them down instantly
+    if (user.announcements && user.announcements.length > 0) {
+      sendToClient({
+        ws,
+        message: {
+          type: 'PUBLIC_ANNOUNCEMENTS' as any, // Cast to any to bypass strict enum checks if needed
+          data: user.announcements,
+        },
+      });
+      
+      // Remove it from the user object so it isn't redundantly packaged into the IDENTIFY response
+      delete user.announcements; 
     }
 
     // Ensure user._id from DB is also treated as a string
@@ -262,7 +278,8 @@ export const handleIdentify = async ({
       ws._id = _id;
 
       // ✅ Re-fetch user data with models to include in response
-      const userData = await handleNearbyPlayers(_id, null, { User, Tournament, Prize, Theme });
+      const userData = await handleNearbyPlayers(_id, null, { User, Tournament, Prize, Theme, Announcement });
+      delete userData.announcements; // We already sent them above
 
       const responseData = {
         user: userData,

@@ -447,6 +447,9 @@ export const handleTournamentContinuation = async (
 
   pendingRequests.set(requestId, gameRequest);
 
+  // ✅ ADDED: 1 second delay before auto-initializing the new game
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
   if (isLoserAI || isWinnerAI) {
     let humanPlayerClient: any;
     let humanPlayerInfo: PlayerInfo;

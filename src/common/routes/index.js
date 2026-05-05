@@ -15,6 +15,7 @@ import otpRoutes from './otp.routes';
 import fs from 'fs';
 import path from 'path';
 import blockedRoute from './blocked.route';
+import announcementRoutes from './announcement.routes'; // <-- Import the new routes
 import { trackSmsConversion } from '@matatu/utils/smsScheduler';
 
 const router = express.Router();
@@ -28,7 +29,8 @@ router.use('/themes', themes);
 router.use('/stats', userStats);
 router.use('/telegram', Telegram);
 router.use('/otp', otpRoutes);
-router.use('/blocked-names', blockedRoute); // New Blocked Names Route
+router.use('/blocked-names', blockedRoute);
+router.use('/announcements', announcementRoutes); // <-- Register the new endpoint
 
 router.post('/sms/track-conversion', verifyToken, async (req, res) => {
   // Extract userId from the verified token (fallback to body if necessary for testing)
@@ -112,8 +114,5 @@ router.get('/sms/stats', async (req, res) => {
     return res.status(500).json({ success: false, error: error.message || error });
   }
 });
-
-
-
 
 export default router;

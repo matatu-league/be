@@ -132,7 +132,6 @@ const isPlayerBusy = (userId: string): boolean => {
   return false;
 };
 
-// We keep this specific check to prevent spamming the same opponent over and over.
 const hasPendingRequestBetween = (userId1: string, userId2: string): boolean => {
   for (const request of pendingRequests.values()) {
     const uId = request.user?._id?.toString() || request.requester?._id?.toString();
@@ -307,6 +306,8 @@ async function findTournamentOpponents(
   UserModel: Model<any>
 ): Promise<TournamentOpponent[]> {
   try {
+    console.log(`[DEBUG_TOURNAMENT] Searching opponents for User: ${requestingUser._id}, Tournament: ${tournamentId}, Level: ${currentLevel}`);
+    
     const stake = tournament.stake || { amount: 0, charge: 0 };
     const requiredCredits = (stake.amount || 0) + (stake.charge || 0);
 
@@ -318,7 +319,7 @@ async function findTournamentOpponents(
     let queryConditions: any = {
       _id: { $in: candidates },
       balance: { $gte: requiredCredits },
-      isAI: { $ne: true },
+      isAI: { $ne: true }, // Humans ONLY first
     };
 
     if (tournament.type === 'private' && tournament.allowedUsers) {
@@ -328,6 +329,7 @@ async function findTournamentOpponents(
     const reqProgress = requestingUser.tournamentProgress?.find((tp) => tp.tournamentId === tournamentId);
     const opponentsPlayed = reqProgress?.opponentsPlayed || [];
 
+    // Filter opponentsPlayed ONLY for Humans
     if (opponentsPlayed.length > 0 && tournament.levels > 1) {
       queryConditions._id['$nin'] = opponentsPlayed;
     }
@@ -344,35 +346,25 @@ async function findTournamentOpponents(
       if (levelConditions.length > 0) queryConditions.$or = levelConditions;
     }
 
+    const processedOpponents: TournamentOpponent[] = [];
+
+    // 1. Process Human Opponents
     let eligibleOpponentsRaw = await UserModel.find(queryConditions)
       .select('_id username avatar balance isAI tournamentProgress')
       .limit(10)
       .lean();
 
-    if (eligibleOpponentsRaw.length === 0 && allowAIUsers) {
-      const aiQuery: any = { isAI: true };
-      if (opponentsPlayed.length > 0) aiQuery._id = { $nin: opponentsPlayed };
-      
-      eligibleOpponentsRaw = await UserModel.find(aiQuery)
-        .select('_id username avatar balance isAI tournamentProgress')
-        .limit(10)
-        .lean();
-      
-      eligibleOpponentsRaw.sort(() => 0.5 - Math.random());
-    }
-
-    const processedOpponents: TournamentOpponent[] = [];
     for (const opponent of eligibleOpponentsRaw) {
       const opponentId = opponent._id.toString();
       
-      if (!opponent.isAI && (isPlayerBusy(opponentId) || hasPendingRequestBetween(requestingUser._id, opponentId))) {
-        continue;
+      if (isPlayerBusy(opponentId) || hasPendingRequestBetween(requestingUser._id, opponentId)) {
+         continue; // Skips busy humans
       }
 
       const tp = opponent.tournamentProgress?.find((t: any) => t.tournamentId.toString() === tournamentId);
-      let effectiveLevel = opponent.isAI ? currentLevel : (tp?.currentLevel || 0);
-
+      let effectiveLevel = tp?.currentLevel || 0;
       let isMatch = false;
+
       if (currentLevel === 1) {
         if (effectiveLevel <= 1) isMatch = true;
       } else {
@@ -385,8 +377,34 @@ async function findTournamentOpponents(
           username: opponent.username,
           avatar: opponent.avatar,
           balance: opponent.balance,
-          isAI: opponent.isAI,
-          currentLevel: effectiveLevel || 1,
+          isAI: false,
+          currentLevel: tp?.currentLevel || 1,
+        });
+      }
+    }
+
+    // 2. AI FALLBACK FIX: Trigger if `processedOpponents.length === 0` (even if human query returned busy humans)
+    if (processedOpponents.length === 0 && allowAIUsers) {
+      console.log(`[DEBUG_TOURNAMENT] No valid human opponents available. Instantly fetching AIs for level ${currentLevel}...`);
+      
+      // Deliberately empty query targeting ONLY AIs to guarantee they match and can replay
+      const aiQuery: any = { isAI: true };
+      
+      const aiOpponentsRaw = await UserModel.find(aiQuery)
+        .select('_id username avatar balance isAI tournamentProgress')
+        .limit(10)
+        .lean();
+      
+      aiOpponentsRaw.sort(() => 0.5 - Math.random());
+
+      for (const ai of aiOpponentsRaw) {
+        processedOpponents.push({
+          _id: ai._id.toString(),
+          username: ai.username,
+          avatar: ai.avatar,
+          balance: ai.balance,
+          isAI: true,
+          currentLevel: currentLevel // Instantly adopt requested level to force play
         });
       }
     }
@@ -505,15 +523,13 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
   const { User, Tournament } = ws.db;
   const { tournamentId, level, opponent } = data;
   const userId = ws._id;
+  const currentLevel = level || 1;
 
   if (!userId || !tournamentId) return sendError(ws, 'Invalid request parameters');
 
   if (isPlayerBusy(userId)) {
     return sendError(ws, 'You are currently in an active game.');
   }
-  
-  // ✅ REMOVED: `hasPendingRequests(userId)` check
-  // Players can now send tournament requests even if they are holding pending ones.
 
   let createdBroadcastId: string | null = null;
 
@@ -526,10 +542,10 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
 
     const eligibility = validateUserEligibility(userWithData, tournament);
     if (!eligibility.eligible) return sendError(ws, eligibility.reason || 'Not eligible');
-
-    const currentLevel = level || 1; 
+ 
     let eligibleOpponents: TournamentOpponent[] = [];
 
+    // 1. EXPLICIT OPPONENT BRANCH
     if (opponent?._id) {
       if (opponent._id === userId) return sendError(ws, "Cannot challenge yourself");
       
@@ -540,16 +556,25 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       if (!targetUser) return sendError(ws, 'Opponent not found.');
 
       if (targetUser.isAI) {
+        console.log(`[DEBUG_TOURNAMENT] >> EXPLICIT AI INTERCEPTION << Routing to AI Handler.`);
         const aiPayload = {
           ...data,
           gameType: GAME_TYPES.TOURNAMENT,
           stake: tournament.stake,
           user: userWithData,
-          opponent: targetUser
+          opponent: targetUser,
+          level: currentLevel // Ensure payload injects current level natively
         };
-        return await handleAIGameRequest({ ws, data: aiPayload });
+        try {
+          await handleAIGameRequest({ ws, data: aiPayload });
+        } catch (e) {
+          console.error(`[DEBUG_TOURNAMENT] ❌ AI Explicit Routing Failed:`, e);
+          sendError(ws, 'Failed to process AI game logic internals.');
+        }
+        return;
       }
 
+      // Human opponent validation
       const requiredCredits = (tournament.stake?.amount || 0) + (tournament.stake?.charge || 0);
       if (targetUser.balance < requiredCredits) {
         return ws.send(JSON.stringify({
@@ -565,7 +590,6 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         }));
       }
 
-      // We still prevent spamming the exact same opponent
       if (hasPendingRequestBetween(userId, targetUser._id.toString())) {
         return sendError(ws, 'You already have a pending request with this opponent.');
       }
@@ -580,6 +604,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       });
 
     } else {
+      // 2. RANDOM MATCHMAKING BRANCH
       eligibleOpponents = await findTournamentOpponents(
         userWithData, 
         tournamentId, 
@@ -596,10 +621,37 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
       }));
     }
 
+    // INTERCEPT AI TO BYPASS BROADCAST QUEUE
+    const randomAiOpponent = eligibleOpponents.find(opp => opp.isAI);
+    
+    if (!opponent?._id && randomAiOpponent) {
+      console.log(`[DEBUG_TOURNAMENT] >> RANDOM AI INTERCEPTION TRIGGERED << for AI: ${randomAiOpponent.username}`);
+      
+      const aiPayload = {
+        ...data,
+        gameType: GAME_TYPES.TOURNAMENT,
+        stake: tournament.stake,
+        user: userWithData,
+        opponent: randomAiOpponent,
+        level: currentLevel // Injection is required here to stop initialization crashes
+      };
+      
+      try {
+        await handleAIGameRequest({ ws, data: aiPayload });
+        console.log(`[DEBUG_TOURNAMENT] ✅ AI Handshake complete. Game Request accepted immediately.`);
+      } catch (aiError) {
+        console.error(`[DEBUG_TOURNAMENT] ❌ CRITICAL: handleAIGameRequest THREW AN ERROR:`, aiError);
+        sendError(ws, 'Failed to process AI game logic internals.');
+      }
+      
+      return; // CRITICAL: Stop execution so we don't broadcast the AI request payload out to nothing
+    }
+
     const result = await sendTournamentRequestsToAll(userWithData, eligibleOpponents, tournament);
     createdBroadcastId = result.broadcastId;
 
   } catch (error) {
+    console.error(`[DEBUG_TOURNAMENT] Critical Matchmaking Error:`, error);
     if (createdBroadcastId) {
       const broadcast = broadcastRequests.get(createdBroadcastId);
       if (broadcast) {

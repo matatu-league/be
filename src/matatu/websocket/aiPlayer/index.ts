@@ -133,16 +133,31 @@ export const handleAIGameRequest = async ({
   data,
 }: WsRequestProps): Promise<void> => {
   
+  console.log(`[DEBUG_AI_PLAYER] >>> START handleAIGameRequest <<<`);
+  console.log(`[DEBUG_AI_PLAYER] Payload check:`, JSON.stringify({
+    gameType: data.gameType,
+    tournamentId: data.tournamentId,
+    level: data.level,
+    hasUser: !!data.user,
+    hasOpponent: !!data.opponent,
+    hasStake: !!data.stake,
+    hasRules: !!data.rules
+  }));
+
   // 1. VALIDATE DB CONTEXT
   if (!ws.db) {
+    console.error(`[DEBUG_AI_PLAYER] Failed: ws.db context missing`);
     return ws.send(JSON.stringify({ type: 'ERROR', message: 'Internal Server Error: DB Context missing' }));
   }
   const { User, Tournament, Theme } = ws.db;
 
-  const humanPlayerId = String(ws._id || data.user._id);
+  const humanPlayerId = String(ws._id || (data.user && data.user._id));
   const { gameType, tournamentId } = data;
 
-  if (!humanPlayerId) {
+  console.log(`[DEBUG_AI_PLAYER] Resolved Human ID: ${humanPlayerId}`);
+
+  if (!humanPlayerId || humanPlayerId === 'undefined') {
+    console.error(`[DEBUG_AI_PLAYER] Failed: humanPlayerId is missing or undefined`);
     return ws.send(JSON.stringify({ type: 'ERROR', message: 'Player ID required' }));
   }
 
@@ -150,16 +165,19 @@ export const handleAIGameRequest = async ({
   const existingGameId = playerGameMap.get(humanPlayerId);
 
   if (existingGameId) {
+    console.log(`[DEBUG_AI_PLAYER] Human ${humanPlayerId} is mapped to existing game: ${existingGameId}. Checking if expired...`);
     const existingGame = gameStates.get(existingGameId);
 
     if (existingGame) {
       const { expired, reason } = isGameExpired(existingGame);
 
       if (expired) {
+        console.log(`[DEBUG_AI_PLAYER] Existing game ${existingGameId} is expired (${reason}). Cleaning up...`);
         cleanupGame(existingGameId, reason);
       } else {
         // QUEUE LOGIC
         if (gameType === 'TOURNAMENT') {
+          console.log(`[DEBUG_AI_PLAYER] Game ${existingGameId} is active. Queueing Tournament game for after current match.`);
           const requestId = generateId();
 
           const gameRequest: GameRequest = {
@@ -190,6 +208,7 @@ export const handleAIGameRequest = async ({
           );
         }
 
+        console.error(`[DEBUG_AI_PLAYER] Failed: User is in active game and type is not TOURNAMENT`);
         return ws.send(
           JSON.stringify({
             type: 'ERROR',
@@ -199,8 +218,11 @@ export const handleAIGameRequest = async ({
         );
       }
     } else {
+      console.log(`[DEBUG_AI_PLAYER] Game ${existingGameId} not found in state. Clearing playerGameMap.`);
       playerGameMap.delete(humanPlayerId);
     }
+  } else {
+    console.log(`[DEBUG_AI_PLAYER] Human ${humanPlayerId} is NOT busy. Proceeding...`);
   }
 
   // Clean up missed results flags
@@ -209,41 +231,51 @@ export const handleAIGameRequest = async ({
   // 3. VALIDATE STAKE
   const stake: GameStake = data.stake;
   if (!stake) {
+    console.error(`[DEBUG_AI_PLAYER] Failed: Stake object is missing`);
     return ws.send(JSON.stringify({ type: 'ERROR', message: 'Stake is required' }));
   }
 
   try {
     // 4. FETCH DATA
+    console.log(`[DEBUG_AI_PLAYER] Fetching human user ${humanPlayerId} from DB...`);
     const dbUser = await User.findById(humanPlayerId).lean();
     if (!dbUser) {
+        console.error(`[DEBUG_AI_PLAYER] Failed: Human user not found in DB`);
         return ws.send(JSON.stringify({ type: 'ERROR', message: 'User not found' }));
     }
 
     const requiredAmount = (stake.amount || 0) + (stake.charge || 0);
 
     if (dbUser.balance < requiredAmount) {
+      console.error(`[DEBUG_AI_PLAYER] Failed: Insufficient human balance. Needs ${requiredAmount}, has ${dbUser.balance}`);
       return ws.send(JSON.stringify({ type: 'ERROR', message: 'Insufficient balance' }));
     }
 
     if (!data.opponent || !data.opponent._id) {
+      console.error(`[DEBUG_AI_PLAYER] Failed: Opponent ID missing in payload`);
       return ws.send(JSON.stringify({ type: 'ERROR', message: 'AI ID missing' }));
     }
 
+    console.log(`[DEBUG_AI_PLAYER] Fetching AI user ${data.opponent._id} from DB...`);
     const dbAIUser = await User.findOne({ _id: data.opponent._id, isAI: true }).lean();
     
     if (!dbAIUser) {
+      console.error(`[DEBUG_AI_PLAYER] Failed: AI user not found in DB`);
       return ws.send(JSON.stringify({ type: 'ERROR', message: 'AI Opponent not found' }));
     }
 
-    if (
-      dbAIUser.username === 'Cipher' && 
-      ((dbUser.gamesPlayed || 0) > 1 || dbUser.balance < 500 || dbUser.balance > 500)
-    ) {
-      return ws.send(JSON.stringify({ 
-        type: 'ERROR', 
-        message: 'Cipher is currently unavailable for matches.' 
-      }));
-    }
+    // if (
+    //   dbAIUser.username === 'Cipher' && 
+    //   ((dbUser.gamesPlayed || 0) > 1 || dbUser.balance < 500 || dbUser.balance > 500)
+    // ) {
+    //   console.error(`[DEBUG_AI_PLAYER] Failed: Cipher specific rules violated`);
+    //   return ws.send(JSON.stringify({ 
+    //     type: 'ERROR', 
+    //     message: 'Cipher is currently unavailable for matches.' 
+    //   }));
+    // }
+
+    console.log(`[DEBUG_AI_PLAYER] DB validations passed. Initializing deck for ${gameType} (Tournament ID: ${tournamentId})...`);
 
     // 5. INITIALIZE GAME
     const gameInitData = {
@@ -258,6 +290,8 @@ export const handleAIGameRequest = async ({
 
     const { gameState } = await initializeDeck(gameInitData);
     gameState.lastActionAt = Date.now();
+
+    console.log(`[DEBUG_AI_PLAYER] Deck initialized successfully! Game ID: ${gameState.gameId}`);
 
     // 6. LOCK STATE
     playerGameMap.set(String(dbUser._id), gameState.gameId);
@@ -283,6 +317,8 @@ export const handleAIGameRequest = async ({
     // ✅ UPDATE: Random delay between 2000ms and 4000ms
     const randomDelay = 500 + Math.floor(Math.random() * 500); 
 
+    console.log(`[DEBUG_AI_PLAYER] Scheduling GAME_REQUEST_ACCEPTED payload to send in ${randomDelay}ms`);
+
     setTimeout(() => {
       ws.send(
         JSON.stringify({
@@ -294,9 +330,11 @@ export const handleAIGameRequest = async ({
           },
         }),
       );
+      console.log(`[DEBUG_AI_PLAYER] ✅ Sent GAME_REQUEST_ACCEPTED successfully.`);
     }, randomDelay);
 
   } catch (error) {
+    console.error(`[DEBUG_AI_PLAYER] ❌ CRITICAL ERROR in handleAIGameRequest:`, error);
     ws.send(
       JSON.stringify({
         type: 'ERROR',
