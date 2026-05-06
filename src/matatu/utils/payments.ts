@@ -1,11 +1,16 @@
 // @ts-nocheck
 /**
  * payments.js — Dynamic Payment Gateway
- * Supports Relworx, Flutterwave, and MoMo Agent for both Deposits and Withdrawals.
+ * Supports Relworx, Flutterwave, MoMo Agent, and Yo! Payments (v3.48)
+ * for both Deposits and Withdrawals.
  * Uses strict uppercase constants to ensure 100% consistency across DB and Code.
  */
 
 import axios from 'axios';
+import crypto from 'crypto';
+import { handleNearbyPlayers, DataScope } from '@matatu/websocket/handlers/handleNearbyPlayers';
+import { clients } from '@matatu/websocket/state';
+import { WebSocketMessageType } from '@common/types/messageTypes';
 
 // ============================================================================
 // CONSTANTS & CONFIGURATION
@@ -15,6 +20,7 @@ export const PAYMENT_PROVIDERS = {
   RELWORX: 'RELWORX',
   FLUTTERWAVE: 'FLUTTERWAVE',
   MOMO_AGENT: 'MOMO_AGENT',
+  YO: 'YO',
 };
 
 // Relworx Config
@@ -27,6 +33,19 @@ const FLW_BASE_URL = 'https://f4bexperience.flutterwave.com';
 const FLW_TOKEN_URL = 'https://idp.flutterwave.com/realms/flutterwave/protocol/openid-connect/token';
 const FLW_CLIENT_ID = process.env.FLW_CLIENT_ID || 'b9b3acb6-9895-42a4-881e-b71e8c355d6e';
 const FLW_CLIENT_SECRET = process.env.FLW_CLIENT_SECRET || '0WzbGqEgYdj71wozHhWND6BBBMgizrks';
+
+// Yo! Payments Config
+const YO_API_USERNAME = process.env.YO_API_USERNAME || '100961527834';
+const YO_API_PASSWORD = process.env.YO_API_PASSWORD || 'ZmKd-cRz0-Rj68-6nq7-HYX9-c9DP-QFBP-8u7W';
+const YO_ENVIRONMENT = process.env.YO_ENVIRONMENT || 'sandbox'; // 'sandbox' or 'production'
+const YO_PRIVATE_KEY = process.env.YO_PRIVATE_KEY; // Used for Withdrawal RSA-SHA1 Auth
+
+const getYoEndpoint = (env) => {
+  return 'https://sandbox.yo.co.ug/services/yopaymentsdev/task.php';
+};
+
+// Global Webhook URL for Callbacks/IPNs
+const WEBHOOK_URL = process.env.WEBHOOK_URL || 'https://simple-maggot-expert.ngrok-free.app/api/payments/webhook';
 
 const CURRENCY = 'UGX';
 
@@ -85,16 +104,29 @@ const generateId = (length = 16) => {
   return Array.from({ length }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
 };
 
-const sanitizeUgPhone = (phone) => {
+export const sanitizeUgPhone = (phone) => {
+  if (!phone) return null;
+  
+  // Strip out all non-digit characters
   let n = String(phone).replace(/\D/g, '');
-  if (n.startsWith('0')) n = '256' + n.slice(1);
-  else if (n.length === 9 && /^[7329]/.test(n)) n = '256' + n;
-  if (!/^256(70|71|72|74|75|76|77|78|79|31|39|20)\d{7}$/.test(n))
-    throw new Error('Invalid Ugandan phone number or unsupported network prefix.');
+  
+  // Format to standard 256 format
+  if (n.startsWith('0')) {
+    n = '256' + n.slice(1);
+  } else if (n.length === 9 && /^[7329]/.test(n)) {
+    n = '256' + n;
+  }
+  
+  // Validate against known Ugandan telecom prefixes
+  // (MTN: 77, 78, 76, 39; Airtel: 70, 75, 74; UTL: 71, 72; Lyca: 73; Sure: 79; Smile: 20)
+  if (!/^256(70|71|72|73|74|75|76|77|78|79|31|39|20)\d{7}$/.test(n)) {
+    return null; // Return null instead of throwing an error
+  }
+  
   return `+${n}`;
 };
 
-const formatMsisdn = (phone) => {
+export const formatMsisdn = (phone) => {
   if (!phone) return null;
   let p = String(phone).replace(/\s+/g, '');
   if (p.startsWith('+2560')) return p.replace('+2560', '+256');
@@ -113,7 +145,6 @@ const getUgandaNetwork = (phone) => {
 
 const formatFlwName = (fullName, fallbackFirst = 'Customer', fallbackLast = 'User') => {
   if (!fullName || typeof fullName !== 'string') return { first: fallbackFirst, last: fallbackLast };
-  
   const cleanName = fullName.replace(/[^a-zA-Z\s,\.\-']/g, '').trim();
   const parts = cleanName.split(/\s+/);
   
@@ -131,15 +162,9 @@ const formatFlwName = (fullName, fallbackFirst = 'Customer', fallbackLast = 'Use
 
 export const calcWithdrawalBreakdown = (totalAmount) => {
   for (const tier of WITHDRAWAL_TIERS) {
-    // Check if the GROSS incoming amount falls in the tier
-    if (totalAmount >= tier.min && totalAmount <= tier.max) {
-      const principal = totalAmount - tier.fee;
-      
-      // Ensure the amount is large enough to at least cover the fee
-      if (principal <= 0) return { isValid: false, principal: 0, fee: 0, total: totalAmount };
-      
+    const principal = totalAmount - tier.fee;
+    if (principal >= tier.min && principal <= tier.max)
       return { isValid: true, principal, fee: tier.fee, total: totalAmount };
-    }
   }
   return { isValid: false, principal: 0, fee: 0, total: totalAmount };
 };
@@ -152,6 +177,30 @@ export const safeError = (error) => {
     'Daily limit exceeded', 'Payment provider rejected', 'Transfer initiation failed',
   ];
   return safe.some((p) => msg.includes(p)) ? msg : 'Service Error. Please try again later or contact support.';
+};
+
+export const pushBalanceUpdate = async (userId, dbModels) => {
+  try {
+    const { User, Tournament, Prize, Theme } = dbModels;
+    const userData = await handleNearbyPlayers(
+      String(userId),
+      null,
+      { User, Tournament, Prize, Theme },
+      DataScope.BALANCE,
+    );
+
+    const client = clients.get(String(userId));
+    if (client) {
+      client.ws.send(
+        JSON.stringify({
+          type: WebSocketMessageType.IDENTIFY,
+          data: { user: userData },
+        }),
+      );
+    }
+  } catch (err) {
+    console.error('[pushBalanceUpdate] Failed to push balance update:', err);
+  }
 };
 
 // ============================================================================
@@ -194,13 +243,26 @@ const relworxHeaders = () => ({
 });
 
 export const validatePhone = async (msisdn) => {
+  // Hardcoded test bypass
   if (msisdn === '+256712345678') return { valid: true, network: 'Test Network' };
+  
+  const formatted = sanitizeUgPhone(msisdn);
+  
+  // If sanitizeUgPhone returns null, it's not a valid UG number. 
+  // Return early to bypass the API call completely.
+  if (!formatted) {
+    return { 
+      valid: false, 
+      message: 'Invalid Ugandan phone number or unsupported network prefix.' 
+    }; 
+    // Alternatively, you can just return null here if your app expects null on failure.
+  }
+
   try {
-    const formatted = sanitizeUgPhone(msisdn);
     const { data } = await axios.post(
       `${RELWORX_BASE_URL}/mobile-money/validate`,
       { msisdn: formatted },
-      { headers: relworxHeaders() },
+      { headers: relworxHeaders() }
     );
     return data;
   } catch (error) {
@@ -218,17 +280,14 @@ let _flwExpires = 0;
 
 export const getFlwToken = async () => {
   if (_flwToken && Date.now() < _flwExpires) return _flwToken;
-
   const params = new URLSearchParams({
     client_id: FLW_CLIENT_ID,
     client_secret: FLW_CLIENT_SECRET,
     grant_type: 'client_credentials',
   });
-
   const { data } = await axios.post(FLW_TOKEN_URL, params.toString(), {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
   });
-
   _flwToken = data.access_token;
   _flwExpires = Date.now() + (data.expires_in - 60) * 1000;
   return _flwToken;
@@ -249,13 +308,12 @@ flwClient.interceptors.response.use(
   (err) => {
     const data = err.response?.data;
     const message = data?.error?.message || data?.message || err.message;
-    
-    const type = data?.error?.type || data?.code;
+    const type = data?.error?.type || data?.type;
+    const code = data?.error?.code || data?.code;
 
-    if (type !== 'CUSTOMER_ALREADY_EXISTS' && type !== '1203409') {
+    if (type !== 'CUSTOMER_ALREADY_EXISTS' && code !== '1203409') {
       console.error(`Flutterwave API error:`, message, data?.error?.validation_errors || []);
     }
-
     const errorObj = new Error(message || 'Flutterwave request failed');
     errorObj.flwData = data;
     return Promise.reject(errorObj);
@@ -268,14 +326,12 @@ export const flwCreateCustomer = async (customerData) => {
     return response.data.data;
   } catch (error) {
     const isAlreadyExists = error.flwData?.error?.type === 'CUSTOMER_ALREADY_EXISTS' || error.flwData?.code === '1203409' || error.message?.includes('already exists');
-
     if (isAlreadyExists) {
       try {
         const res = await flwClient.get('/customers', { params: { size: 50 } });
         const existing = (res.data?.data || []).find(c => c.email === customerData.email || c.phone?.number === customerData.phone.number);
         if (existing && existing.id) return existing;
       } catch (_) { }
-      
       const randomStr = Math.floor(Math.random() * 1000000);
       const proxyRes = await flwClient.post('/customers', {
         ...customerData,
@@ -286,6 +342,46 @@ export const flwCreateCustomer = async (customerData) => {
     }
     throw error;
   }
+};
+
+// ============================================================================
+// YO! PAYMENTS CLIENT HELPERS
+// ============================================================================
+
+/**
+ * Generate RSA-SHA1 signature for secure Yo! Withdrawals (v3.48 Section 4.1)
+ */
+const generateYoWithdrawalSignature = (params, privateKey) => {
+  if (!privateKey) return { nonce: '', signature: '' };
+
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const { username, amount, account, narrative, externalRef } = params;
+
+  // Concatenate strictly as required by the API
+  const payload = `${username}${amount}${account}${narrative.substring(0, 255)}${(externalRef || '').substring(0, 255)}${nonce}`;
+  
+  const signer = crypto.createSign('RSA-SHA1');
+  signer.update(payload);
+  const signature = signer.sign(privateKey, 'base64');
+
+  return { nonce, signature };
+};
+
+const parseYoResponse = (xml) => {
+  const xmlStr = typeof xml === 'string' ? xml : String(xml);
+  const getTag = (tag) => {
+    // [\s\S]*? handles potential newlines, and 'i' makes tag matching case-insensitive
+    const match = xmlStr.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i'));
+    return match ? match[1].trim() : null;
+  };
+  return {
+    status: getTag('Status'),
+    statusCode: getTag('StatusCode'),
+    statusMessage: getTag('StatusMessage'), 
+    transactionReference: getTag('TransactionReference'),
+    errorMessage: getTag('ErrorMessage'),
+    transactionStatus: getTag('TransactionStatus'),
+  };
 };
 
 // ============================================================================
@@ -308,30 +404,18 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
 
   const msisdn256 = sanitizeUgPhone(msisdn);
   const localPhoneNumber = msisdn.replace('+256', '').replace(/^0+/, '');
+  const amountWithFee = Number(amount);
   
   const config = await getActiveProcessors(models);
   const processor = config.deposit;
 
-  // Track the actual credit vs what is billed
-  const requestedAmount = Number(amount); 
-  let creditedAmount = requestedAmount; // e.g. 500
-  let billedAmount = requestedAmount;   // e.g. 500
-  let fee = 0;
-
-  // ADD a 3% charge ON TOP of the incoming amount when using Relworx
-  if (processor === PAYMENT_PROVIDERS.RELWORX) {
-    fee = Math.ceil(requestedAmount * 0.03); // e.g., 15
-    billedAmount = requestedAmount + fee;    // Gateway charges 515
-  }
-
-  // Create pending TX where `amount` is what the user actually receives in their balance (500)
   await createPendingTx(
     {
       transactionId,
       userId: String(user._id),
       msisdn: msisdn256,
-      amount: creditedAmount, 
-      meta: { ...meta, totalBilled: billedAmount, fee, customerName: validation?.customer_name, provider: processor },
+      amount,
+      meta: { ...meta, totalBilled: amountWithFee, customerName: validation?.customer_name, provider: processor },
       type: 'BUY',
     },
     Transaction,
@@ -340,7 +424,6 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
   try {
     if (processor === PAYMENT_PROVIDERS.FLUTTERWAVE) {
       const network = getUgandaNetwork(msisdn256);
-      
       const validName = validation?.customer_name || validation?.name || user.names || '';
       const { first, last } = formatFlwName(validName);
 
@@ -355,17 +438,67 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
       });
 
       const chargePayload = {
-        amount: billedAmount, 
+        amount: amountWithFee,
         currency: CURRENCY,
         payment_method_id: paymentMethodRes.data.data.id,
         customer_id: customer.id,
         reference: transactionId,
         redirect_url: process.env.PAYMENT_CALLBACK_URL || 'https://your-callback.com',
-        meta: { ...meta, totalBilled: billedAmount }
+        meta: { ...meta, totalBilled: amountWithFee }
       };
 
       const charge = await flwClient.post('/charges', chargePayload);
       return { ...charge.data.data, transactionId, provider: PAYMENT_PROVIDERS.FLUTTERWAVE };
+
+    } else if (processor === PAYMENT_PROVIDERS.YO) {
+      
+      const xmlPayload = `<?xml version="1.0" encoding="UTF-8"?>
+        <AutoCreate>
+          <Request>
+            <APIUsername>${YO_API_USERNAME}</APIUsername>
+            <APIPassword>${YO_API_PASSWORD}</APIPassword>
+            <Method>acdepositfunds</Method>
+            <NonBlocking>TRUE</NonBlocking>
+            <Amount>${amountWithFee}</Amount>
+            <Account>${msisdn256.replace('+', '')}</Account>
+            <Narrative>${description || 'Account Deposit'}</Narrative>
+            <ExternalReference>${transactionId}</ExternalReference>
+            <InstantNotificationUrl>${WEBHOOK_URL}</InstantNotificationUrl>
+            <FailureNotificationUrl>${WEBHOOK_URL}</FailureNotificationUrl>
+          </Request>
+        </AutoCreate>`;
+
+      const { data } = await axios.post(getYoEndpoint(YO_ENVIRONMENT), xmlPayload, {
+        headers: { 
+          'Content-Type': 'text/xml',
+          'Content-transfer-encoding': 'text' // Mandatory for Yo! API
+        },
+        responseType: 'text' // Guarantee Axios passes the raw XML string
+      });
+
+      const response = parseYoResponse(data);
+      if (response.status !== 'OK') {
+         throw new Error(response.statusMessage || response.errorMessage || `Yo! deposit failed with code ${response.statusCode}`);
+      }
+
+      // Check synchronous resolution
+      if (response.transactionStatus === 'SUCCEEDED') {
+        await depositApi({ transactionId, provider: PAYMENT_PROVIDERS.YO }, models);
+        await pushBalanceUpdate(user._id, models); 
+        return { status: 'success', transactionId, provider: PAYMENT_PROVIDERS.YO, reference: response.transactionReference };
+      } else if (response.transactionStatus === 'FAILED') {
+        await depositFailed({ transactionId, message: response.errorMessage, provider: PAYMENT_PROVIDERS.YO }, models);
+        await pushBalanceUpdate(user._id, models); 
+        throw new Error(response.errorMessage || 'Yo! deposit transaction failed');
+      }
+
+      // Status was Pending / Indeterminate
+      await updateTxStatus(transactionId, 'PENDING', {
+        provider: PAYMENT_PROVIDERS.YO,
+        yoTransactionReference: response.transactionReference
+      }, Transaction);
+
+      return { status: 'pending', transactionId, provider: PAYMENT_PROVIDERS.YO, reference: response.transactionReference };
 
     } else if (processor === PAYMENT_PROVIDERS.MOMO_AGENT) {
       return { status: 'pending', message: 'Manual processing', transactionId, provider: PAYMENT_PROVIDERS.MOMO_AGENT };
@@ -376,7 +509,7 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
         reference: transactionId,
         msisdn: msisdn256,
         currency: CURRENCY,
-        amount: billedAmount, // Request the exact amount from user's phone
+        amount: amountWithFee,
         description: description || 'Account Deposit'
       };
 
@@ -412,17 +545,7 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
   const user = await User.findOne({ _id: userId });
   if (!user) throw new Error('User not found');
   
-  // Enforce tier deduction logic STRICTLY server-side
-  const requestedGrossAmount = Number(amount); // e.g., 5800
-  const breakdown = calcWithdrawalBreakdown(requestedGrossAmount);
-
-  if (!breakdown.isValid) {
-    throw new Error('Invalid withdrawal amount. Amount minus fee does not match any valid tier.');
-  }
-
-  const deductionAmount = breakdown.total;     // Deduct 5800 from balance
-  const gatewayAmount = breakdown.principal;   // Send 5000 to Relworx/Flutterwave
-
+  const deductionAmount = meta.totalDeduction || amount; 
   if ((user.balance || 0) < deductionAmount) throw new Error('Insufficient balance');
 
   const initialMsisdn = formatMsisdn(phoneNumber || user.phoneNumber);
@@ -439,19 +562,19 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
         transactionId,
         userId: String(user._id),
         msisdn: msisdn256,
-        amount: deductionAmount, // Save 5800 gross deduction in DB
-        meta: { ...meta, description, principal: gatewayAmount, fee: breakdown.fee, provider: processor },
+        amount: deductionAmount,
+        meta: { ...meta, description, principal: amount, provider: processor },
         type: 'WITHDRAWAL',
       },
       Transaction,
     );
 
+    // Deduct immediately on initiation
     await User.findOneAndUpdate({ _id: userId }, { $inc: { balance: -deductionAmount } }, { new: true });
     
     if (processor === PAYMENT_PROVIDERS.FLUTTERWAVE) {
       const network = getUgandaNetwork(msisdn256);
       const rawPhone = msisdn256.replace('+', ''); 
-
       const validName = customerName || user.names || `${user.firstName || ''} ${user.lastName || ''}`;
       const { first, last } = formatFlwName(validName);
 
@@ -463,10 +586,7 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
         payment_instruction: {
           source_currency: CURRENCY,
           destination_currency: CURRENCY, 
-          amount: {
-            applies_to: "destination_currency",
-            value: gatewayAmount // ONLY send the 5000 principal to gateway!
-          },
+          amount: { applies_to: "destination_currency", value: Number(amount) },
           recipient: {
             name: { first: first, last: last },
             mobile_money: { network: network, msisdn: rawPhone }
@@ -481,6 +601,70 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
       await updateTxStatus(transactionId, 'PENDING', { provider: PAYMENT_PROVIDERS.FLUTTERWAVE }, Transaction);
       return { ...data.data, transactionId, provider: PAYMENT_PROVIDERS.FLUTTERWAVE };
 
+    } else if (processor === PAYMENT_PROVIDERS.YO) {
+      
+      // Generate RSA-SHA1 Authentication Signature (if private key is present)
+      console.log('==========YO_PRIVATE_KEY==========',YO_PRIVATE_KEY);
+      
+      const { nonce, signature } = generateYoWithdrawalSignature({
+        username: YO_API_USERNAME,
+        amount: Number(amount),
+        account: msisdn256.replace('+', ''),
+        narrative: description || 'Withdrawal',
+        externalRef: transactionId
+      }, YO_PRIVATE_KEY);
+
+      const xmlPayload = `<?xml version="1.0" encoding="UTF-8"?>
+        <AutoCreate>
+          <Request>
+            <APIUsername>${YO_API_USERNAME}</APIUsername>
+            <APIPassword>${YO_API_PASSWORD}</APIPassword>
+            <Method>acwithdrawfunds</Method>
+            <NonBlocking>TRUE</NonBlocking>
+            <Amount>${Number(amount)}</Amount>
+            <Account>${msisdn256.replace('+', '')}</Account>
+            <Narrative>${description || 'Withdrawal'}</Narrative>
+            <ExternalReference>${transactionId}</ExternalReference>
+            ${nonce ? `<PublicKeyAuthenticationNonce>${nonce}</PublicKeyAuthenticationNonce>` : ''}
+            ${signature ? `<PublicKeyAuthenticationSignatureBase64>${signature}</PublicKeyAuthenticationSignatureBase64>` : ''}
+          </Request>
+        </AutoCreate>`;
+
+      console.log(xmlPayload);
+      
+
+      const { data } = await axios.post(getYoEndpoint(YO_ENVIRONMENT), xmlPayload, {
+        headers: { 
+          'Content-Type': 'text/xml',
+          'Content-transfer-encoding': 'text' // Mandatory for Yo! API
+        },
+        responseType: 'text' // Guarantee Axios passes the raw XML string
+      });
+
+      const response = parseYoResponse(data);
+      if (response.status !== 'OK') {
+         throw new Error(response.statusMessage || response.errorMessage || `Yo! withdrawal failed with code ${response.statusCode}`);
+      }
+
+      // Check synchronous resolution
+      if (response.transactionStatus === 'SUCCEEDED') {
+        await withdrawalApi({ transactionId, provider: PAYMENT_PROVIDERS.YO }, models);
+        await pushBalanceUpdate(userId, models); 
+        return { status: 'success', transactionId, provider: PAYMENT_PROVIDERS.YO, reference: response.transactionReference };
+      } else if (response.transactionStatus === 'FAILED') {
+        await withdrawalFailed({ transactionId, message: response.errorMessage, provider: PAYMENT_PROVIDERS.YO }, models);
+        await pushBalanceUpdate(userId, models); 
+        throw new Error(response.errorMessage || 'Yo! withdrawal transaction failed');
+      }
+
+      // Status was Pending / Indeterminate
+      await updateTxStatus(transactionId, 'PENDING', { 
+        provider: PAYMENT_PROVIDERS.YO,
+        yoTransactionReference: response.transactionReference 
+      }, Transaction);
+      
+      return { status: 'pending', transactionId, provider: PAYMENT_PROVIDERS.YO, reference: response.transactionReference };
+
     } else if (processor === PAYMENT_PROVIDERS.MOMO_AGENT) {
       await updateTxStatus(transactionId, 'PENDING', { provider: PAYMENT_PROVIDERS.MOMO_AGENT }, Transaction);
       return { status: 'pending', message: 'Agent will process', transactionId, provider: PAYMENT_PROVIDERS.MOMO_AGENT };
@@ -491,7 +675,7 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
         reference: transactionId,
         msisdn: msisdn256,
         currency: CURRENCY,
-        amount: gatewayAmount, // ONLY send the 5000 principal to Relworx!
+        amount: Number(amount),
         description: description || 'Withdrawal'
       };
 
@@ -511,7 +695,7 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
       failureReason: error.response?.data?.message || error.message 
     }, Transaction).catch(() => { });
 
-    // Refund the full 5800 gross deduction back to user if the transfer initialization fails
+    // Refund user balance on failure
     await User.findOneAndUpdate({ _id: userId }, { $inc: { balance: deductionAmount } });
 
     throw new Error(error.response?.data?.message || error.message || 'Transfer initiation failed');
@@ -637,4 +821,7 @@ export default {
   TRANSACTION_TYPES,
   MAX_DAILY_WITHDRAWAL,
   WITHDRAWAL_TIERS,
+  sanitizeUgPhone,
+  formatMsisdn,
+  pushBalanceUpdate,
 };

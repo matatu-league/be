@@ -8,7 +8,7 @@ import dotenv from 'dotenv';
 import cron from 'node-cron';
 
 // --- SHARED IMPORTS ---
-import commonRouter from './common/routes/index'; 
+import commonRouter from '@common/routes/index'; 
 import { 
   globalErrorHandler, 
   notFoundHandler, 
@@ -18,8 +18,6 @@ import {
 } from '@common/middleware/errorHandler';
 
 // --- IMPORT MODELS (Schema Registration) ---
-
-import '@common/models/WeeklyRanking';
 import '@common/models/User';
 import '@common/models/Prize';
 import '@common/models/Tournament';
@@ -30,8 +28,7 @@ import '@common/models/Theme';
 import '@common/models/BlockedName';
 import '@common/models/SmsLog'; 
 import '@common/models/GameSession'; // Import the schema for registration
-import '@common/models/PaymentConfig'; 
-import '@common/models/Announcement'; // <-- Added Announcement import
+import '@common/models/PaymentConfig'; // <-- Added PaymentConfig import
 
 // --- GAME SPECIFIC IMPORTS (BROADCASTERS & UTILS) ---
 import { handleMatatuWS } from '@matatu/websocket/wsHandler';
@@ -68,8 +65,7 @@ const registerModels = (conn) => {
   const BlockedNameSchema = mongoose.model('BlockedName').schema; 
   const SmsLogSchema = mongoose.model('SmsLog').schema; 
   const GameSessionSchema = mongoose.model('GameSession').schema;
-  const PaymentConfigSchema = mongoose.model('PaymentConfig').schema; 
-  const AnnouncementSchema = mongoose.model('Announcement').schema; // <-- Added Announcement schema
+  const PaymentConfigSchema = mongoose.model('PaymentConfig').schema; // <-- Added PaymentConfig schema
 
   return {
     User: conn.model('User', UserSchema),
@@ -82,8 +78,7 @@ const registerModels = (conn) => {
     Theme: conn.model('Theme', ThemeSchema),
     BlockedName: conn.model('BlockedName', BlockedNameSchema),
     SmsLog: conn.model('SmsLog', SmsLogSchema),
-    PaymentConfig: conn.model('PaymentConfig', PaymentConfigSchema), 
-    Announcement: conn.model('Announcement', AnnouncementSchema), // <-- Registered Announcement model
+    PaymentConfig: conn.model('PaymentConfig', PaymentConfigSchema), // <-- Registered PaymentConfig model
   };
 };
 
@@ -124,6 +119,9 @@ app.use(express.json({
     req.rawBody = buf.toString(); // <--- THIS IS THE MAGIC LINE
   }
 }));
+
+// ADD THIS LINE TO FIX YO! PAYMENTS WEBHOOKS:
+app.use(express.urlencoded({ extended: true }));
 
 app.use(express.static('public'));
 
@@ -231,18 +229,6 @@ Promise.all([
       console.log('✅ Initialized Default Payment Configuration');
     }
 
-    // --- SEED TEST ANNOUNCEMENT ---
-    const announcementCount = await matatuModels.Announcement.countDocuments();
-    if (announcementCount === 0) {
-      await matatuModels.Announcement.create({
-        message: '🎉 WELCOME TO MATATU LEAGUE! Compete against top players, join tournaments, and climb the leaderboards to win real cash rewards!',
-        status: 'active',
-        isDismissable: false,
-        duration: 0
-      });
-      console.log('✅ Initialized Default Test Announcement');
-    }
-
     await cleanupOldGames(matatuModels.GameSession);
 
     // Heartbeat
@@ -259,22 +245,10 @@ Promise.all([
   }
 }).catch(err => console.error('❌ DB Connection Error:', err));
 
-// 1. Wednesday Midday Reset (12:00 PM)
-cron.schedule('36 11 * * 4', async () => {
-    try {
-        console.log('🔄 Executing BI-WEEKLY Reset: Thursday 10:15 AM');
-        await resetWeeklyRankings(matatuModels);
-    } catch (e) { 
-        console.error("Cron Error (Thursday)", e); 
-    }
-}, { timezone: 'Africa/Nairobi' });
-
-// 2. Saturday Midnight Reset (23:59 PM)
 cron.schedule('59 23 * * 6', async () => {
     try {
-        console.log('🔄 Executing BI-WEEKLY Reset: Saturday Midnight');
         await resetWeeklyRankings(matatuModels);
-    } catch (e) { console.error("Cron Error (Saturday)", e); }
+    } catch (e) { console.error("Cron Error", e); }
 }, { timezone: 'Africa/Nairobi' });
 
 handleUnhandledRejection();

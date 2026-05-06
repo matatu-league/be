@@ -1,7 +1,7 @@
 // @ts-nocheck
 /**
  * paymentController.js — Deposit, Withdrawal, Balance Check & Webhook
- * Hybrid Integration: Flutterwave v4, Relworx, and Momo Agent
+ * Hybrid Integration: Flutterwave v4, Relworx, MoMo Agent, and Yo! Payments
  * Unified Webhook Manager for providers using strict uppercase constants.
  */
 
@@ -16,17 +16,16 @@ import {
   withdrawalFailed,
   calcWithdrawalBreakdown,
   safeError,
-  MAX_DAILY_WITHDRAWAL,
   getActiveProcessors,
-  PAYMENT_PROVIDERS, // <-- Imported strict constants
-} from '../../matatu/utils/payments';
+  PAYMENT_PROVIDERS,
+  sanitizeUgPhone,
+  formatMsisdn,
+  pushBalanceUpdate,
+  getPaymentConfigEndpoint,
+  updatePaymentConfigEndpoint
+} from '@matatu/utils/payments';
 import { WebSocketMessageType } from '../types/messageTypes';
 import { sendTransactionNotification } from '../firebase/notifications';
-import {
-  handleNearbyPlayers,
-  DataScope,
-} from '@matatu/websocket/handlers/handleNearbyPlayers';
-import { clients } from '@matatu/websocket/state';
 
 // ============================================================================
 // HELPERS
@@ -34,30 +33,6 @@ import { clients } from '@matatu/websocket/state';
 
 const notify = (userId, payload) =>
   sendTransactionNotification(userId, payload);
-
-const pushBalanceUpdate = async (userId, dbModels) => {
-  try {
-    const { User, Tournament, Prize, Theme } = dbModels;
-    const userData = await handleNearbyPlayers(
-      userId,
-      null,
-      { User, Tournament, Prize, Theme },
-      DataScope.BALANCE,
-    );
-
-    const client = clients.get(userId);
-    if (client) {
-      client.ws.send(
-        JSON.stringify({
-          type: WebSocketMessageType.IDENTIFY,
-          data: { user: userData },
-        }),
-      );
-    }
-  } catch (err) {
-    console.error('[pushBalanceUpdate] Failed to push balance update:', err);
-  }
-};
 
 const TEST_FALLBACK_SECRET = 'f3b89b20-6d4a-4e2a-9f1c-7b2a5c8d3e1f';
 
@@ -80,7 +55,6 @@ const isValidFlwSignature = (payload, signature) => {
 };
 
 const getRelworxHeader = (req) => {
-  // Check all possible casing variations depending on the environment/proxy
   return req.headers['relworx-signature'] || 
          req.headers['Relworx-Signature'] || 
          req.headers['x-relworx-signature'] || 
@@ -88,13 +62,9 @@ const getRelworxHeader = (req) => {
 };
 
 const isValidRelworxSignature = (req) => {
-  // ⚠️ SECURITY WARNING: For production, it is highly recommended to remove the hardcoded string 
-  // and set RELWORX_WEBHOOK_SECRET=47097864e4d6c17e9187e07dfc in your .env file instead.
   const secret = process.env.RELWORX_WEBHOOK_SECRET || '47097864e4d6c17e9187e07dfc';
-  
   const sigHeader = getRelworxHeader(req);
 
-  // Fallback if secret isn't configured yet (prevents breaking current behavior)
   if (!secret) {
     const genericSig = req.headers['x-signature'];
     return !!(sigHeader || genericSig || req.body?.reference || req.body?.customer_reference);
@@ -103,7 +73,6 @@ const isValidRelworxSignature = (req) => {
   if (!sigHeader) return false;
 
   try {
-    // Parse header: e.g., t=1561370460,v=fgrSxEFI/z6Twr6xZogRYnKCfew=
     const parts = sigHeader.split(',');
     let timestamp = '';
     let providedSignature = '';
@@ -116,18 +85,13 @@ const isValidRelworxSignature = (req) => {
 
     if (!timestamp || !providedSignature) return false;
 
-    // Prevent Replay Attacks (Reject if older than 5 minutes / 300 seconds)
     const now = Math.floor(Date.now() / 1000);
     if (now - parseInt(timestamp, 10) > 300) {
       console.warn('[Webhook] Relworx signature timestamp is too old.');
       return false;
     }
 
-    // 1. Exact Webhook URL
-    // Use the exact URL defined in .env to ensure it matches Relworx's configuration exactly
     const webhookUrl = process.env.RELWORX_WEBHOOK_URL || `https://${req.get('host')}${req.originalUrl}`;
-
-    // 2. Extract and strictly filter POST variables
     const data = req.body?.data || req.body || {};
     const params = {
       customer_reference: data.customer_reference,
@@ -135,24 +99,18 @@ const isValidRelworxSignature = (req) => {
       status: data.status,
     };
 
-    // 3. Construct signature string (URL + Timestamp + Sorted Keys)
     let signedData = webhookUrl + timestamp;
-    
-    // Sort keys alphabetically 
     Object.keys(params).sort().forEach((key) => {
       if (params[key] !== undefined && params[key] !== null) {
         signedData += String(key) + String(params[key]);
       }
     });
 
-    // 4. Hash the resulting string with HMAC-SHA256
     const expectedSignatureHex = crypto
       .createHmac('sha256', secret)
       .update(signedData)
-      .digest('hex'); // Relworx docs specify hex-encoded
+      .digest('hex'); 
       
-    // Defensive check: Relworx sample header showed base64, so we evaluate against both 
-    // to prevent failures if their documentation is slightly mismatched with their server.
     const expectedSignatureB64 = crypto
       .createHmac('sha256', secret)
       .update(signedData)
@@ -165,57 +123,43 @@ const isValidRelworxSignature = (req) => {
   }
 };
 
-// ============================================================================
-// CONFIGURATION ENDPOINTS (DYNAMIC ROUTING)
-// ============================================================================
-
-export const getPaymentConfig = async (req, res) => {
-  try {
-    const config = await getActiveProcessors(req.db);
-    return res.status(200).send({ status: 'success', data: config });
-  } catch (error) {
-    return res.status(500).send({ status: 'failed', message: 'Error fetching configuration.' });
-  }
-};
-
-export const updatePaymentConfig = async (req, res) => {
-  const { depositProcessor, withdrawalProcessor } = req.body;
-  const { PaymentConfig } = req.db;
-
-  const allowed = Object.values(PAYMENT_PROVIDERS);
-  const depUpper = depositProcessor?.toUpperCase();
-  const withUpper = withdrawalProcessor?.toUpperCase();
-
-  if (depUpper && !allowed.includes(depUpper)) {
-    return res.status(400).send({ status: 'failed', message: `Invalid deposit processor. Allowed: ${allowed.join(', ')}` });
-  }
-  if (withUpper && !allowed.includes(withUpper)) {
-    return res.status(400).send({ status: 'failed', message: `Invalid withdrawal processor. Allowed: ${allowed.join(', ')}` });
+// Validates Yo Payments IPN Webhooks against Public Key
+const isValidYoSignature = (req) => {
+  const yoPublicKey = process.env.YO_PUBLIC_KEY; 
+  if (!yoPublicKey) {
+    console.warn('[Webhook] YO_PUBLIC_KEY missing. Bypassing validation (sandbox mode).');
+    return true; 
   }
 
   try {
-    let config = await PaymentConfig.findOne({});
-    if (!config) {
-      config = new PaymentConfig({
-        depositProcessor: depUpper || PAYMENT_PROVIDERS.RELWORX,
-        withdrawalProcessor: withUpper || PAYMENT_PROVIDERS.RELWORX
-      });
-    } else {
-      if (depUpper) config.depositProcessor = depUpper;
-      if (withUpper) config.withdrawalProcessor = withUpper;
+    if (req.body.signature && req.body.date_time) {
+      // Success IPN Verification (Section 6.3.4)
+      const { date_time, amount, narrative, network_ref, external_ref, msisdn, signature } = req.body;
+      const payload = `${date_time}${amount}${narrative}${network_ref}${external_ref}${msisdn}`;
+      const verifier = crypto.createVerify('RSA-SHA1');
+      verifier.update(payload);
+      return verifier.verify(yoPublicKey, signature, 'base64');
+    } else if (req.body.verification && req.body.failed_transaction_reference) {
+      // Failure IPN Verification (Section 6.4.3)
+      const { failed_transaction_reference, transaction_init_date, verification } = req.body;
+      const payload = `${failed_transaction_reference}${transaction_init_date}`;
+      const verifier = crypto.createVerify('RSA-SHA1');
+      verifier.update(payload);
+      return verifier.verify(yoPublicKey, verification, 'base64');
     }
-    await config.save();
-
-    return res.status(200).send({ 
-      status: 'success', 
-      message: 'Payment configuration updated successfully.', 
-      data: config 
-    });
-  } catch (error) {
-    console.error('Config Update Error:', error);
-    return res.status(500).send({ status: 'failed', message: 'Failed to update payment configuration.' });
+  } catch (e) {
+    console.error('[Webhook] Error calculating Yo HMAC:', e.message);
+    return false;
   }
+  return false;
 };
+
+// ============================================================================
+// CONFIGURATION ENDPOINTS (Delegated to Utility)
+// ============================================================================
+
+export const getPaymentConfig = (req, res) => getPaymentConfigEndpoint(req, res, req.db);
+export const updatePaymentConfig = (req, res) => updatePaymentConfigEndpoint(req, res, req.db);
 
 // ============================================================================
 // DEPOSIT
@@ -247,6 +191,7 @@ export const processDeposit = async (req, res) => {
     const config = await getActiveProcessors(req.db);
     const activeProcessor = config.deposit;
 
+    // Unified dispatch (Relworx, FLW, MomoAgent, Yo!)
     const data = await mobileMoneyPayment({ _id, phoneNumber: phone, names }, { amount }, req.db);
 
     let infoMsg = 'Check your phone for the PIN prompt to confirm the transaction.';
@@ -284,35 +229,13 @@ export const processDeposit = async (req, res) => {
 // ============================================================================
 
 export const withdrawMoney = async (req, res) => {
-  const { User, Transaction, Prize, BlockedName } = req.db;
+  const { User, Transaction, BlockedName } = req.db;
   const { _id, amount, phoneNumber } = req.body;
 
   try {
     const user = await User.findById(_id);
     if (!user) return res.status(404).send({ status: 'failed', message: 'User not found' });
     if (user.isBlocked) return res.status(403).send({ status: 'failed', message: 'Account blocked.' });
-
-    // ========================================================================
-    // NEW: Winrate Check
-    // We check if winRate is explicitly on the user object, or nested in stats.
-    // Assuming winrate is stored as a percentage (e.g., 65 for 65%)
-    // ========================================================================
-    const winRate = user.winRate ?? user.stats?.winRate ?? 0;
-    if (winRate > 60) {
-      // Mark the user as blocked in the database
-      await User.findByIdAndUpdate(_id, { isBlocked: true });
-      const message = 'account under review';
-      
-      await notify(_id, {
-        title: 'Account Under Review',
-        message,
-        type: WebSocketMessageType.TRANSACTION_FAILED,
-        accountId: _id,
-        data: { type: 'account_blocked', reason: 'Cheating detected' },
-      });
-      return res.status(403).send({ status: 'failed', message });
-    }
-    // ========================================================================
 
     const blockedPhone = await User.findOne({ phoneNumber, isBlocked: true });
     if (blockedPhone) {
@@ -371,7 +294,6 @@ export const withdrawMoney = async (req, res) => {
       return res.status(422).send({ status: 'failed', message: 'Identity verification service unavailable.' });
     }
 
-    // We still calculate this here solely to validate balance and generate UI notifications
     const { isValid, principal, fee, total } = calcWithdrawalBreakdown(amount);
     if (!isValid) {
       const message = 'Invalid withdrawal amount. Minimum withdrawal is UGX 3000 (excluding charges).';
@@ -410,28 +332,43 @@ export const withdrawMoney = async (req, res) => {
       return res.status(403).send({ status: 'failed', message: 'Suspicious activity detected.' });
     }
 
+    const currentDay = new Date().getDay();
+    const isWeekend = currentDay === 0 || currentDay === 6; // 0 = Sunday, 6 = Saturday
+    const dailyLimit = isWeekend ? 100000 : 30000;
+
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
-    let dailyLimit = MAX_DAILY_WITHDRAWAL;
+    
+    let standardizedMsisdn = String(phoneNumber).trim();
+    try {
+      standardizedMsisdn = sanitizeUgPhone(formatMsisdn(phoneNumber));
+    } catch (e) {
+      let cleaned = standardizedMsisdn.replace(/\D/g, '');
+      if (cleaned.startsWith('0')) cleaned = '256' + cleaned.slice(1);
+      else if (cleaned.length === 9) cleaned = '256' + cleaned;
+      standardizedMsisdn = '+' + cleaned;
+    }
 
-    if (new Date().getDay() === 0) {
-      try {
-        const prize = await Prize.findOne();
-        if (prize?.rewards?.length > 0) {
-          const max = Math.max(...prize.rewards.map((r) => r.coins || 0));
-          if (max > dailyLimit) dailyLimit = max;
-        }
-      } catch (err) { }
+    if (!standardizedMsisdn.startsWith('+')) {
+      standardizedMsisdn = '+' + standardizedMsisdn;
     }
 
     const [dailyStats] = await Transaction.aggregate([
-      { $match: { msisdn: phoneNumber, type: 'SELL', status: 'SUCCESS', createdAt: { $gte: startOfDay } } },
+      { 
+        $match: { 
+          msisdn: standardizedMsisdn, 
+          type: { $in: ['SELL', 'WITHDRAWAL'] }, 
+          status: { $in: ['SUCCESS', 'PENDING'] }, 
+          createdAt: { $gte: startOfDay } 
+        } 
+      },
       { $group: { _id: null, totalWithdrawn: { $sum: '$amount' } } },
     ]);
+    
     const remaining = dailyLimit - (dailyStats?.totalWithdrawn || 0);
 
     if (total > remaining) {
-      const message = `Daily limit exceeded for this phone number. Remaining: ${Math.max(0, remaining)}.`;
+      const message = `Daily withdrawal limit exceeded. Today's limit is UGX ${dailyLimit.toLocaleString()}. Remaining: UGX ${Math.max(0, remaining).toLocaleString()}.`;
       await notify(_id, {
         title: 'Withdrawal Failed',
         message,
@@ -445,10 +382,10 @@ export const withdrawMoney = async (req, res) => {
     const config = await getActiveProcessors(req.db);
     const activeProcessor = config.withdrawal;
 
-    // THE FIX: Pass `amount` instead of `principal` and let payments.js do the tier calculation 
+    // Unified dispatch (Relworx, FLW, MomoAgent, Yo!)
     const data = await sendPayment(
       _id,
-      { amount, phoneNumber, customerName: realName },
+      { amount: principal, fee, totalDeduction: total, phoneNumber, customerName: realName },
       req.db,
     );
 
@@ -508,8 +445,9 @@ export const handlePaymentWebhook = async (req, res) => {
 
   const flwSignature = req.headers['flutterwave-signature'] || req.headers['verif-hash'];
   const isRelworx = !flwSignature && isValidRelworxSignature(req);
+  const isYo = !flwSignature && !isRelworx && req.body && (req.body.signature || req.body.verification);
 
-  if (!flwSignature && !isRelworx) {
+  if (!flwSignature && !isRelworx && !isYo) {
     return res.status(401).send('Invalid or missing webhook signature');
   }
 
@@ -525,8 +463,6 @@ export const handlePaymentWebhook = async (req, res) => {
     if (!data || !data.reference) return res.status(200).send('No transactional data');
     
     transactionId = data.reference;
-    // FLW v4 handles amount as an object: { value: 1000, applies_to: "destination_currency" }
-    // Fallback included just in case they send standard numeric format for deposits.
     amount = typeof data.amount === 'object' ? data.amount.value : data.amount;
     status = data.status?.toLowerCase();
     processorMsg = data.processor_response?.message || data.status;
@@ -550,9 +486,34 @@ export const handlePaymentWebhook = async (req, res) => {
     isSuccess = /^(successful|success|completed)$/i.test(status);
     isFailed = /^(failed|cancelled|rejected|error|timeout|declined)$/i.test(status);
     isReversed = /^(reversed|refunded)$/i.test(status);
+
+  } else if (isYo) {
+    if (!isValidYoSignature(req)) {
+       return res.status(401).send('Invalid Yo! Payments signature');
+    }
+    provider = PAYMENT_PROVIDERS.YO;
+    
+    if (req.body.signature && req.body.date_time) {
+      // Success IPN
+      transactionId = req.body.external_ref; 
+      amount = req.body.amount;
+      processorMsg = req.body.narrative;
+      isSuccess = true;
+      isFailed = false;
+      isReversed = false;
+    } else if (req.body.verification && req.body.failed_transaction_reference) {
+      // Failure Notification IPN
+      transactionId = req.body.failed_transaction_reference;
+      processorMsg = 'Transaction failed or rejected by network';
+      isSuccess = false;
+      isFailed = true;
+      isReversed = false;
+    } else {
+      return res.status(200).send('No transactional data');
+    }
   }
 
-  const { User, Transaction } = req.db;
+  const { Transaction } = req.db;
 
   try {
     const transaction = await Transaction.findOne({ transactionId });
@@ -622,6 +583,7 @@ export const handlePaymentWebhook = async (req, res) => {
       });
     }
 
+    // Yo! Expects a 200 OK header/status
     return res.status(200).send('OK');
   } catch (error) {
     console.error(`WEBHOOK ERROR [${provider}]:`, error.message);
