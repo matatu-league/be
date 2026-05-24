@@ -468,9 +468,11 @@ export const handlePaymentWebhook = async (req, res) => {
     processorMsg = data.processor_response?.message || data.status;
     flwId = data.id;
 
-    isSuccess = /^(succeeded|successful|completed)$/i.test(status);
-    isFailed = status === 'failed';
-    isReversed = type === 'transfer.reversal';
+    // Relaxed Regex for FLW as well
+    isSuccess = /success|completed|succeeded/i.test(status);
+    isReversed = type === 'transfer.reversal' || /reversed|refunded|returned/i.test(status);
+    const isPending = /pending|processing/i.test(status);
+    isFailed = (!isSuccess && !isPending && !isReversed);
 
   } else if (isRelworx) {
     provider = PAYMENT_PROVIDERS.RELWORX;
@@ -483,10 +485,12 @@ export const handlePaymentWebhook = async (req, res) => {
     status = data.status?.toLowerCase() || data.transaction_status?.toLowerCase();
     processorMsg = data.message || data.status_message || status;
 
-    isSuccess = /^(successful|success|completed)$/i.test(status);
-    isFailed = /^(failed|cancelled|rejected|error|timeout|declined)$/i.test(status);
-    isReversed = /^(reversed|refunded)$/i.test(status);
-
+    // ✅ FIX: Aggressive failure detection for Relworx (anything not pending/success = failure)
+    isSuccess = /success|completed|successful/i.test(status);
+    const isPending = /pending|processing|initiated|submitted/i.test(status);
+    isFailed = !isSuccess && !isPending;
+    isReversed = false; // We just let it fall into the standard `isFailed` refund flow below
+    
   } else if (isYo) {
     if (!isValidYoSignature(req)) {
        return res.status(401).send('Invalid Yo! Payments signature');
@@ -549,6 +553,7 @@ export const handlePaymentWebhook = async (req, res) => {
       });
 
     } else if (isFailed) {
+      // Trigger full refund/fail processing
       const failResult = isSell
         ? await withdrawalFailed({ transactionId, message: processorMsg, provider }, req.db)
         : await depositFailed({ transactionId, message: processorMsg, provider }, req.db);

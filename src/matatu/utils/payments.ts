@@ -120,7 +120,6 @@ export const sanitizeUgPhone = (phone) => {
   }
   
   // Validate against known Ugandan telecom prefixes
-  // (MTN: 77, 78, 76, 39; Airtel: 70, 75, 74; UTL: 71, 72; Lyca: 73; Sure: 79; Smile: 20)
   if (!/^256(70|71|72|73|74|75|76|77|78|79|31|39|20)\d{7}$/.test(n)) {
     return null; // Return null instead of throwing an error
   }
@@ -245,19 +244,11 @@ const relworxHeaders = () => ({
 });
 
 export const validatePhone = async (msisdn) => {
-  // Hardcoded test bypass
   if (msisdn === '+256712345678') return { valid: true, network: 'Test Network' };
   
   const formatted = sanitizeUgPhone(msisdn);
-  
-  // If sanitizeUgPhone returns null, it's not a valid UG number. 
-  // Return early to bypass the API call completely.
   if (!formatted) {
-    return { 
-      valid: false, 
-      message: 'Invalid Ugandan phone number or unsupported network prefix.' 
-    }; 
-    // Alternatively, you can just return null here if your app expects null on failure.
+    return { valid: false, message: 'Invalid Ugandan phone number or unsupported network prefix.' }; 
   }
 
   try {
@@ -473,18 +464,16 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
       const { data } = await axios.post(getYoEndpoint(YO_ENVIRONMENT), xmlPayload, {
         headers: { 
           'Content-Type': 'text/xml',
-          'Content-transfer-encoding': 'text' // Mandatory for Yo! API
+          'Content-transfer-encoding': 'text' 
         },
-        responseType: 'text' // Guarantee Axios passes the raw XML string
+        responseType: 'text' 
       });
-
 
       const response = parseYoResponse(data);
       if (response.status !== 'OK') {
          throw new Error(response.statusMessage || response.errorMessage || `Yo! deposit failed with code ${response.statusCode}`);
       }
 
-      // Check synchronous resolution
       if (response.transactionStatus === 'SUCCEEDED') {
         await depositApi({ transactionId, provider: PAYMENT_PROVIDERS.YO }, models);
         await pushBalanceUpdate(user._id, models); 
@@ -495,7 +484,6 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
         throw new Error(response.errorMessage || 'Yo! deposit transaction failed');
       }
 
-      // Status was Pending / Indeterminate
       await updateTxStatus(transactionId, 'PENDING', {
         provider: PAYMENT_PROVIDERS.YO,
         yoTransactionReference: response.transactionReference
@@ -519,6 +507,11 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
       const { data } = await axios.post(`${RELWORX_BASE_URL}/mobile-money/request-payment`, payload, {
         headers: relworxHeaders()
       });
+
+      // ✅ FIX: Catch synchronous Relworx failures so the catch block records the failure properly
+      if (data.success === false || (data.status && !/success|pending|processing|initiated/i.test(data.status))) {
+        throw new Error(data.message || data.status_message || 'Relworx deposit failed synchronously');
+      }
 
       return { ...data, transactionId, provider: PAYMENT_PROVIDERS.RELWORX };
     }
@@ -606,9 +599,6 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
 
     } else if (processor === PAYMENT_PROVIDERS.YO) {
       
-      // Generate RSA-SHA1 Authentication Signature (if private key is present)
-      console.log('==========YO_PRIVATE_KEY==========',YO_PRIVATE_KEY);
-      
       const { nonce, signature } = generateYoWithdrawalSignature({
         username: YO_API_USERNAME,
         amount: Number(amount),
@@ -633,15 +623,12 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
           </Request>
         </AutoCreate>`;
 
-      console.log(xmlPayload);
-      
-
       const { data } = await axios.post(getYoEndpoint(YO_ENVIRONMENT), xmlPayload, {
         headers: { 
           'Content-Type': 'text/xml',
-          'Content-transfer-encoding': 'text' // Mandatory for Yo! API
+          'Content-transfer-encoding': 'text' 
         },
-        responseType: 'text' // Guarantee Axios passes the raw XML string
+        responseType: 'text' 
       });
 
       const response = parseYoResponse(data);
@@ -649,7 +636,6 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
          throw new Error(response.statusMessage || response.errorMessage || `Yo! withdrawal failed with code ${response.statusCode}`);
       }
 
-      // Check synchronous resolution
       if (response.transactionStatus === 'SUCCEEDED') {
         await withdrawalApi({ transactionId, provider: PAYMENT_PROVIDERS.YO }, models);
         await pushBalanceUpdate(userId, models); 
@@ -660,7 +646,6 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
         throw new Error(response.errorMessage || 'Yo! withdrawal transaction failed');
       }
 
-      // Status was Pending / Indeterminate
       await updateTxStatus(transactionId, 'PENDING', { 
         provider: PAYMENT_PROVIDERS.YO,
         yoTransactionReference: response.transactionReference 
@@ -686,6 +671,11 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
         headers: relworxHeaders()
       });
 
+      // ✅ FIX: Catch synchronous Relworx failures so the catch block refunds the user immediately
+      if (data.success === false || (data.status && !/success|pending|processing|initiated/i.test(data.status))) {
+        throw new Error(data.message || data.status_message || 'Relworx payout failed synchronously');
+      }
+
       await updateTxStatus(transactionId, 'PENDING', { provider: PAYMENT_PROVIDERS.RELWORX }, Transaction);
       return { ...data, transactionId, provider: PAYMENT_PROVIDERS.RELWORX };
     }
@@ -698,7 +688,7 @@ export const sendPayment = async (userId, { amount, phoneNumber, description = '
       failureReason: error.response?.data?.message || error.message 
     }, Transaction).catch(() => { });
 
-    // Refund user balance on failure
+    // ✅ REFUND GUARANTEED: User receives money back on immediate failure
     await User.findOneAndUpdate({ _id: userId }, { $inc: { balance: deductionAmount } });
 
     throw new Error(error.response?.data?.message || error.message || 'Transfer initiation failed');
@@ -745,7 +735,8 @@ export const withdrawalFailed = async ({ transactionId, message, provider }, mod
   const { User, Transaction } = models;
   const tx = await Transaction.findOne({ transactionId });
   
-  if (tx?.status === 'FAILED' || tx?.status === 'SUCCESS') return { alreadyProcessed: true };
+  // ✅ FIX: Safely verify tx existence before checking status to prevent crashing
+  if (!tx || tx?.status === 'FAILED' || tx?.status === 'SUCCESS') return { alreadyProcessed: true };
   
   await updateTxStatus(transactionId, 'FAILED', { failureReason: message, provider: provider || tx.meta?.provider }, Transaction);
   
