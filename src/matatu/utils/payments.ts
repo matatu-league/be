@@ -37,11 +37,13 @@ const FLW_CLIENT_SECRET = process.env.FLW_CLIENT_SECRET || '0WzbGqEgYdj71wozHhWN
 // Yo! Payments Config
 const YO_API_USERNAME = process.env.YO_API_USERNAME || '100961527834';
 const YO_API_PASSWORD = process.env.YO_API_PASSWORD || 'ZmKd-cRz0-Rj68-6nq7-HYX9-c9DP-QFBP-8u7W';
-const YO_ENVIRONMENT = process.env.YO_ENVIRONMENT || 'sandbox'; // 'sandbox' or 'production'
+const YO_ENVIRONMENT = process.env.YO_ENVIRONMENT || 'production'; // 'sandbox' or 'production'
 const YO_PRIVATE_KEY = process.env.YO_PRIVATE_KEY; // Used for Withdrawal RSA-SHA1 Auth
 
 const getYoEndpoint = (env) => {
-  return 'https://sandbox.yo.co.ug/services/yopaymentsdev/task.php';
+  return env === 'production'
+    ? 'https://paymentsapi1.yo.co.ug/ybs/task.php'
+    : 'https://sandbox.yo.co.ug/services/yopaymentsdev/task.php';
 };
 
 // Global Webhook URL for Callbacks/IPNs
@@ -475,6 +477,7 @@ export const mobileMoneyPayment = async (user, { amount, description = 'Account 
         },
         responseType: 'text' // Guarantee Axios passes the raw XML string
       });
+
 
       const response = parseYoResponse(data);
       if (response.status !== 'OK') {
