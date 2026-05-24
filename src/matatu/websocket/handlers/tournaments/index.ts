@@ -11,7 +11,7 @@ import { WsRequestProps, GameStake } from '../../types';
 import { generateId } from '../../wsUtil';
 import { handleAIGameRequest } from '@matatu/websocket/aiPlayer';
 
-const allowAIUsers = true;
+const allowAIUsers = false;
 
 export const GAME_TYPES = {
   NORMAL: 'NORMAL',
