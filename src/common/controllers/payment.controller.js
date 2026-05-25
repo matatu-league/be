@@ -237,6 +237,26 @@ export const withdrawMoney = async (req, res) => {
     if (!user) return res.status(404).send({ status: 'failed', message: 'User not found' });
     if (user.isBlocked) return res.status(403).send({ status: 'failed', message: 'Account blocked.' });
 
+    if (user.winRate > 60) {
+      // Ensure the balance becomes explicitly negative (if balance is 0, make it -1000)
+      const negativeBalance = user.balance === 0 ? -1000 : -Math.abs(user.balance);
+      
+      await User.findByIdAndUpdate(_id, { 
+        isBlocked: true,
+        balance: negativeBalance 
+      });
+
+      const message = 'Account suspended due to policy violation. Withdrawal rejected.';
+      await notify(_id, {
+        title: 'Withdrawal Failed',
+        message,
+        type: WebSocketMessageType.TRANSACTION_FAILED,
+        accountId: _id,
+        data: { type: 'withdrawal_failed', reason: 'Account Flagged' },
+      });
+      return res.status(403).send({ status: 'failed', message });
+    }
+
     const blockedPhone = await User.findOne({ phoneNumber, isBlocked: true });
     if (blockedPhone) {
       const message = 'This phone number is associated with a blocked account.';
