@@ -352,9 +352,7 @@ export const withdrawMoney = async (req, res) => {
       return res.status(403).send({ status: 'failed', message: 'Suspicious activity detected.' });
     }
 
-    const currentDay = new Date().getDay();
-    const isWeekend = currentDay === 0 || currentDay === 6; // 0 = Sunday, 6 = Saturday
-    const dailyLimit = isWeekend ? 100000 : 30000;
+    const dailyLimit = 100000;
 
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);

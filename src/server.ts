@@ -245,6 +245,17 @@ Promise.all([
   }
 }).catch(err => console.error('❌ DB Connection Error:', err));
 
+
+// 1. Wednesday Midday Reset (12:00 PM)
+cron.schedule('11 14 * * 3', async () => {
+    try {
+        console.log('🔄 Executing Reset: Wednesday 2:10 PM');
+        await resetWeeklyRankings(matatuModels);
+    } catch (e) { 
+        console.error("Cron Error (Wednesday)", e); 
+    }
+}, { timezone: 'Africa/Nairobi' });
+
 cron.schedule('59 23 * * 6', async () => {
     try {
         await resetWeeklyRankings(matatuModels);
