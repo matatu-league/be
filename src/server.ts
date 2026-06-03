@@ -247,12 +247,12 @@ Promise.all([
 
 
 // 1. Wednesday Midday Reset (12:00 PM)
-cron.schedule('11 14 * * 3', async () => {
+cron.schedule('0 12 * * 3', async () => {
     try {
-        console.log('🔄 Executing Reset: Wednesday 2:10 PM');
+        console.log('🔄 Executing Reset: Wednesday 12:00 PM');
         await resetWeeklyRankings(matatuModels);
-    } catch (e) { 
-        console.error("Cron Error (Wednesday)", e); 
+    } catch (e) {
+        console.error('Cron Error (Wednesday)', e);
     }
 }, { timezone: 'Africa/Nairobi' });
 

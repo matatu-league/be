@@ -10,6 +10,7 @@ import {
 import { WsRequestProps, GameStake } from '../../types';
 import { generateId } from '../../wsUtil';
 import { handleAIGameRequest } from '@matatu/websocket/aiPlayer';
+import { handleGameRequestAccepted } from '../handleGameRequestAccepted';
 
 const allowAIUsers = false;
 
@@ -563,7 +564,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
           stake: tournament.stake,
           user: userWithData,
           opponent: targetUser,
-          level: currentLevel // Ensure payload injects current level natively
+          level: currentLevel 
         };
         try {
           await handleAIGameRequest({ ws, data: aiPayload });
@@ -590,9 +591,54 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         }));
       }
 
-      if (hasPendingRequestBetween(userId, targetUser._id.toString())) {
+      // --- MUTUAL REQUEST / AUTO-ACCEPT LOGIC ---
+      let existingMutualRequest = null;
+      let duplicateOutgoingRequest = false;
+
+      for (const [reqId, request] of pendingRequests.entries()) {
+        const reqUserId = request.requester?._id?.toString() || request.user?._id?.toString();
+        const reqOppId = request.opponent?._id?.toString();
+
+        // Check if the target user has already requested the current user for this tournament
+        if (
+          reqUserId === targetUser._id.toString() && 
+          reqOppId === userId && 
+          request.gameType === GAME_TYPES.TOURNAMENT &&
+          request.tournamentId === tournamentId
+        ) {
+          existingMutualRequest = { id: reqId, ...request };
+          break;
+        } 
+        // Check if the current user already sent a request to the target user
+        else if (reqUserId === userId && reqOppId === targetUser._id.toString()) {
+          duplicateOutgoingRequest = true;
+        }
+      }
+
+      if (existingMutualRequest) {
+        console.log(`[DEBUG_TOURNAMENT] Mutual tournament request detected. Auto-accepting for ${userId} and ${targetUser._id}`);
+        
+        // Cleanup the opponent's broadcast/timeouts before accepting
+        if (existingMutualRequest.broadcastId) {
+          cancelBroadcast(existingMutualRequest.broadcastId, existingMutualRequest.id);
+        } else if (existingMutualRequest.timeout) {
+          clearTimeout(existingMutualRequest.timeout);
+        }
+
+        // Trigger the standard acceptance flow
+        await handleGameRequestAccepted({
+          ws,
+          data: {
+            requestId: existingMutualRequest.id,
+          },
+        });
+        return; // Halt further request creation
+      }
+
+      if (duplicateOutgoingRequest) {
         return sendError(ws, 'You already have a pending request with this opponent.');
       }
+      // --- END MUTUAL REQUEST LOGIC ---
 
       eligibleOpponents.push({
         _id: targetUser._id.toString(),
@@ -633,7 +679,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         stake: tournament.stake,
         user: userWithData,
         opponent: randomAiOpponent,
-        level: currentLevel // Injection is required here to stop initialization crashes
+        level: currentLevel 
       };
       
       try {
@@ -644,7 +690,7 @@ export const handleTournamentRequest = async ({ ws, data }: WsRequestProps) => {
         sendError(ws, 'Failed to process AI game logic internals.');
       }
       
-      return; // CRITICAL: Stop execution so we don't broadcast the AI request payload out to nothing
+      return; 
     }
 
     const result = await sendTournamentRequestsToAll(userWithData, eligibleOpponents, tournament);
